@@ -156,6 +156,8 @@ def main():
     tree.git("fetch", "--quiet", "origin", head)
     tree.git("remote", "add", "upstream", f"https://github.com/{values['UPSTREAM']}.git")
     tree.git("fetch", "--quiet", "--filter=blob:none", "upstream", base)
+    if tree.telegram:
+        tree.git("sparse-checkout", "set", "packages")
     for sha in (head, base):
         if tree.git("rev-parse", "--verify", sha + "^{commit}").strip() != sha:
             raise SystemExit(f"check: {sha} did not resolve to itself")
@@ -174,12 +176,13 @@ def main():
     changes = [line.split("\t") for line in tree.git("diff", "--name-status", "--no-renames", base, head).splitlines()]
     fix = [(status, path) for status, path in changes if not is_test_path(path)]
     if fix:
-        for status, path in fix:
+        here = [(status, path) for status, path in fix if not tree.telegram or path.startswith("packages/")]
+        for status, path in here:
             if status == "A":
                 (root / path).unlink()
             else:
                 tree.git("checkout", "--quiet", base, "--", path)
-        reverted = [path for _, path in fix]
+        reverted = [path for _, path in here]
     else:
         tree.checkout(base)
         reverted = [path for _, path in changes]
