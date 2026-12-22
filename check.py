@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""Prove one commit: tests pass on it, fail without its fix, and it adds no unsafe code.
+
+Reads REPO, HEAD_SHA, UPSTREAM, BASE_SHA, FILTER, PACKAGE from the environment.
+Writes out/result.json and logs. Exits 0 only when at least one test passed on the head.
+"""
+import json
+import os
+import pathlib
+import platform
+import re
+import subprocess
+import sys
+
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+XCTEST = re.compile(r"Test Case '(?:-\[(?:\w+\.)?(\w+) (\w+)\]|(?:\w+\.)?(\w+)\.(\w+))' (started|passed|failed|skipped)")
+SWIFT_TESTING = re.compile(r"^\S+\s+Test (?!run with |Case |Suite )(.+?) (started|passed|failed|skipped)\b")
+SHA = re.compile(r"[0-9a-f]{40}")
+REPOS = {"gistrec/Loom": "TelegramMessenger/Loom", "gistrec/telegram-macos": "TelegramMessenger/telegram-macos"}
+PROCESS = "<process>"
+UNSAFE_SCRIPT = "scripts/unsafe-diff.sh"
+
+
+def parse_tests(text, exit_code):
+    """Outcomes by test name. A test that started and never ended crashed."""
+    last = {}
+    for line in ANSI.sub("", text).splitlines():
+        match = XCTEST.search(line)
+        if match:
+            name = f"{match[1] or match[3]}.{match[2] or match[4]}"
+            outcome = match[5]
+        else:
+            match = SWIFT_TESTING.search(line)
+            if not match:
+                continue
+            name, outcome = match[1], match[2]
+        if last.get(name) != "failed":
+            last[name] = outcome
+    result = {"exit": exit_code, "passed": [], "failed": [], "skipped": []}
+    for name, outcome in sorted(last.items()):
+        result["failed" if outcome == "started" else outcome].append(name)
+    if exit_code != 0 and not result["failed"]:
+        result["failed"].append(PROCESS)
+    return result
+
+
+def is_test_path(path):
+    return "Tests" in path.split("/")[:-1]
+
+
+def matched_targets(root, pattern):
+    """Test files with a test selected by the filter, keyed by their test target."""
+    found = {}
+    for path in sorted(root.glob("Tests/*/**/*.swift")) + sorted(root.glob("Benchmarks/*/Tests/**/*.swift")):
+        text = path.read_text(errors="replace")
+        parts = path.relative_to(root).parts
+        target = parts[1] if parts[0] == "Tests" else parts[1] + "Tests"
+        for name in re.findall(r"class (\w+)\s*:", text):
+            names = [f"{target}.{name}"] + [f"{target}.{name}/{test}" for test in re.findall(r"func (test\w*)", text)]
+            if any(re.search(pattern, n) for n in names):
+                found.setdefault(target, set()).add(path)
+                break
+    return found
+
+
+def host_tests(root, manifest):
+    """LoomTests files that import a module the portable package leaves out."""
+    declared = re.search(r"let portableTargets = assetTargets\.union\(\[(.*?)\]\)", manifest)
+    if not declared:
+        raise SystemExit("check: Package.swift has no portableTargets list")
+    portable = set(re.findall(r'"(\w+)"', declared[1]))
+    folder = root / "Tests/LoomTests"
+    result = []
+    for path in sorted(folder.rglob("*.swift")):
+        text = path.read_text(errors="replace")
+        imports = re.findall(r"^(?:@\w+(?:\([^)]*\))? )*import (Loom\w*)", text, re.M)
+        if "canImport(Loom" not in text and any(name not in portable for name in imports):
+            result.append(str(path.relative_to(folder)))
+    return result
+
+
+def exclude_in_manifest(manifest, names):
+    pattern = r'(package\.targets\.append\(\.testTarget\(name: "LoomTests", dependencies: \[[^\]]*\])\)\)'
+    changed, count = re.subn(pattern, lambda m: f"{m[1]}, exclude: {json.dumps(names)}))", manifest)
+    if count != 1:
+        raise SystemExit("check: the portable LoomTests target was not found in Package.swift")
+    return changed
+
+
+def run(command, cwd=None, stdin=None, check=True, env=None):
+    done = subprocess.run(command, cwd=cwd, input=stdin, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
+    if check and done.returncode:
+        raise SystemExit(f"check: {' '.join(command)} exited {done.returncode}\n{done.stderr[-3000:]}")
+    return done
+
+
+class Checkout:
+    def __init__(self, root, out, repo, pattern, package):
+        self.root, self.out, self.pattern, self.package = root, out, pattern, package
+        self.telegram = repo.endswith("/telegram-macos")
+        self.portable = False
+
+    def git(self, *arguments):
+        return run(["git", *arguments], cwd=self.root).stdout
+
+    def checkout(self, sha):
+        self.git("checkout", "--quiet", "--force", "--detach", sha)
+        if self.telegram:
+            self.git("submodule", "update", "--init", "--depth", "1", "--", "packages/Loom")
+
+    def choose_mode(self):
+        if self.telegram:
+            return
+        if sys.platform != "darwin":
+            self.portable = True
+            return
+        found = matched_targets(self.root, self.pattern)
+        hosts = {self.root / "Tests/LoomTests" / name for name in host_tests(self.root, (self.root / "Package.swift").read_text())}
+        self.portable = set(found) == {"LoomTests"} and not found["LoomTests"] & hosts
+
+    def test(self, label):
+        """Build and run the filter on the files as they are now."""
+        manifest = self.root / "Package.swift"
+        original = None
+        if self.portable and sys.platform == "darwin":
+            original = manifest.read_text()
+            manifest.write_text(exclude_in_manifest(original, host_tests(self.root, original)))
+        environment = {**os.environ, **({"LOOM_PORTABLE": "1"} if self.portable else {})}
+        place = ["--package-path", str(self.root / "packages" / self.package)] if self.telegram else []
+        try:
+            with open(self.out / f"{label}.log", "w+", errors="replace") as log:
+                built = subprocess.run(["swift", "build", "--build-tests", *place], cwd=self.root, env=environment, stdout=log, stderr=subprocess.STDOUT).returncode
+                if built:
+                    return {"exit": built, "compiled": False, "passed": [], "failed": [], "skipped": []}
+                start = log.tell()
+                code = subprocess.run(["swift", "test", "--skip-build", *place, "--filter", self.pattern], cwd=self.root, env=environment, stdout=log, stderr=subprocess.STDOUT).returncode
+                log.seek(start)
+                return {**parse_tests(log.read(), code), "compiled": True}
+        finally:
+            if original is not None:
+                manifest.write_text(original)
+
+
+def main():
+    values = {name: os.environ.get(name, "") for name in ("REPO", "HEAD_SHA", "UPSTREAM", "BASE_SHA", "FILTER", "PACKAGE")}
+    head, base = values["HEAD_SHA"], values["BASE_SHA"]
+    if REPOS.get(values["REPO"]) != values["UPSTREAM"] or not SHA.fullmatch(head) or not SHA.fullmatch(base) or not values["FILTER"]:
+        raise SystemExit("check: bad repo, upstream, sha or filter")
+    if values["REPO"].endswith("/telegram-macos") and not re.fullmatch(r"\w+", values["PACKAGE"]):
+        raise SystemExit("check: telegram-macos needs a package")
+    out = pathlib.Path("out").resolve()
+    out.mkdir(exist_ok=True)
+    root = pathlib.Path("source").resolve()
+    run(["git", "clone", "--quiet", "--filter=blob:none", "--no-checkout", f"https://github.com/{values['REPO']}.git", str(root)])
+    tree = Checkout(root, out, values["REPO"], values["FILTER"], values["PACKAGE"])
+    tree.git("fetch", "--quiet", "origin", head)
+    tree.git("remote", "add", "upstream", f"https://github.com/{values['UPSTREAM']}.git")
+    tree.git("fetch", "--quiet", "--filter=blob:none", "upstream", base)
+    for sha in (head, base):
+        if tree.git("rev-parse", "--verify", sha + "^{commit}").strip() != sha:
+            raise SystemExit(f"check: {sha} did not resolve to itself")
+    run(["git", "merge-base", "--is-ancestor", base, head], cwd=root)
+
+    tree.checkout(head)
+    tree.choose_mode()
+    green = tree.test("green")
+
+    base_failed = []
+    if green["failed"]:
+        tree.checkout(base)
+        base_failed = tree.test("base")["failed"]
+        tree.checkout(head)
+
+    changes = [line.split("\t") for line in tree.git("diff", "--name-status", "--no-renames", base, head).splitlines()]
+    fix = [(status, path) for status, path in changes if not is_test_path(path)]
+    if fix:
+        for status, path in fix:
+            if status == "A":
+                (root / path).unlink()
+            else:
+                tree.git("checkout", "--quiet", base, "--", path)
+        reverted = [path for _, path in fix]
+    else:
+        tree.checkout(base)
+        reverted = [path for _, path in changes]
+    red = tree.test("red")
+
+    script = root if not tree.telegram else root / "packages/Loom"
+    revision = base if not tree.telegram else "HEAD"
+    (out / "unsafe-diff.sh").write_text(run(["git", "show", f"{revision}:{UNSAFE_SCRIPT}"], cwd=script).stdout)
+    diff = tree.git("diff", "--unified=0", "--no-color", "--no-ext-diff", base, head)
+    unsafe = run(["bash", str(out / "unsafe-diff.sh"), "-"], stdin=diff, check=False)
+    if unsafe.returncode not in (0, 1):
+        raise SystemExit("check: unsafe-diff.sh did not run\n" + unsafe.stderr)
+    (out / "unsafe.log").write_text(unsafe.stdout)
+
+    result = {
+        "head": head, "base": base, "repo": values["REPO"], "filter": values["FILTER"], "package": values["PACKAGE"] or None,
+        "os": "mac" if sys.platform == "darwin" else "linux", "system": platform.platform(),
+        "swift": run(["swift", "--version"]).stdout.strip().splitlines()[0], "portable": tree.portable,
+        "green": {key: green[key] for key in ("exit", "passed", "failed", "skipped")}, "base_failed": base_failed,
+        "red": {"exit": red["exit"], "compiled": red["compiled"], "failed": red["failed"], "reverted": reverted},
+        "unsafe": len(unsafe.stdout.splitlines()) if unsafe.returncode else 0,
+    }
+    if unsafe.returncode and not result["unsafe"]:
+        raise SystemExit("check: unsafe-diff.sh failed without naming a line")
+    (out / "result.json").write_text(json.dumps(result, indent=1) + "\n")
+    print(json.dumps({**result, "green": {**result["green"], "passed": len(green["passed"])}}, indent=1))
+    if not green["passed"]:
+        raise SystemExit("check: no test passed on the head")
+
+
+if __name__ == "__main__":
+    main()
