@@ -43,7 +43,7 @@ class ParseTests(unittest.TestCase):
 
 
 class ManifestTests(unittest.TestCase):
-    MANIFEST = ('let portableTargets = assetTargets.union(["LoomCore", "LoomSIMD"])\n'
+    MANIFEST = ('let portableTargets = linuxTargets.union(["LoomCore", "LoomSIMD"])\n'
                 'package.targets.append(.testTarget(name: "LoomTests", dependencies: ["LoomCore", "LoomSIMD"]))\n')
 
     def test_host_only_files_are_excluded(self):

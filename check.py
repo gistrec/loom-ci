@@ -65,7 +65,7 @@ def matched_targets(root, pattern):
 
 def host_tests(root, manifest):
     """LoomTests files that import a module the portable package leaves out."""
-    declared = re.search(r"let portableTargets = assetTargets\.union\(\[(.*?)\]\)", manifest)
+    declared = re.search(r"let portableTargets = \w+\.union\(\[(.*?)\]\)", manifest)
     if not declared:
         raise SystemExit("check: Package.swift has no portableTargets list")
     portable = set(re.findall(r'"(\w+)"', declared[1]))
