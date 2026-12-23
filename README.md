@@ -19,10 +19,10 @@ These packages need the `telegram-ios` submodule, generated sources and native l
 | `native` | Libraries | Packages, for example |
 |---|---|---|
 | `base` | OpenSSL, mozjpeg, libwebp | TelegramContext, TelegramTheme, TelegramUtils, LockdownMode, InputDataUI, InputView |
-| `media` | `base`, opus, vpx, dav1d, ffmpeg, tinyasr | WebAppUI, GalleryUI, AuthUI, TelegramMedia, StarsUI, StatisticsUI |
+| `media` | `base`, opus, vpx, dav1d, ffmpeg, the speech libraries | WebAppUI, GalleryUI, AuthUI, TelegramMedia, StarsUI, StatisticsUI |
 | `widgets` | `media`, tlottie, the litehtml parser, Nova | SettingsUI, InstantPageUI, HTMLBubbles |
 | `calls` | `media`, OpenH264, WebRTC, tde2e | CallsUI, TelegramCallsCore, PrivateCallScreen, NewsUI |
-| `chat` | everything above, the wallet engine, the speech library | ChatUI, PeerInfoUI, StoriesUI, ChatListUI |
+| `chat` | everything above, the wallet engine | ChatUI, PeerInfoUI, StoriesUI, ChatListUI |
 
 ```sh
 gh workflow run check.yml -R gistrec/loom-ci -f id=NAME -f repo=gistrec/telegram-macos -f head=SHA \
@@ -30,5 +30,5 @@ gh workflow run check.yml -R gistrec/loom-ci -f id=NAME -f repo=gistrec/telegram
 ```
 
 - **telegram-ios:** upstream pins a commit that is not public. `native.py` tries it first and then uses the public branch `loom-macos-pin`. `result.json` names the commit used in `telegram_ios`. A package that needs a newer TelegramCore API than that branch has does not compile here.
-- **Libraries:** upstream's `scripts/configure_frameworks.sh` builds them, cut down to the level, from the base commit. They are cached by their inputs before any code of the tested commit runs. A commit that changes those inputs is refused.
+- **Libraries:** upstream's `scripts/configure_frameworks.sh` builds them, cut down to the level, from the base commit. They are cached by their inputs before any code of the tested commit runs. After an upstream change the latest older cache of the level is restored and upstream's own stamps rebuild what changed. A commit that changes the inputs is refused.
 - **Xcode 27:** `scripts/xcode27.sh apply` runs after every checkout, as upstream documents. The build uses `--build-system native`, because the default one refuses packages that link Colors or BoundedMemory both directly and through SharedCore.

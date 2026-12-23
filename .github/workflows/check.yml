@@ -60,13 +60,14 @@ jobs:
         with:
           path: native
           key: ${{ steps.sources.outputs.key }}
+          restore-keys: native-${{ inputs.native }}-
       - id: seed
-        if: env.NATIVE != '' && steps.cache.outputs.cache-hit != 'true' && steps.sources.outputs.seed != ''
+        if: env.NATIVE != '' && steps.cache.outputs.cache-matched-key == '' && steps.sources.outputs.seed != ''
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: native
           key: ${{ steps.sources.outputs.seed }}
-      - if: steps.seed.outputs.cache-hit == 'true'
+      - if: steps.seed.outputs.cache-hit == 'true' || steps.cache.outputs.cache-hit != 'true' && steps.cache.outputs.cache-matched-key != ''
         run: python3 native.py unpack
       - if: env.NATIVE != '' && steps.cache.outputs.cache-hit != 'true'
         run: |

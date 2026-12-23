@@ -30,10 +30,10 @@ LIBRARIES = {
 }
 RUST = ["third-party/mtproto-engine"]  # its rust-toolchain.toml pins the compiler of every Rust library here
 BASE = {"libraries": ["OpenSSL", "mozjpeg", "libwebp"], "rust": [], "top": [], "ios": [], "seed": None}
-MEDIA = {"libraries": BASE["libraries"] + ["libopus", "libvpx", "dav1d", "ffmpeg"], "rust": ["tinyasr"], "top": [], "ios": RUST, "seed": "base"}
+MEDIA = {"libraries": BASE["libraries"] + ["libopus", "libvpx", "dav1d", "ffmpeg", "speech-native"], "rust": ["tinyasr"], "top": [], "ios": RUST, "seed": "base"}
 WIDGETS = {"libraries": MEDIA["libraries"] + ["nova-engine"], "rust": ["tlottie", "tinyasr", "litehtml-parser"], "top": ["submodules/nova"], "ios": RUST, "seed": "media"}
 CALLS = {"libraries": ["OpenH264"] + MEDIA["libraries"] + ["webrtc", "tde2e"], "rust": ["tinyasr"], "top": ["submodules/tg_owt"], "ios": RUST + ["third-party/td/td"], "seed": "media"}
-CHAT = {"libraries": CALLS["libraries"] + ["wallet-engine", "nova-engine", "speech-native"], "rust": WIDGETS["rust"], "top": CALLS["top"] + WIDGETS["top"],
+CHAT = {"libraries": CALLS["libraries"] + ["wallet-engine", "nova-engine"], "rust": WIDGETS["rust"], "top": CALLS["top"] + WIDGETS["top"],
         "ios": CALLS["ios"] + ["third-party/wallet-engine/wallet-engine"], "seed": "calls"}
 LEVELS = {"base": BASE, "media": MEDIA, "widgets": WIDGETS, "calls": CALLS, "chat": CHAT}
 SCRATCH = re.compile(r"\.(?:o|d|obj|rlib|rmeta|dia|log|swiftdeps)$|\.git(?:/|$)|^core-xprojects/[^/]+/build/(?:(?:arm64|x86_64|scratch|thin|target|lib|source|openh264|native-gen)/|work-|stage-|openssl-\d|libwebp-\d)")
