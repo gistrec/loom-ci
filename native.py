@@ -77,6 +77,11 @@ def sources(root, level):
 
 def finish_checkout(root):
     """Changes that upstream documents for Xcode 27 and SwiftPM. Repeated after each checkout."""
+    manifest = root / IOS / "submodules/TelegramCore/Package.swift"
+    text = manifest.read_text()
+    if "ImplicitStrongCapture" not in text:
+        # xcode27.sh makes this edit too, but it does not know the layout of the substitute commit.
+        manifest.write_text(text.replace('.unsafeFlags(["-warnings-as-errors"])', '.unsafeFlags(["-warnings-as-errors", "-Wwarning", "ImplicitStrongCapture"])'))
     run(["bash", "scripts/xcode27.sh", "apply"], root)
     ring = root / IOS / "submodules/RingBuffer"
     if not ring.is_symlink():
