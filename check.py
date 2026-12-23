@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Prove one commit: tests pass on it, fail without its fix, and it adds no unsafe code.
 
-Reads REPO, HEAD_SHA, UPSTREAM, BASE_SHA, FILTER, PACKAGE from the environment.
+Reads REPO, HEAD_SHA, UPSTREAM, BASE_SHA, FILTER, PACKAGE, NATIVE from the environment.
+NATIVE names the level of native libraries for a telegram-macos package that depends on SharedCore, see native.py.
+`check.py sources` only fetches the sources for that level and names the cache key of its libraries.
 Writes out/result.json and logs. Exits 0 only when at least one test passed on the head.
 """
 import json
@@ -11,6 +13,9 @@ import platform
 import re
 import subprocess
 import sys
+import time
+
+import native
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 XCTEST = re.compile(r"Test Case '(?:-\[(?:\w+\.)?(\w+) (\w+)\]|(?:\w+\.)?(\w+)\.(\w+))' (started|passed|failed|skipped)")
@@ -95,8 +100,8 @@ def run(command, cwd=None, stdin=None, check=True, env=None):
 
 
 class Checkout:
-    def __init__(self, root, out, repo, pattern, package):
-        self.root, self.out, self.pattern, self.package = root, out, pattern, package
+    def __init__(self, root, out, repo, pattern, package, level=""):
+        self.root, self.out, self.pattern, self.package, self.level = root, out, pattern, package, level
         self.telegram = repo.endswith("/telegram-macos")
         self.portable = False
 
@@ -105,8 +110,11 @@ class Checkout:
 
     def checkout(self, sha):
         self.git("checkout", "--quiet", "--force", "--detach", sha)
-        if self.telegram:
-            self.git("submodule", "update", "--init", "--depth", "1", "--", "packages/Loom")
+        if self.level:
+            native.update(self.root, native.SWIFT_SUBMODULES)
+            native.finish_checkout(self.root)
+        elif self.telegram:
+            self.git(*native.HTTPS, "submodule", "update", "--init", "--depth", "1", "--", "packages/Loom")
 
     def choose_mode(self):
         if self.telegram:
@@ -127,13 +135,16 @@ class Checkout:
             manifest.write_text(exclude_in_manifest(original, host_tests(self.root, original)))
         environment = {**os.environ, **({"LOOM_PORTABLE": "1"} if self.portable else {})}
         place = ["--package-path", str(self.root / "packages" / self.package)] if self.telegram else []
+        links = native.build_flags(self.root) if self.level else []
         try:
             with open(self.out / f"{label}.log", "w+", errors="replace") as log:
-                built = subprocess.run(["swift", "build", "--build-tests", *place], cwd=self.root, env=environment, stdout=log, stderr=subprocess.STDOUT).returncode
+                began = time.time()
+                built = subprocess.run(["swift", "build", "--build-tests", *place, *links], cwd=self.root, env=environment, stdout=log, stderr=subprocess.STDOUT).returncode
+                print(f"check: {label} build exited {built} after {time.time() - began:.0f} s", flush=True)
                 if built:
                     return {"exit": built, "compiled": False, "passed": [], "failed": [], "skipped": []}
                 start = log.tell()
-                code = subprocess.run(["swift", "test", "--skip-build", *place, "--filter", self.pattern], cwd=self.root, env=environment, stdout=log, stderr=subprocess.STDOUT).returncode
+                code = subprocess.run(["swift", "test", "--skip-build", *place, *links, "--filter", self.pattern], cwd=self.root, env=environment, stdout=log, stderr=subprocess.STDOUT).returncode
                 log.seek(start)
                 return {**parse_tests(log.read(), code), "compiled": True}
         finally:
@@ -141,28 +152,54 @@ class Checkout:
                 manifest.write_text(original)
 
 
-def main():
-    values = {name: os.environ.get(name, "") for name in ("REPO", "HEAD_SHA", "UPSTREAM", "BASE_SHA", "FILTER", "PACKAGE")}
+def set_up():
+    """The checked out head and base of one commit, cloned once."""
+    values = {name: os.environ.get(name, "") for name in ("REPO", "HEAD_SHA", "UPSTREAM", "BASE_SHA", "FILTER", "PACKAGE", "NATIVE")}
     head, base = values["HEAD_SHA"], values["BASE_SHA"]
     if REPOS.get(values["REPO"]) != values["UPSTREAM"] or not SHA.fullmatch(head) or not SHA.fullmatch(base) or not values["FILTER"]:
         raise SystemExit("check: bad repo, upstream, sha or filter")
     if values["REPO"].endswith("/telegram-macos") and not re.fullmatch(r"\w+", values["PACKAGE"]):
         raise SystemExit("check: telegram-macos needs a package")
+    if values["NATIVE"] and (values["NATIVE"] not in native.LEVELS or not values["REPO"].endswith("/telegram-macos")):
+        raise SystemExit("check: bad native level")
     out = pathlib.Path("out").resolve()
     out.mkdir(exist_ok=True)
     root = pathlib.Path("source").resolve()
+    if root.exists():
+        return values, Checkout(root, out, values["REPO"], values["FILTER"], values["PACKAGE"], values["NATIVE"])
     run(["git", "clone", "--quiet", "--filter=blob:none", "--no-checkout", f"https://github.com/{values['REPO']}.git", str(root)])
-    tree = Checkout(root, out, values["REPO"], values["FILTER"], values["PACKAGE"])
+    tree = Checkout(root, out, values["REPO"], values["FILTER"], values["PACKAGE"], values["NATIVE"])
     tree.git("fetch", "--quiet", "origin", head)
     tree.git("remote", "add", "upstream", f"https://github.com/{values['UPSTREAM']}.git")
     tree.git("fetch", "--quiet", "--filter=blob:none", "upstream", base)
-    if tree.telegram:
+    if tree.telegram and not tree.level:
         tree.git("sparse-checkout", "set", "packages")
     for sha in (head, base):
         if tree.git("rev-parse", "--verify", sha + "^{commit}").strip() != sha:
             raise SystemExit(f"check: {sha} did not resolve to itself")
     run(["git", "merge-base", "--is-ancestor", base, head], cwd=root)
+    return values, tree
 
+
+def fetch_sources():
+    """The native libraries are built from the base, so code of the commit under test never reaches the cache."""
+    values, tree = set_up()
+    tree.git("checkout", "--quiet", "--force", "--detach", values["BASE_SHA"])
+    ios = native.sources(tree.root, tree.level)
+    key = native.key(tree.root, tree.level, values["BASE_SHA"], ios)
+    if key != native.key(tree.root, tree.level, values["HEAD_SHA"], ios):
+        raise SystemExit("check: the commit changes the inputs of the native libraries, which are built from the base")
+    print(f"telegram-ios {ios}, cache {key}")
+    with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
+        stream.write(f"key={key}\n")
+        seed = native.LEVELS[tree.level]["seed"]
+        if seed:
+            stream.write(f"seed={native.key(tree.root, seed, values['BASE_SHA'], ios)}\n")
+
+
+def main():
+    values, tree = set_up()
+    head, base, root, out = values["HEAD_SHA"], values["BASE_SHA"], tree.root, tree.out
     tree.checkout(head)
     tree.choose_mode()
     green = tree.test("green")
@@ -199,6 +236,7 @@ def main():
 
     result = {
         "head": head, "base": base, "repo": values["REPO"], "filter": values["FILTER"], "package": values["PACKAGE"] or None,
+        **({"native": tree.level, "telegram_ios": run(["git", "rev-parse", "HEAD"], cwd=root / native.IOS).stdout.strip()} if tree.level else {}),
         "os": "mac" if sys.platform == "darwin" else "linux", "system": platform.platform(),
         "swift": run(["swift", "--version"]).stdout.strip().splitlines()[0], "portable": tree.portable,
         "green": {key: green[key] for key in ("exit", "passed", "failed", "skipped")}, "base_failed": base_failed,
@@ -214,4 +252,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    fetch_sources() if sys.argv[1:] == ["sources"] else main()

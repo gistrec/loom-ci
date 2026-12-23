@@ -25,6 +25,11 @@ on:
       linux:
         type: boolean
         default: false
+      native:
+        description: Native libraries for a telegram-macos package that depends on SharedCore
+        type: choice
+        default: none
+        options: [none, base, media, widgets, calls, chat]
 
 permissions:
   contents: read
@@ -36,6 +41,7 @@ env:
   BASE_SHA: ${{ inputs.base }}
   FILTER: ${{ inputs.filter }}
   PACKAGE: ${{ inputs.package }}
+  NATIVE: ${{ inputs.native != 'none' && inputs.native || '' }}
 
 jobs:
   mac:
@@ -45,6 +51,35 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - id: sources
+        if: env.NATIVE != ''
+        run: python3 check.py sources
+      - id: cache
+        if: env.NATIVE != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: native
+          key: ${{ steps.sources.outputs.key }}
+          restore-keys: native-${{ inputs.native }}-
+      - id: seed
+        if: env.NATIVE != '' && steps.cache.outputs.cache-matched-key == '' && steps.sources.outputs.seed != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: native
+          key: ${{ steps.sources.outputs.seed }}
+      - if: steps.seed.outputs.cache-hit == 'true' || steps.cache.outputs.cache-hit != 'true' && steps.cache.outputs.cache-matched-key != ''
+        run: python3 native.py unpack
+      - if: env.NATIVE != '' && steps.cache.outputs.cache-hit != 'true'
+        run: |
+          brew install --quiet meson ninja nasm yasm autoconf automake libtool pkg-config
+          python3 native.py build
+      - if: env.NATIVE != '' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: native
+          key: ${{ steps.sources.outputs.key }}
+      - if: env.NATIVE != ''
+        run: python3 native.py unpack
       - run: python3 check.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
