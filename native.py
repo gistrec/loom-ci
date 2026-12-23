@@ -155,13 +155,17 @@ def pack(root, level, target):
     print(len(paths), "files,", target.stat().st_size >> 20, "MB")
 
 
-def link_flags(root):
-    """As in upstream's workflow. Test bundles link the static libraries by path."""
+def build_flags(root):
+    """The static libraries by path, as in upstream's workflow, and SwiftPM's own build system.
+
+    The default one of Swift 6.4 refuses to link a library both into SharedCore and into a test bundle,
+    which several packages do with Colors and BoundedMemory.
+    """
     archives = []
     for folder in ("speech-native/build", "libvpx/build/libvpx/lib", "ffmpeg/build/ffmpeg/lib", "libopus/build/libopus/lib", "libwebp/build/libwebp/lib", "Mozjpeg/build",
                    "openssl/build/openssl/lib", "webrtc/build/webrtc", "OpenH264/build/output/lib", "dav1d/build/dav1d/lib", "tde2e/build/tde2e/lib"):
         archives += sorted((root / "core-xprojects" / folder).glob("*.a"))
-    return [flag for item in [*map(str, archives), "-lbz2", "-liconv"] for flag in ("-Xlinker", item)]
+    return ["--build-system", "native"] + [flag for item in [*map(str, archives), "-lbz2", "-liconv"] for flag in ("-Xlinker", item)]
 
 
 def main():

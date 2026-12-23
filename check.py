@@ -135,7 +135,7 @@ class Checkout:
             manifest.write_text(exclude_in_manifest(original, host_tests(self.root, original)))
         environment = {**os.environ, **({"LOOM_PORTABLE": "1"} if self.portable else {})}
         place = ["--package-path", str(self.root / "packages" / self.package)] if self.telegram else []
-        links = native.link_flags(self.root) if self.level else []
+        links = native.build_flags(self.root) if self.level else []
         try:
             with open(self.out / f"{label}.log", "w+", errors="replace") as log:
                 began = time.time()
