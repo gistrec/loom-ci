@@ -192,6 +192,9 @@ def fetch_sources():
     print(f"telegram-ios {ios}, cache {key}")
     with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
         stream.write(f"key={key}\n")
+        seed = native.LEVELS[tree.level]["seed"]
+        if seed:
+            stream.write(f"seed={native.key(tree.root, seed, values['BASE_SHA'], ios)}\n")
 
 
 def main():

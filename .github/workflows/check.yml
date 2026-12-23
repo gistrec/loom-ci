@@ -29,7 +29,7 @@ on:
         description: Native libraries for a telegram-macos package that depends on SharedCore
         type: choice
         default: none
-        options: [none, base, media, widgets, chat]
+        options: [none, base, media, widgets, calls, chat]
 
 permissions:
   contents: read
@@ -60,6 +60,14 @@ jobs:
         with:
           path: native
           key: ${{ steps.sources.outputs.key }}
+      - id: seed
+        if: env.NATIVE != '' && steps.cache.outputs.cache-hit != 'true' && steps.sources.outputs.seed != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: native
+          key: ${{ steps.sources.outputs.seed }}
+      - if: steps.seed.outputs.cache-hit == 'true'
+        run: python3 native.py unpack
       - if: env.NATIVE != '' && steps.cache.outputs.cache-hit != 'true'
         run: |
           brew install --quiet meson ninja nasm yasm autoconf automake libtool pkg-config

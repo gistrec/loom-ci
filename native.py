@@ -28,12 +28,14 @@ LIBRARIES = {
     "nova-engine": ("nova-engine", "NovaEngine"), "OpenH264": ("OpenH264", "OpenH264"), "webrtc": ("webrtc", "webrtc"), "tde2e": ("tde2e", "tde2e"),
     "wallet-engine": ("wallet-engine", "WalletEngine"), "speech-native": ("speech-native", "SpeechNative"),
 }
-BASE = {"libraries": ["OpenSSL", "mozjpeg", "libwebp"], "rust": [], "top": [], "ios": []}
-MEDIA = {"libraries": BASE["libraries"] + ["libopus", "libvpx", "dav1d", "ffmpeg"], "rust": ["tinyasr"], "top": [], "ios": ["third-party/mtproto-engine"]}
-WIDGETS = {**MEDIA, "libraries": MEDIA["libraries"] + ["nova-engine"], "rust": ["tlottie", "tinyasr", "litehtml-parser"], "top": ["submodules/nova"]}
-CHAT = {"libraries": ["OpenH264"] + WIDGETS["libraries"] + ["webrtc", "tde2e", "wallet-engine", "speech-native"], "rust": WIDGETS["rust"],
-        "top": ["submodules/nova", "submodules/tg_owt"], "ios": MEDIA["ios"] + ["third-party/td/td", "third-party/wallet-engine/wallet-engine"]}
-LEVELS = {"base": BASE, "media": MEDIA, "widgets": WIDGETS, "chat": CHAT}
+RUST = ["third-party/mtproto-engine"]  # its rust-toolchain.toml pins the compiler of every Rust library here
+BASE = {"libraries": ["OpenSSL", "mozjpeg", "libwebp"], "rust": [], "top": [], "ios": [], "seed": None}
+MEDIA = {"libraries": BASE["libraries"] + ["libopus", "libvpx", "dav1d", "ffmpeg"], "rust": ["tinyasr"], "top": [], "ios": RUST, "seed": "base"}
+WIDGETS = {"libraries": MEDIA["libraries"] + ["nova-engine"], "rust": ["tlottie", "tinyasr", "litehtml-parser"], "top": ["submodules/nova"], "ios": RUST, "seed": "media"}
+CALLS = {"libraries": ["OpenH264"] + MEDIA["libraries"] + ["webrtc", "tde2e"], "rust": ["tinyasr"], "top": ["submodules/tg_owt"], "ios": RUST + ["third-party/td/td"], "seed": "media"}
+CHAT = {"libraries": CALLS["libraries"] + ["wallet-engine", "nova-engine", "speech-native"], "rust": WIDGETS["rust"], "top": CALLS["top"] + WIDGETS["top"],
+        "ios": CALLS["ios"] + ["third-party/wallet-engine/wallet-engine"], "seed": "calls"}
+LEVELS = {"base": BASE, "media": MEDIA, "widgets": WIDGETS, "calls": CALLS, "chat": CHAT}
 SCRATCH = re.compile(r"\.(?:o|d|obj|rlib|rmeta|dia|log|swiftdeps)$|\.git(?:/|$)|^core-xprojects/[^/]+/build/(?:(?:arm64|x86_64|scratch|thin|target|lib|source|openh264|native-gen)/|work-|stage-|openssl-\d|libwebp-\d)")
 
 
@@ -94,9 +96,9 @@ def key(root, level, commit, ios):
     folders = [LIBRARIES[name][0] for name in LEVELS[level]["libraries"]] + LEVELS[level]["rust"]
     paths = ["core-xprojects/" + name for name in folders] + SCRIPTS + LEVELS[level]["top"] + ["submodules/tinyasr", "submodules/tlottie", "third-party/twidget", "third-party/speech-native"]
     tree = output(["git", "ls-tree", commit, *paths], root)
-    here = pathlib.Path(__file__).read_text()
+    script = configure_script(output(["git", "show", commit + ":scripts/configure_frameworks.sh"], root), level)
     xcode = output(["xcodebuild", "-version"], root)
-    return f"native-{level}-" + hashlib.sha256("\n".join([tree, ios, here, xcode]).encode()).hexdigest()[:20]
+    return f"native-{level}-" + hashlib.sha256("\n".join([tree, ios, script, SCRATCH.pattern, xcode]).encode()).hexdigest()[:20]
 
 
 def configure_script(text, level):
