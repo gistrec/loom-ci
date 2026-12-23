@@ -5,26 +5,36 @@ on:
   workflow_dispatch:
     inputs:
       id:
-        required: true
+        required: false
       repo:
         type: choice
-        required: true
+        required: false
         options: [gistrec/Loom, gistrec/telegram-macos]
       head:
-        required: true
+        required: false
       upstream:
         type: choice
-        required: true
+        required: false
         options: [TelegramMessenger/Loom, TelegramMessenger/telegram-macos]
       base:
-        required: true
+        required: false
       filter:
-        required: true
+        required: false
       package:
         default: ""
       linux:
         type: boolean
         default: false
+      profile:
+        description: Loom commit to profile with scenes.py instead of running tests
+        default: ""
+      against:
+        description: Base commit to compare the profiled one with
+        default: ""
+      scenes:
+        default: all
+      rounds:
+        default: "5"
 
 permissions:
   contents: read
@@ -39,6 +49,7 @@ env:
 
 jobs:
   mac:
+    if: inputs.profile == ''
     runs-on: xcode-27
     timeout-minutes: 90
     steps:
@@ -53,7 +64,7 @@ jobs:
           path: out/
 
   linux:
-    if: inputs.linux
+    if: inputs.linux && inputs.profile == ''
     runs-on: ubuntu-latest
     container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
     timeout-minutes: 90
@@ -67,4 +78,55 @@ jobs:
         if: always()
         with:
           name: result-linux
+          path: out/
+
+  bench:
+    if: inputs.profile != ''
+    runs-on: xcode-27
+    timeout-minutes: 60
+    outputs:
+      groups: ${{ steps.build.outputs.groups }}
+    env:
+      PROFILE_SHA: ${{ inputs.profile }}
+      AGAINST_SHA: ${{ inputs.against }}
+      SCENES: ${{ inputs.scenes }}
+      ROUNDS: ${{ inputs.rounds }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - id: build
+        run: python3 scenes.py build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bench
+          path: bench.tar
+          retention-days: 3
+
+  scenes:
+    needs: bench
+    runs-on: xcode-27
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        group: ${{ fromJSON(needs.bench.outputs.groups) }}
+    env:
+      PROFILE_SHA: ${{ inputs.profile }}
+      AGAINST_SHA: ${{ inputs.against }}
+      ROUNDS: ${{ inputs.rounds }}
+      GROUP: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: bench
+      - run: python3 scenes.py measure
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: scenes-${{ strategy.job-index }}
           path: out/
