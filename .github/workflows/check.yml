@@ -25,6 +25,9 @@ on:
       linux:
         type: boolean
         default: false
+      mac:
+        type: boolean
+        default: true
       native:
         description: Native libraries for a telegram-macos package that depends on SharedCore
         type: choice
@@ -45,6 +48,7 @@ env:
 
 jobs:
   mac:
+    if: inputs.mac
     runs-on: xcode-27
     timeout-minutes: 90
     steps:
@@ -96,6 +100,14 @@ jobs:
         with:
           persist-credentials: false
       - run: command -v python3 || (apt-get update && apt-get install -y python3)
+      - if: inputs.package == 'portable-client'
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends curl build-essential pkg-config libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - if: env.NATIVE != ''
+        run: python3 check.py sources
       - run: python3 check.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

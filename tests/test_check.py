@@ -69,6 +69,9 @@ class PathTests(unittest.TestCase):
         self.assertTrue(check.is_test_path("Tests/LoomTests/A.swift"))
         self.assertTrue(check.is_test_path("packages/X/Tests/XTests/A.swift"))
         self.assertFalse(check.is_test_path("Sources/LoomCore/Tests.swift"))
+        self.assertTrue(check.is_test_path("tools/portable-client/Hosts/ClientAppTests/ClientComposerTests.swift"))
+        self.assertFalse(check.is_test_path("tools/portable-client/Hosts/ClientApp/ClientComposer.swift"))
+        self.assertFalse(check.is_test_path("tools/portable-client/stage.py"))
 
 
 if __name__ == "__main__":

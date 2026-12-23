@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 
+import client
 import native
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -50,7 +51,8 @@ def parse_tests(text, exit_code):
 
 
 def is_test_path(path):
-    return "Tests" in path.split("/")[:-1]
+    folders = path.split("/")[:-1]
+    return "Tests" in folders or path.startswith(client.FOLDER + "/Hosts/") and folders[3].endswith("Tests")
 
 
 def matched_targets(root, pattern):
@@ -110,9 +112,12 @@ class Checkout:
 
     def checkout(self, sha):
         self.git("checkout", "--quiet", "--force", "--detach", sha)
-        if self.level:
+        if self.package == client.PACKAGE:
+            client.sources(self.root)
+        elif self.level:
             native.update(self.root, native.SWIFT_SUBMODULES)
-            native.finish_checkout(self.root)
+            if sys.platform == "darwin":
+                native.finish_checkout(self.root)
         elif self.telegram:
             self.git("submodule", "update", "--init", "--depth", "1", "--", "packages/Loom")
 
@@ -135,10 +140,16 @@ class Checkout:
             manifest.write_text(exclude_in_manifest(original, host_tests(self.root, original)))
         environment = {**os.environ, **({"LOOM_PORTABLE": "1"} if self.portable else {})}
         place = ["--package-path", str(self.root / "packages" / self.package)] if self.telegram else []
-        links = native.build_flags(self.root) if self.level else []
+        links = native.build_flags(self.root) if self.level and sys.platform == "darwin" else []
         try:
             with open(self.out / f"{label}.log", "w+", errors="replace") as log:
                 began = time.time()
+                if self.package == client.PACKAGE:
+                    prepared = client.prepare(self.root, self.root.parent / "client", log)
+                    print(f"check: {label} client {'staged' if prepared else 'not staged'} after {time.time() - began:.0f} s", flush=True)
+                    if not prepared:
+                        return {"exit": 1, "compiled": False, "passed": [], "failed": [], "skipped": []}
+                    place, environment = ["--package-path", str(prepared[0])], prepared[1]
                 built = subprocess.run(["swift", "build", "--build-tests", *place, *links], cwd=self.root, env=environment, stdout=log, stderr=subprocess.STDOUT).returncode
                 print(f"check: {label} build exited {built} after {time.time() - began:.0f} s", flush=True)
                 if built:
@@ -158,8 +169,10 @@ def set_up():
     head, base = values["HEAD_SHA"], values["BASE_SHA"]
     if REPOS.get(values["REPO"]) != values["UPSTREAM"] or not SHA.fullmatch(head) or not SHA.fullmatch(base) or not values["FILTER"]:
         raise SystemExit("check: bad repo, upstream, sha or filter")
-    if values["REPO"].endswith("/telegram-macos") and not re.fullmatch(r"\w+", values["PACKAGE"]):
+    if values["REPO"].endswith("/telegram-macos") and values["PACKAGE"] != client.PACKAGE and not re.fullmatch(r"\w+", values["PACKAGE"]):
         raise SystemExit("check: telegram-macos needs a package")
+    if values["PACKAGE"] == client.PACKAGE and (sys.platform == "darwin" or values["NATIVE"]):
+        raise SystemExit("check: the portable client is tested on Linux, without a native level")
     if values["NATIVE"] and (values["NATIVE"] not in native.LEVELS or not values["REPO"].endswith("/telegram-macos")):
         raise SystemExit("check: bad native level")
     out = pathlib.Path("out").resolve()
@@ -172,7 +185,7 @@ def set_up():
     tree.git("fetch", "--quiet", "origin", head)
     tree.git("remote", "add", "upstream", f"https://github.com/{values['UPSTREAM']}.git")
     tree.git("fetch", "--quiet", "--filter=blob:none", "upstream", base)
-    if tree.telegram and not tree.level:
+    if tree.telegram and not tree.level and values["PACKAGE"] != client.PACKAGE:
         tree.git("sparse-checkout", "set", "packages")
     for sha in (head, base):
         if tree.git("rev-parse", "--verify", sha + "^{commit}").strip() != sha:
@@ -186,6 +199,8 @@ def fetch_sources():
     values, tree = set_up()
     tree.git("checkout", "--quiet", "--force", "--detach", values["BASE_SHA"])
     ios = native.sources(tree.root, tree.level)
+    if sys.platform != "darwin":
+        return
     key = native.key(tree.root, tree.level, values["BASE_SHA"], ios)
     if key != native.key(tree.root, tree.level, values["HEAD_SHA"], ios):
         raise SystemExit("check: the commit changes the inputs of the native libraries, which are built from the base")
@@ -213,7 +228,7 @@ def main():
     changes = [line.split("\t") for line in tree.git("diff", "--name-status", "--no-renames", base, head).splitlines()]
     fix = [(status, path) for status, path in changes if not is_test_path(path)]
     if fix:
-        here = [(status, path) for status, path in fix if not tree.telegram or path.startswith("packages/")]
+        here = [(status, path) for status, path in fix if not tree.telegram or path.startswith(("packages/", client.FOLDER + "/"))]
         for status, path in here:
             if status == "A":
                 (root / path).unlink()
