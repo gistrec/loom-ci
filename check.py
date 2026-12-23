@@ -114,7 +114,7 @@ class Checkout:
             native.update(self.root, native.SWIFT_SUBMODULES)
             native.finish_checkout(self.root)
         elif self.telegram:
-            self.git("submodule", "update", "--init", "--depth", "1", "--", "packages/Loom")
+            self.git(*native.HTTPS, "submodule", "update", "--init", "--depth", "1", "--", "packages/Loom")
 
     def choose_mode(self):
         if self.telegram:
