@@ -71,10 +71,6 @@ def fetch_ios(root):
 def sources(root, level):
     """Everything `level` needs next to the commit checked out in root."""
     ios = fetch_ios(root)
-    if sys.platform != "darwin":
-        # The libraries and Xcode are for macOS. A Linux package graph needs the sources only.
-        update(root, SWIFT_SUBMODULES)
-        return ios
     update(root, SWIFT_SUBMODULES + LEVELS[level]["top"])
     update(root / IOS, LEVELS[level]["ios"])
     finish_checkout(root)
