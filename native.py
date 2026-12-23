@@ -85,6 +85,9 @@ def finish_checkout(root):
         # xcode27.sh makes this edit too, but it does not know the layout of the substitute commit.
         manifest.write_text(text.replace('.unsafeFlags(["-warnings-as-errors"])', '.unsafeFlags(["-warnings-as-errors", "-Wwarning", "ImplicitStrongCapture"])'))
     run(["bash", "scripts/xcode27.sh", "apply"], root)
+    # The script also drops the .metal resources, for Xcode's sake. Without them SwiftPM's own build system makes no Bundle.module.
+    run(["git", "checkout", "--quiet", "--", "packages/CallVideoLayer/Package.swift"], root)
+    run(["git", "checkout", "--quiet", "--", "submodules/MetalEngine/Package.swift"], root / IOS)
     ring = root / IOS / "submodules/RingBuffer"
     if not ring.is_symlink():
         # As in upstream's workflow: Xcode resolves RingBuffer to packages/RingBuffer, SwiftPM needs to be told.
