@@ -1,0 +1,50 @@
+import pathlib
+import sys
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import native
+
+SCRIPT = """declare -a libs=("OpenH264" "OpenSSL")
+declare -a libname=("OpenH264" "OpenSSLEncryption")
+for pair in "${DIRECTORY_PAIRS[@]}"; do
+    IFS=',' read -r SOURCE_DIR DEST_DIR <<< "$pair"
+done
+sh "$SCRIPT_DIR/sync-headers.sh" \\
+    "$ROOT_DIR/td" \\
+    "$ROOT_DIR/SharedHeaders/td"
+sh "$ROOT_DIR/scripts/time-step.sh" tlottie sh "$ROOT_DIR/core-xprojects/tlottie/build.sh"
+sh "$ROOT_DIR/scripts/time-step.sh" tinyasr sh "$ROOT_DIR/core-xprojects/tinyasr/build.sh"
+sh "$ROOT_DIR/scripts/time-step.sh" litehtml-parser sh "$ROOT_DIR/core-xprojects/litehtml-parser/build.sh"
+"""
+
+
+class ConfigureTests(unittest.TestCase):
+    def test_a_level_builds_only_its_libraries(self):
+        text = native.configure_script(SCRIPT, "base")
+        self.assertIn('declare -a libs=("OpenSSL" "mozjpeg" "libwebp")', text)
+        self.assertIn('declare -a libname=("OpenSSLEncryption" "Mozjpeg" "libwebp")', text)
+        self.assertNotIn("time-step.sh", text)
+        self.assertNotIn("SharedHeaders/td", text)
+        self.assertIn("tinyasr/build.sh", native.configure_script(SCRIPT, "media"))
+        self.assertIn("SharedHeaders/td", native.configure_script(SCRIPT, "chat"))
+
+    def test_a_changed_script_stops_the_build(self):
+        with self.assertRaises(SystemExit):
+            native.configure_script(SCRIPT.replace("declare -a libs", "libs"), "base")
+
+
+class PackTests(unittest.TestCase):
+    def test_libraries_and_headers_are_kept(self):
+        for path in ("core-xprojects/libvpx/build/libvpx/lib/libvpx.a", "core-xprojects/libopus/build/libopus/lib/libopus.a", "core-xprojects/openssl/build/openssl/lib/libssl.a",
+                     "core-xprojects/libwebp/build/libwebp/include/decode.h", "core-xprojects/openssl/build/.framework-stamp"):
+            self.assertIsNone(native.SCRATCH.search(path), path)
+
+    def test_intermediate_files_are_left_out(self):
+        for path in ("core-xprojects/libvpx/build/arm64/libvpx.a", "core-xprojects/tlottie/build/lib/aarch64-apple-darwin/release/libtlottie.a", "core-xprojects/openssl/build/work-arm64/libssl.a",
+                     "core-xprojects/openssl/build/openssl-3.5.10/README.md", "core-xprojects/webrtc/build/webrtc/a.o"):
+            self.assertIsNotNone(native.SCRATCH.search(path), path)
+
+
+if __name__ == "__main__":
+    unittest.main()
