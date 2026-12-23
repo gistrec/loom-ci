@@ -27,7 +27,7 @@ SHA = re.compile(r"[0-9a-f]{40}")
 NAME = re.compile(r"[a-z0-9-]+")
 REMOTES = ["https://github.com/TelegramMessenger/Loom.git", "https://github.com/gistrec/Loom.git"]
 GROUPS = 5
-IDLE = {"mach_msg2_trap", "mach_msg_trap", "__workq_kernreturn", "__psynch_cvwait", "semaphore_wait_trap", "semaphore_timedwait_trap", "__ulock_wait", "__ulock_wait2",
+IDLE = {"mach_msg2_trap", "mach_msg_trap", "__workq_kernreturn", "__psynch_cvwait", "__psynch_mutexwait", "semaphore_wait_trap", "semaphore_timedwait_trap", "__ulock_wait", "__ulock_wait2",
         "kevent_id", "kevent64", "kevent", "__select", "start_wqthread", "thread_start", "_pthread_wqthread", "swtch_pri", "__semwait_signal", "poll", "__sigsuspend"}
 LINE = re.compile(r"^    ([ +!:|]*)(\d+) (.*)$")
 
