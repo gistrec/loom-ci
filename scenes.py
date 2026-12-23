@@ -3,10 +3,11 @@
 
   scenes.py build                build PROFILE_SHA (and AGAINST_SHA), write bench.tar and the matrix of scene groups
   scenes.py measure              run the scenes of GROUP from bench.tar, write out/
-  scenes.py report FOLDER [N]    instruction counts and the N hottest functions per scene of downloaded results
+  scenes.py report FOLDER [N]    frame times and the N hottest functions per scene of downloaded results
   scenes.py under FOLDER SCENE NAME [N]    what runs below the function
 
-The numbers only choose ideas: a hosted runner is a virtual machine shared with others.
+The numbers only choose ideas. A hosted runner is a virtual machine: it reports 0 instructions and draws at scale 1,
+so two commits are compared by time, in pairs of processes that follow each other.
 """
 import collections
 import hashlib
@@ -14,6 +15,7 @@ import json
 import os
 import pathlib
 import re
+import resource
 import shutil
 import statistics
 import subprocess
@@ -94,11 +96,26 @@ def machine(out):
     print((out / "machine.txt").read_text(), flush=True)
 
 
+def settle():
+    """A fresh runner is busy with its own start for a few minutes."""
+    limit = time.time() + 300
+    while os.getloadavg()[0] > 4 and time.time() < limit:
+        time.sleep(10)
+    print(f"load {os.getloadavg()[0]:.1f}", flush=True)
+
+
+def children():
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return usage.ru_utime + usage.ru_stime
+
+
 def count(binary, scene, runs, path, log, extra=()):
+    before = children()
     done = subprocess.run([str(binary), "--backend", "ca", "--scenario", scene, "--unpaced", "--runs", str(runs), "--json", str(path), *extra], stdout=log, stderr=subprocess.STDOUT, timeout=600)
     if done.returncode or not path.exists():
         print(f"{scene}: the bench exited {done.returncode}", flush=True)
         return False
+    path.with_suffix(".cpu").write_text(f"{children() - before:.3f}\n")
     return True
 
 
@@ -116,6 +133,7 @@ def measure():
     machine(out)
     with tarfile.open("bench.tar") as archive:
         archive.extractall(".", filter="tar")
+    settle()
     sides = commits()
     (out / "commits.json").write_text(json.dumps(sides) + "\n")
     binaries = {label: pathlib.Path("bench", label, "LoomLayoutBench").resolve() for label in sides}
@@ -132,7 +150,7 @@ def measure():
             for number in range(rounds):
                 order = list(sides) if number % 2 == 0 else list(sides)[::-1]
                 for label in order:
-                    good &= count(binaries[label], scene, 3 if len(sides) == 2 else 1, folder / f"{label}-{number}.json", log)
+                    good &= count(binaries[label], scene, 5 if len(sides) == 2 else 1, folder / f"{label}-{number}.json", log)
             for label in sides:
                 if len(sides) == 2:
                     good &= count(binaries[label], scene, 1, folder / f"{label}-pictures.json", log, ["--snapshots", str(folder / f"{label}-pictures")])
@@ -178,19 +196,21 @@ def stacks(path):
             stack.append(nodes[index][2])
             index = parents[index]
         stack.reverse()
-        if "main-thread" in stack[0] and not any("measureFrame" in name for name in stack):
+        if ("main-thread" in stack[0] or "Main Thread" in stack[0]) and not any("measureFrame" in name for name in stack):
             continue
         result.append((samples, stack))
     return result
 
 
-def instructions(folder, label):
-    """Mega-instructions per frame of every measured run, one list per process."""
+def measured(folder, label):
+    """Per process: mean main-thread frame time and the instructions of a frame, medians over its runs, and its whole CPU time."""
     result = []
     for path in sorted(folder.glob(f"{label}-[0-9]*.json")):
         scenario = json.loads(path.read_text())["scenarios"].get(folder.name)
         if scenario:
-            result.append([r["megaInstructions"] for r in scenario["perRun"]])
+            runs = scenario["perRun"]
+            result.append({"frame ms": statistics.median(r["frameMs"] for r in runs), "M instructions": statistics.median(r["megaInstructions"] for r in runs),
+                           "process CPU s": float(path.with_suffix(".cpu").read_text())})
     return result
 
 
@@ -202,16 +222,20 @@ def pictures(folder):
 
 def show(root, top):
     for folder in sorted({p.parent for p in pathlib.Path(root).rglob("bench.log")}, key=lambda p: p.name):
-        medians = {}
         print(f"\n{folder.name}")
-        for label in ("base", "head"):
-            values = [statistics.median(process) for process in instructions(folder, label)]
-            if values:
-                medians[label] = statistics.median(values)
-                spread = (max(values) - min(values)) / medians[label] * 100 if medians[label] else 0
-                print(f"  {label} {medians[label]:.3f} M instructions a frame, spread {spread:.1f}%: " + " ".join(f"{v:.3f}" for v in values))
-        if len(medians) == 2 and medians["base"]:
-            print(f"  change {(medians['head'] / medians['base'] - 1) * 100:+.2f}%, {pictures(folder)}")
+        sides = {label: values for label in ("base", "head") if (values := measured(folder, label))}
+        for metric in ("frame ms", "M instructions", "process CPU s"):
+            for label, values in sides.items():
+                numbers = [v[metric] for v in values]
+                middle = statistics.median(numbers)
+                spread = (max(numbers) - min(numbers)) / middle * 100 if middle else 0
+                print(f"  {metric}, {label}: {middle:.3f}, spread {spread:.0f}%: " + " ".join(f"{n:.3f}" for n in numbers))
+            if len(sides) == 2 and all(v[metric] for v in sides["base"]):
+                pairs = sorted((head[metric] / base[metric] - 1) * 100 for base, head in zip(sides["base"], sides["head"]))
+                wins = sum(p < 0 for p in pairs)
+                print(f"  {metric}, change: median {statistics.median(pairs):+.1f}%, head lower in {wins} of {len(pairs)} pairs: " + " ".join(f"{p:+.1f}" for p in pairs))
+        if len(sides) == 2:
+            print(f"  {pictures(folder)}")
         for path in sorted(folder.glob("*.sample")) if top else []:
             busy = stacks(path)
             total = sum(samples for samples, _ in busy)
