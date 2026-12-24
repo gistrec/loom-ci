@@ -384,6 +384,25 @@ let chats = { try Fixture("fixtures/chatlist.list.loom", mock: "fixtures/chatlis
 let history = { try Fixture("fixtures/chat.history.list.drawn.loom", mock: "fixtures/chat.history.list.drawn.mock.json") }
 let peer = { try Fixture("fixtures/peer.info.page.loom", mock: "fixtures/peer.info.page.mock.json", scenario: "user") }
 
+let typed = ["s", "sh", "shi", "ship", "ship ", "ship i", "ship it", "ship i", "ship"]
+
+func searching(_ step: Int) -> Value {
+    func person(_ index: Int) -> Value {
+        record(["id": .string(id(index)), "title": .string(name(index)), "username": .string("user\(index)"), "status": .string("last seen recently"), "isVerified": .bool(index % 7 == 0)])
+    }
+    let messages = list(20) { record(["id": .string("message.10.0.\($0 + step)"), "peerId": .string("10"), "version": .int($0 + step)]) }
+    return record(["mode": .string("active"), "target": .string("common"), "query": .string(typed[step % typed.count]), "listType": .string(""), "publicPosts": .bool(false), "myMessages": .bool(false),
+                   "messagesSource": .string("allChats"), "accountPeerId": .string("1"), "localPeers": list(12) { person($0 + step % 3) }, "remoteLocalPeers": list(3) { person($0 + 40) },
+                   "remoteGlobalPeers": list(10) { person($0 + 60) }, "adPeers": .list([]), "messages": messages, "loading": .bool(false),
+                   "visibility": record(["isPrivate": .bool(false), "hiddenIds": .list([])])])
+}
+
+let search = { try Fixture("chatlist.search.loom", mock: "chatlist.search.mock.json") }
+let chatsHeader = { try Fixture("chatlist.header.loom", mock: "chatlist.header.mock.json") }
+let chatsFolders = { try Fixture("chatlist.folders.loom", mock: "chatlist.folders.mock.json") }
+let chatHeader = { try Fixture("chat.header.title.loom", mock: "chat.header.title.mock.json") }
+func emoji(_ scenario: String) -> () throws -> Fixture { { try Fixture("entertainment.emojies.loom", mock: "entertainment.emojies.mock.json", scenario: scenario) } }
+
 func bare(_ source: String) throws -> LoomLayoutSession {
     let session = LoomLayoutSession(document: try LoomCompiler.compile(source), state: [:], measurer: Ruler(), trust: .app, visibleRowsOnly: true)
     _ = session.layout(in: CGSize(width: 420, height: 720))
@@ -480,6 +499,11 @@ if FileManager.default.fileExists(atPath: file("survey.txt").path) {
         updating("chatlist-badge", chats, rowChange(1) { with($0, ["badge": .string("\($1)")]) }),
         updating("chatlist-all-dates", chats, rowChange(6) { with($0, ["date": .string("10:\($1)")]) }),
         updating("chatlist-select", chats) { runtime, step in runtime.set("selected", .string("chat-\(step % 5 + 1)")) },
+        updating("search-typing", search) { $0.handle("applyRaw", [searching($1)]) },
+        opening("chatlist-header", chatsHeader), opening("chatlist-folders", chatsFolders), opening("chat-header", chatHeader),
+        opening("emoji-segments", emoji("emoji")), opening("emoji-recent", emoji("recent")), opening("emoji-packs", emoji("packs")),
+        updating("emoji-republish", emoji("emoji"), republish("data")),
+        updating("emoji-segment", emoji("emoji")) { runtime, step in runtime.set("activeSegment", .int(step % 6 + 1)) },
         made("taken", "func f(i, a) {\n    let s = i * a\n    let t = s + i\n    return i >= 0 ? s + t : a\n}"),
         made("record", "func f(i, a) {\n    let s = [\"x\": i, \"y\": a]\n    return i >= 0 ? [s.x, s.y, s.x + s.y] : []\n}"),
         made("text", "func f(i, a) {\n    let s = str(i) + \"-\" + str(a)\n    return i >= 0 ? upper(s) + s : \"\"\n}"),
