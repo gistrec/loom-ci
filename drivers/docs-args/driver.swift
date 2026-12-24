@@ -325,7 +325,7 @@ final class Kit {
 }
 
 /// A value as text. Loom gives every timer a random name, so the names are left out.
-func plain(_ value: Any) -> String { String(describing: value).replacing(/loom-timer:[0-9A-F-]+/, with: "loom-timer") }
+func plain(_ value: Any) -> String { String(describing: value).replacing(#/loom-timer:[0-9A-F-]+/#, with: "loom-timer") }
 
 final class Page {
     let session: LoomLayoutSession
