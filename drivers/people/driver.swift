@@ -89,7 +89,10 @@ final class Ruler: TextMeasurer {
 }
 
 func scan(_ element: Element, _ digest: inout Digest) {
-    digest.add(Int(element.node))
+    if element.kind == .bind {
+        for child in element.children { scan(child, &digest) }
+        return
+    }
     digest.add(Double(element.frame.minX)); digest.add(Double(element.frame.minY))
     digest.add(Double(element.frame.width)); digest.add(Double(element.frame.height))
     let style = element.style
@@ -98,7 +101,6 @@ func scan(_ element: Element, _ digest: inout Digest) {
     digest.add(Double(style.cornerRadius)); digest.add(style.value); digest.add(style.image); digest.add(style.hidden); digest.add(style.disabled)
     digest.add(style.id)
     digest.add(String(describing: style.background)); digest.add(String(describing: style.foreground))
-    digest.add(element.children.count)
     for child in element.children { scan(child, &digest) }
 }
 
@@ -142,9 +144,13 @@ struct Screen {
     let outlets = Outlets()
     let ruler = Ruler()
 
-    init(_ name: String, state: [String: Value] = [:], sources: [String: Value] = [:], skin: [String: String] = [:], size: CGSize = CGSize(width: 420, height: 720)) throws {
+    init(_ name: String, state: [String: Value] = [:], sources: [String: Value] = [:], skin: [String: String] = [:], edits: [(String, String)] = [], size: CGSize = CGSize(width: 420, height: 720)) throws {
         let path = name + ".loom"
-        let source = try text(path)
+        var source = try text(path)
+        for (old, new) in edits {
+            guard source.contains(old) else { fatalError("nothing to edit: \(old)") }
+            source = source.replacing(old, with: new)
+        }
         let url = file(path).standardizedFileURL.resolvingSymlinksInPath()
         let base = url.deletingLastPathComponent()
         let registry = try CountDriver.libraries()
@@ -344,12 +350,19 @@ func roster(_ index: Int, contacts: Int = 30, recent: Int = 200) -> Value {
     ["ready": true, "isChannel": false, "canAdd": true, "canAddMembers": true, "canBanMembers": true, "canManageRanks": false, "canEditOwnRank": true, "isCreator": false, "accountId": "10", "membersHidden": false, "memberCount": 1200,
      "hiddenMembersMinSize": 100, "removingId": .null, "contacts": participants(0..<contacts, index), "recent": participants(contacts / 2..<contacts / 2 + recent, index)]
 }
+let rosterOnce: [(String, String)] = [
+    ("            SectionGap()\n            if showHideMembers() {", "            SectionGap()\n            let mine = contactRows()\n            let others = otherRows()\n            if showHideMembers() {"),
+    ("if count(contactRows()) > 0 {", "if count(mine) > 0 {"), ("if count(otherRows()) > 0 {", "if count(others) > 0 {"),
+    ("Members(section: \"contacts\")", "Members(section: \"contacts\", rows: mine, total: count(mine) + count(others))"), ("Members(section: \"others\")", "Members(section: \"others\", rows: others, total: count(mine) + count(others))"),
+    ("component Members(section) {\n    let rows = sectionRows(section)\n", "component Members(section, rows, total) {\n"), ("token: count(contactRows()) + count(otherRows())", "token: total"),
+]
+let peopleOnce = { try Screen("peer.members", state: ["peerId": "100"], sources: ["peers.channelMembers": roster(0)], edits: rosterOnce, size: CGSize(width: 480, height: 800)) }
 let people = { try Screen("peer.members", state: ["peerId": "100"], sources: ["peers.channelMembers": roster(0)], size: CGSize(width: 480, height: 800)) }
 let directory = { try Screen("peer.members", state: ["peerId": "100"], sources: ["peers.channelMembers": roster(0)], skin: ["profileMediaList": "1"], size: CGSize(width: 480, height: 800)) }
 
 func book(_ index: Int, minute: Int = 0) -> Value {
     ["ready": true, "now": .int(now + minute * 60), "timeDifference": 0, "items": .list((0..<300).map { row -> Value in
-        let online = row % 30 == 0 || (row == 14 && index == 1)
+        let online = row % 30 == 0 || (row == 11 && index == 1)
         let status: Value = row % 5 == 3 ? "recently" : row % 5 == 4 ? "lastWeek" : online ? "online" : "offline"
         let presence: Value = ["status": status, "at": row % 5 < 3 ? away(row, online) : .int(now - 90_000)]
         return ["id": key(row), "title": person(row), "avatar": .string("peer:\(row)"), "hasVerificationIcon": false, "hasEmojiStatus": .bool(row % 9 == 0), "presence": presence, "scam": false, "verified": .bool(row % 50 == 0), "fake": false, "premium": .bool(row % 4 == 0), "isSelf": false, "deleted": false]
@@ -419,6 +432,13 @@ func links(_ index: Int) -> Value {
             "canLoadMore": false, "totalCount": 30, "peer": ["id": "1", "title": "Group"], "admin": .null]
 }
 let invites = { try Screen("invite.links", state: ["peerId": "1", "width": 420], sources: ["peers.inviteLinks": links(0)]) }
+let invitesOnce = { () throws -> Screen in
+    try Screen("invite.links", state: ["peerId": "1", "width": 420], sources: ["peers.inviteLinks": links(0)], edits: [
+        ("component InviteRow(link) {\n", "component InviteRow(link) {\n    let used = usage(link)\n    let ended = expired(link)\n    let name = link.title ?? label(link.url)\n    let row = rowID(link)\n"),
+        ("id: rowID(link), url: link.url, title: link.title ?? label(link.url), status: usage(link),", "id: row, url: link.url, title: name, status: used,"),
+        ("expired: expired(link), revoked", "expired: ended, revoked"),
+    ])
+}
 func requests(_ count: Int, _ index: Int, query: String = "") -> Value {
     ["query": .string(query), "hasChat": true, "broadcast": false, "loaded": true, "count": .int(count + index), "more": false, "requests": .list((0..<count + index).map { row in
         ["id": key(row), "avatar": .string("peer:\(row)"), "user": ["firstName": .string(given[row % given.count]), "lastName": .string(family[row % family.count]), "phone": .null, "anonymous": false], "date": .int(now - row * 7_200), "about": row % 3 == 0 ? "I would like to join and follow the discussion." : .null]
@@ -494,13 +514,13 @@ let money = { () throws -> Screen in
     return try Screen("monetization.revenue", state: ["revenue": record(revenue)], size: CGSize(width: 400, height: 900))
 }
 
-func facts(_ index: Int) -> Value {
+func facts(_ index: Int, gift: Bool = false) -> Value {
     ["block": ["width": 420, "height": 300, "scale": 2, "top": 8, "bottom": 0, "left": 8, "right": 8, "legacy": false, "compact": false, "card": .null],
      "media": ["scale": 2, "profile": true, "photoTop": 20, "size": 120, "imageW": 640, "imageH": 640, "dimension": 120, "expanded": .null, "story": true],
      "corners": ["compact": false, "topLeading": true, "topTrailing": true, "bottomLeading": false, "bottomTrailing": false, "radius": .int(10 + index), "unique": .null, "patternSource": .null, "patternHosted": false, "expanded": false, "border": true, "innerLeft": 14, "innerRight": 14, "move": false],
      "identity": ["canPin": true, "pinHost": false, "topic": false, "editing": false, "innerTop": 12], "topicColors": .null,
      "avatar": ["peer": "7", "dimension": 120, "forum": false, "expanded": false, "editing": false, "editable": ["canEdit": false, "uploading": false, "forum": false, "dimension": 120], "photo": ["size": 120, "progress": .null, "upload": .null],
-                "scroll": ["height": 300, "unique": false, "emoji": false, "expanded": false]]]
+                "scroll": ["height": 300, "unique": .bool(gift), "emoji": false, "expanded": false]]]
 }
 let page = try? parsed("peer.info.page.mock.json")
 func profileRows(_ scenario: String, _ index: Int) -> Value {
@@ -530,16 +550,21 @@ func rawHeader(_ index: Int) -> Value {
     return ["media": "peerinfo-row:1", "height": 300, "width": 420, "viewportH": 900, "scale": 2, "editing": false, "actions": record(actions),
             "layout": ["actionsWidth": 380, "top": 8, "bottom": 4, "profile": true, "actions": 208, "topicBottom": 16, "gap": 16, "actionHeight": 78, "tileFill": "card", "fills": ["tint": .null], "management": false]]
 }
-func profile(_ scenario: String, sidebar: Bool = false) -> () throws -> Screen {
+let pulled = "headerPulledAvatar(pageScrolledAvatar(pageResolvedAvatar(headerAvatar, expandedPhoto, avatarVideo)), avatarPullProgress)"
+let headerOnce: [(String, String)] = [
+    ("avatar: " + pulled, "avatar: lifted"), ("                        ProfileHeader(row: header,", "                        let lifted = " + pulled + "\n                        let bubble = headerGiftTooltipRecord()\n                        ProfileHeader(row: header,"),
+    ("tooltip: headerGiftTooltipRecord()", "tooltip: bubble"),
+]
+func profile(_ scenario: String, sidebar: Bool = false, edits: [(String, String)] = []) -> () throws -> Screen {
     return {
         let sources: [String: Value] = sidebar ? ["peers.memberList": members(200, 0)] : [:]
-        return try Screen("peer.info.page", state: sidebar ? ["memberKey": "g"] : [:], sources: sources, size: CGSize(width: 420, height: 900))
+        return try Screen("peer.info.page", state: sidebar ? ["memberKey": "g"] : [:], sources: sources, edits: edits, size: CGSize(width: 420, height: 900))
     }
 }
-func shown(_ scenario: String) -> [Step] {
-    [.handle("headerFacts") { [facts($0)] }, .handle("updatePage") { [profileRows(scenario, $0), rawHeader($0), 420, 2] }, .put("navigationBackdrop") { _ in ["x": 0, "y": 0, "w": 420, "h": 83, "bar": 50] }]
+func shown(_ scenario: String, gift: Bool = false) -> [Step] {
+    [.handle("headerFacts") { [facts($0, gift: gift)] }, .handle("updatePage") { [profileRows(scenario, $0), rawHeader($0), 420, 2] }, .put("navigationBackdrop") { _ in ["x": 0, "y": 0, "w": 420, "h": 83, "bar": 50] }]
 }
-let user = profile("user"), team = profile("group"), side = profile("group", sidebar: true)
+let user = profile("user"), team = profile("group"), side = profile("group", sidebar: true), teamOnce = profile("group", edits: headerOnce)
 
 let specs: [Spec] = [
     open("members-group-200", group),
@@ -557,6 +582,17 @@ let specs: [Spec] = [
     update("roster-more", .deliver("peers.channelMembers") { roster(0, recent: 200 + 200 * $0) }, people),
     update("roster-edit", .handle("barButton") { _ in ["edit"] }, people),
     update("roster-scroll", .scroll(600), people),
+    open("roster-230-once", peopleOnce),
+    update("roster-status-once", .deliver("peers.channelMembers") { roster($0) }, peopleOnce),
+    update("roster-more-once", .deliver("peers.channelMembers") { roster(0, recent: 200 + 200 * $0) }, peopleOnce),
+    update("invites-second-once", .deliver("time.now") { .int(now + $0) }, invitesOnce),
+    open("invites-30-once", invitesOnce),
+    update("profile-gift-scroll-frame", .put("pageScroll") { [40, 47][$0] }, after: shown("group", gift: true), team),
+    update("profile-gift-scroll-frame-once", .put("pageScroll") { [40, 47][$0] }, after: shown("group", gift: true), teamOnce),
+    update("profile-scroll-frame-once", .put("pageScroll") { [40, 47][$0] }, after: shown("group"), teamOnce),
+    update("profile-group-page-once", .handle("updatePage") { [profileRows("group", $0), rawHeader($0), 420, 2] }, after: shown("group"), teamOnce),
+    update("profile-gift-facts", .handle("headerFacts") { [facts($0, gift: true)] }, after: shown("group", gift: true), team),
+    update("profile-gift-facts-once", .handle("headerFacts") { [facts($0, gift: true)] }, after: shown("group", gift: true), teamOnce),
     open("roster-directory", directory),
     update("roster-directory-typing", .put("query") { ["an", "ann"][$0] }, directory),
     open("contacts-300", contacts),
