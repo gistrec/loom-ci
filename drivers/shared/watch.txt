@@ -1,0 +1,5 @@
+LoomRuntime\.evaluateShared
+Kernel\.(run|execute)
+VM\.interpret\(
+LayoutEngine\.
+markShared
