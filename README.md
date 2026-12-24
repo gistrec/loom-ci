@@ -32,3 +32,24 @@ gh workflow run check.yml -R gistrec/loom-ci -f id=NAME -f repo=gistrec/telegram
 - **telegram-ios:** upstream pins a commit that is not public. `native.py` tries it first and then uses the public branch `loom-macos-pin`. `result.json` names the commit used in `telegram_ios`. A package that needs a newer TelegramCore API than that branch has does not compile here.
 - **Libraries:** upstream's `scripts/configure_frameworks.sh` builds them, cut down to the level, from the base commit. They are cached by their inputs before any code of the tested commit runs. After an upstream change the latest older cache of the level is restored and upstream's own stamps rebuild what changed. A commit that changes the inputs is refused.
 - **Xcode 27:** `scripts/xcode27.sh apply` runs after every checkout, as upstream documents. The build uses `--build-system native`, because the default one refuses packages that link Colors or BoundedMemory both directly and through SharedCore.
+
+## A package that becomes complete on Linux
+
+`check-package.yml` lives on the branch `check-package`. It checks one commit that ports a whole telegram-macos package.
+
+```sh
+gh workflow run check-package.yml -R gistrec/loom-ci --ref check-package -f id=NAME -f base=SHA -f head=SHA -f package=TelegramCallsCore -f native=calls
+```
+
+| Job | What must be true |
+|---|---|
+| `lint` | With the base's `tools/lint-linux`, on a Mac with Swift 6.2.3: the package is incomplete on the base and complete on the head, every recorded module still compiles, and the head's baseline is what `--update-baseline` writes |
+| `linux` | Every module of the package is a SwiftPM target on Linux, the package builds, a program with all its library modules links and runs, and its tests pass |
+| `mac` | The package's whole test suite runs on the base and the head. No test newly fails, is skipped, never finishes or disappears |
+
+The artifact `result-check-package` holds `result.json`. Its `verdict` is `pass`, `fail` or `upstream`:
+
+- `errors` are faults of the head or of the run itself, for example a job that stopped or left no result. One is enough for `fail`.
+- `upstream` lists faults that the base already has, such as a wrong `total` in `tools/lint-linux.baseline.json`. Such a run is red too. The other lint checks then use a copy with the right number.
+
+Every test target runs in its own process. `breakage` applies a patch from `breakages/` to the head to show that a fault is found; such a run never passes.

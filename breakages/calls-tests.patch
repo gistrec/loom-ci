@@ -1,0 +1,60 @@
+diff --git a/packages/TelegramCallsCore/Sources/CallDeviceRouting/CallDeviceRouting.swift b/packages/TelegramCallsCore/Sources/CallDeviceRouting/CallDeviceRouting.swift
+--- a/packages/TelegramCallsCore/Sources/CallDeviceRouting/CallDeviceRouting.swift
++++ b/packages/TelegramCallsCore/Sources/CallDeviceRouting/CallDeviceRouting.swift
+@@ -57,3 +57,8 @@
+         return defaultId
+     }
+ }
++
++#if os(Linux)
++@_silgen_name("loom_ci_missing_function") private func missingFunction()
++public func callMissingFunction() { missingFunction() }
++#endif
+diff --git a/packages/TelegramCallsCore/Tests/CallRulesTests/CallLogsTests.swift b/packages/TelegramCallsCore/Tests/CallRulesTests/CallLogsTests.swift
+--- a/packages/TelegramCallsCore/Tests/CallRulesTests/CallLogsTests.swift
++++ b/packages/TelegramCallsCore/Tests/CallRulesTests/CallLogsTests.swift
+@@ -7,13 +7,14 @@
+         return (URL(fileURLWithPath: "/tmp/calls/\(name)"), Date(timeIntervalSince1970: 1_000_000 - age))
+     }
+ 
+-    func testNothingRemovedAtOrBelowLimit() {
++    func testNothingRemovedAtOrBelowLimitRenamed() {
+         XCTAssertEqual(callLogsToRemove([], limit: 20), [])
+         let files = (0 ..< 20).map { file("\($0)", TimeInterval($0)) }
+         XCTAssertEqual(callLogsToRemove(files, limit: 20), [])
+     }
+ 
+-    func testRemovesOldestAboveLimit() {
++    func testRemovesOldestAboveLimit() throws {
++        throw XCTSkip("skipped on purpose")
+         let files = [file("new", 1), file("oldest", 100), file("mid", 50), file("older", 70)]
+         XCTAssertEqual(callLogsToRemove(files, limit: 2).map { $0.lastPathComponent }, ["oldest", "older"])
+     }
+@@ -29,4 +30,8 @@
+         let files = [file("a", 1), file("b", 2)]
+         XCTAssertEqual(Set(callLogsToRemove(files, limit: 0).map { $0.lastPathComponent }), ["a", "b"])
+     }
++
++    func testBrokenOnPurpose() {
++        XCTFail("broken on purpose")
++    }
+ }
+diff --git a/tools/lint-linux.baseline.json b/tools/lint-linux.baseline.json
+--- a/tools/lint-linux.baseline.json
++++ b/tools/lint-linux.baseline.json
+@@ -1,5 +1,5 @@
+ {
+-  "total": 269,
++  "total": 268,
+   "packages": [
+     "ApiCredentials",
+     "AppAnalytics",
+@@ -141,7 +141,7 @@
+     "Strings": ["ColorLiterals", "Colors", "IdentifiedEquatable", "Strings"],
+     "Svg": ["Svg", "SvgPlayback"],
+     "SwiftMath": ["SwiftMath"],
+-    "TelegramCallsCore": ["CCallEngine", "CallDeviceRouting", "CallEngine", "CallRules", "CallSessions", "TelegramCallsCore"],
++    "TelegramCallsCore": ["CCallEngine", "CallDeviceRouting", "CallEngine", "CallRules", "TelegramCallsCore"],
+     "TelegramContext": ["TelegramContext", "TelegramContextShare"],
+     "TelegramCoreBackend": ["TelegramEngineBackend"],
+     "TelegramHelpers": ["TelegramHelpers"],

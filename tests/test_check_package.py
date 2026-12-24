@@ -1,0 +1,223 @@
+import json
+import pathlib
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import check
+import check_package as cp
+
+VALUES = {"base": "a" * 40, "head": "b" * 40, "package": "Demo", "native": "", "system": "linux", "breakage": ""}
+
+
+def baseline(total=None, packages=(), **modules):
+    return json.dumps({"total": sum(map(len, modules.values())) if total is None else total, "packages": list(packages), "modules": modules}, indent=2)
+
+
+def side(label, text, generated=None, **states):
+    packages = {package: {name: {"state": state} for name, state in modules.items()} for package, modules in states.items()}
+    return {"label": label, "baseline": text, "generated": generated or cp.with_true_total(text)[0], "report": {"packages": packages}}
+
+
+def suite(**targets):
+    return {"build_exit": 0, "targets": {name: {"exit": 0, "passed": [], "failed": [], "skipped": [], "not_run": [], **result} for name, result in targets.items()}}
+
+
+class PartCase(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.part = cp.Part("lint", VALUES, pathlib.Path(folder.name))
+
+    def codes(self, kind="errors"):
+        return sorted({row["code"] for row in self.part.data[kind]})
+
+
+class LintTests(PartCase):
+    OLD, NEW = baseline(Demo=["A"], Other=["X"]), baseline(packages=["Demo"], Demo=["A", "B"], Other=["X"])
+
+    def judge(self, base=None, head=None):
+        base = base or side("base", self.OLD, Demo={"A": "passed", "B": "failed"}, Other={"X": "passed"})
+        head = head or side("head", self.NEW, Demo={"A": "passed", "B": "passed"}, Other={"X": "passed"})
+        cp.lint_verdict(self.part, "Demo", base, head)
+
+    def test_a_finished_package_passes(self):
+        self.judge()
+        self.assertEqual((self.codes(), self.codes("upstream")), ([], []))
+
+    def test_wrong_total_on_the_base_is_an_upstream_error(self):
+        self.judge(base=side("base", baseline(7, Demo=["A"], Other=["X"]), Demo={"A": "passed", "B": "failed"}, Other={"X": "passed"}))
+        self.assertEqual((self.codes(), self.codes("upstream")), ([], ["baseline_total"]))
+        self.assertIn("says 7 modules and lists 2", self.part.data["upstream"][0]["text"])
+
+    def test_wrong_total_on_the_head_is_an_error_of_the_head(self):
+        self.judge(head=side("head", baseline(9, ["Demo"], Demo=["A", "B"], Other=["X"]), Demo={"A": "passed", "B": "passed"}, Other={"X": "passed"}))
+        self.assertEqual(self.codes(), ["baseline_total"])
+
+    def test_forgotten_module_and_package(self):
+        self.judge(head=side("head", self.OLD, self.NEW, Demo={"A": "passed", "B": "passed"}, Other={"X": "passed"}))
+        self.assertEqual([row["text"] for row in self.part.data["errors"]], ["module Demo/B is not recorded", "package Demo is not recorded"])
+
+    def test_drift_that_the_base_has_too_is_upstream(self):
+        grown = baseline(Demo=["A"], Other=["X", "Y"])
+        both = baseline(packages=["Demo"], Demo=["A", "B"], Other=["X", "Y"])
+        self.judge(side("base", self.OLD, grown, Demo={"A": "passed", "B": "failed"}, Other={"X": "passed"}), side("head", self.NEW, both, Demo={"A": "passed", "B": "passed"}, Other={"X": "passed"}))
+        self.assertEqual((self.codes(), self.codes("upstream")), ([], ["baseline_content"]))
+
+    def test_other_layout_of_the_same_list(self):
+        self.assertTrue(cp.drift(self.NEW, json.dumps(json.loads(self.NEW))))
+
+    def test_complete_base_and_incomplete_head(self):
+        self.judge(base=side("base", self.OLD, Demo={"A": "passed"}, Other={"X": "passed"}), head=side("head", self.NEW, Demo={"A": "passed", "B": "skipped"}, Other={"X": "passed"}))
+        self.assertEqual(self.codes(), ["already_complete", "incomplete"])
+
+    def test_a_package_that_is_gone_or_only_for_the_mac_is_not_complete(self):
+        for modules in ({}, {"Demo": {"A": "mac"}}):
+            self.assertFalse(cp.package_state(side("head", self.NEW, **modules)["report"], "Demo")["complete"])
+
+    def test_hiding_a_module_as_mac_only(self):
+        self.judge(head=side("head", self.NEW, Demo={"A": "passed", "B": "mac"}, Other={"X": "passed"}))
+        self.assertEqual(self.codes(), ["newly_mac_only"])
+
+    def test_broken_blocked_unchecked_and_deleted_recorded_modules(self):
+        for state in ({"X": "failed"}, {"X": "blocked"}, {"X": "skipped"}, {"X": "mac"}, {}):
+            self.part.data["errors"].clear()
+            self.judge(head=side("head", self.NEW, Demo={"A": "passed", "B": "passed"}, Other=state))
+            self.assertIn("recorded_module", self.codes())
+
+    def test_a_recorded_module_that_the_base_cannot_compile_is_upstream(self):
+        self.judge(side("base", self.OLD, Demo={"A": "passed", "B": "failed"}, Other={"X": "failed"}), side("head", self.NEW, Demo={"A": "passed", "B": "passed"}, Other={"X": "failed"}))
+        self.assertEqual((self.codes(), self.codes("upstream")), ([], ["recorded_module"]))
+
+
+class SuiteTests(PartCase):
+    def test_list_by_target(self):
+        listed = cp.split_list("Building for debugging...\nDemoTests.SomeTests/testA\nDemoTests.SomeTests/testB\nDemoTests.Other/works()\nCoreTests.free()\n")
+        self.assertEqual(listed, {"DemoTests": {"xctest": {"SomeTests.testA", "SomeTests.testB"}, "swift_testing": 1}, "CoreTests": {"xctest": set(), "swift_testing": 1}})
+
+    def test_listed_tests_that_never_ran(self):
+        listed = {"xctest": {"S.testA", "S.testB"}, "swift_testing": 2}
+        text = "Test Case 'S.testA' started at x\nTest Case 'S.testA' passed (0.1 seconds)\n✔ Test one() passed after 0.1 seconds.\n"
+        self.assertEqual(cp.target_result(listed, text, 0)["not_run"], ["S.testB", "1 Swift Testing tests"])
+        self.assertEqual(cp.target_result(listed, text + "◇ Test one() started.\n✔ Test one() passed after 0.1 seconds.\n", 0)["not_run"], ["S.testB"])
+
+    def judge(self, base, head):
+        cp.mac_verdict(self.part, base, head)
+
+    def test_the_same_tests_pass_even_after_a_move(self):
+        self.judge(suite(OldTests={"passed": ["S.testA"]}), suite(NewTests={"passed": ["S.testA", "S.testB"]}))
+        self.assertEqual((self.codes(), self.codes("upstream")), ([], []))
+
+    def test_new_failure_skip_and_loss(self):
+        base = suite(T={"passed": ["S.a", "S.b", "S.c", "S.d"]})
+        self.judge(base, suite(T={"passed": ["S.e"], "failed": ["S.a"], "skipped": ["S.b"], "not_run": ["S.c"]}))
+        self.assertEqual(self.codes(), ["disappeared", "newly_failed", "newly_skipped", "not_run"])
+
+    def test_a_new_test_must_run(self):
+        self.judge(suite(T={"passed": ["S.a"]}), suite(T={"passed": ["S.a"], "skipped": ["S.new"]}))
+        self.assertEqual(self.codes(), ["newly_skipped"])
+
+    def test_a_crash_is_a_failure_of_its_target(self):
+        self.judge(suite(T={"passed": ["S.a"]}, U={"failed": [check.PROCESS]}), suite(T={"passed": ["S.a"], "failed": [check.PROCESS]}, U={"failed": [check.PROCESS]}))
+        self.assertEqual([row["text"] for row in self.part.data["errors"]], ["T:<process> fails on the head and was not there on the base"])
+
+    def test_old_failures_are_listed_and_old_gaps_are_upstream(self):
+        same = suite(T={"passed": ["S.a"], "failed": ["S.b"], "not_run": ["S.c"]})
+        self.judge(same, same)
+        self.assertEqual((self.codes(), self.codes("upstream"), self.part.data["failed_on_both"]), ([], ["not_run"], ["S.b"]))
+
+    def test_builds(self):
+        broken = {"build_exit": 1, "targets": {}, "build_errors": ["error: x"]}
+        self.judge(suite(T={"passed": ["S.a"]}), broken)
+        self.assertEqual(self.codes(), ["build"])
+        self.part.data["errors"].clear()
+        self.judge(broken, suite(T={"passed": ["S.a"]}))
+        self.assertEqual((self.codes(), self.codes("upstream")), ([], ["base_build"]))
+
+    def test_nothing_ran(self):
+        self.judge(suite(), suite())
+        self.assertEqual(self.codes(), ["no_tests"])
+
+
+class LinuxTests(PartCase):
+    MANIFEST = {"targets": [{"name": "Demo", "type": "regular"}, {"name": "DemoTests", "type": "test"}, {"name": "Fixture", "type": "regular", "path": "Tests/Fixture"}]}
+    LINKED = {"exit": 0, "ran": True, "errors": []}
+
+    def judge(self, expected=("Demo",), suite_=None, linked=None):
+        cp.linux_verdict(self.part, set(expected), self.MANIFEST, suite_ or suite(DemoTests={"passed": ["S.a"], "skipped": ["S.b"]}), linked or self.LINKED)
+
+    def test_whole_package(self):
+        self.judge()
+        self.assertEqual(self.codes(), [])
+
+    def test_module_without_a_linux_target(self):
+        self.judge(expected=("Demo", "DemoUI"))
+        self.assertEqual(self.codes(), ["no_linux_target"])
+
+    def test_link_build_and_tests(self):
+        self.judge(linked={"exit": 0, "ran": False, "errors": ["x"]})
+        self.judge(suite_={"build_exit": 1, "targets": {}, "build_errors": ["error: y"]})
+        self.judge(suite_=suite(DemoTests={"failed": ["S.a"], "not_run": ["S.b"]}))
+        self.judge(suite_=suite())
+        self.assertEqual(self.codes(), ["build", "empty_test_target", "failed", "link", "no_tests", "not_run"])
+
+    def test_manifest_as_on_the_mac(self):
+        self.assertEqual(cp.as_on_mac("#if os(macOS)\n#elseif os(Linux) || os(Windows)"), "#if true\n#elseif false || false")
+
+
+class VerdictTests(unittest.TestCase):
+    def combine(self, values=VALUES, needs=None, **changes):
+        parts = {job: {"job": job, "finished": True, **values, "errors": [], "upstream": []} for job in cp.JOBS}
+        for job, change in changes.items():
+            parts[job] = None if change is None else {**parts[job], **change}
+        needs = {**{job: {"result": "failure" if parts[job] and (parts[job]["errors"] or parts[job]["upstream"]) else "success"} for job in cp.JOBS}, **(needs or {})}
+        return cp.combine(values, needs, {job: part for job, part in parts.items() if part}, {"id": "x"})
+
+    def codes(self, result):
+        return [(row["job"], row["code"]) for row in result["errors"]]
+
+    def test_everything_passed(self):
+        self.assertEqual(self.combine()["verdict"], "pass")
+
+    def test_missing_unfinished_and_foreign_results(self):
+        self.assertEqual(self.codes(self.combine(mac=None)), [("mac", "no_result")])
+        self.assertEqual(self.codes(self.combine(linux={"finished": False}, needs={"linux": {"result": "cancelled"}})), [("linux", "unfinished"), ("linux", "conclusion")])
+        for wrong in ({"head": "c" * 40}, {"package": "Other"}, {"job": "mac"}, {"native": "chat"}):
+            self.assertEqual(self.codes(self.combine(lint=wrong)), [("lint", "other_run")])
+
+    def test_red_job_without_a_reason_and_green_job_with_one(self):
+        self.assertEqual(self.codes(self.combine(needs={"mac": {"result": "failure"}})), [("mac", "conclusion")])
+        self.assertEqual(self.codes(self.combine(needs={"mac": {"result": "skipped"}})), [("mac", "conclusion")])
+        self.assertIn(("lint", "conclusion"), self.codes(self.combine(lint={"errors": [{"code": "a", "text": "b"}]}, needs={"lint": {"result": "success"}})))
+
+    def test_upstream_errors_are_not_a_pass(self):
+        result = self.combine(lint={"upstream": [{"code": "baseline_total", "text": "t"}]})
+        self.assertEqual((result["verdict"], result["errors"], result["upstream"][0]["job"]), ("upstream", [], "lint"))
+
+    def test_a_deliberate_breakage_never_passes(self):
+        self.assertEqual(self.codes(self.combine(values={**VALUES, "breakage": "calls-types"})), [("verdict", "breakage")])
+
+    def test_a_result_without_lists(self):
+        self.assertEqual(self.codes(self.combine(mac={"errors": None}, needs={"mac": {"result": "success"}})), [("mac", "bad_result")])
+
+
+class InputTests(unittest.TestCase):
+    def test_inputs(self):
+        good = {"BASE_SHA": "a" * 40, "HEAD_SHA": "b" * 40, "PACKAGE": "Demo", "SYSTEM": "linux", "NATIVE": "", "BREAKAGE": "calls-types"}
+        self.assertEqual(cp.read_values(good)["breakage"], "calls-types")
+        for wrong in ({"BASE_SHA": "abc"}, {"HEAD_SHA": "a" * 40}, {"PACKAGE": "../x"}, {"SYSTEM": "windows"}, {"NATIVE": "all"}, {"BREAKAGE": "../calls-types"}, {"BREAKAGE": "none"}):
+            with self.assertRaises(SystemExit):
+                cp.read_values({**good, **wrong})
+
+    def test_a_stopped_job_leaves_a_refusal(self):
+        with tempfile.TemporaryDirectory() as folder:
+            part = cp.Part("mac", VALUES, pathlib.Path(folder))
+            with self.assertRaises(SystemExit), part.running():
+                raise SystemExit("check: broken")
+            left = json.loads((pathlib.Path(folder) / "mac.json").read_text())
+            self.assertEqual((left["finished"], left["errors"][0]["code"]), (False, "stopped"))
+
+
+if __name__ == "__main__":
+    unittest.main()

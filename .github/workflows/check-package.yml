@@ -1,0 +1,192 @@
+name: check-package
+run-name: ${{ inputs.id || 'check-package' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        required: true
+      base:
+        description: Full hash of a commit of TelegramMessenger/telegram-macos@loom, an ancestor of the head
+        required: true
+      head:
+        description: Full hash of a commit in TelegramMessenger/telegram-macos or gistrec/telegram-macos
+        required: true
+      package:
+        description: Folder name under packages/
+        required: true
+      system:
+        type: choice
+        default: linux
+        options: [linux]
+      native:
+        description: Native libraries for the Mac tests, see README.md
+        type: choice
+        default: none
+        options: [none, base, media, widgets, calls, chat]
+      breakage:
+        description: Name of a patch in breakages/ that breaks the head on purpose; such a run never passes
+        default: ""
+  # A workflow outside the default branch can only be started by hand once it has run. This push does that and runs no job.
+  push:
+    branches: [check-package]
+    paths: [.github/workflows/check-package.yml]
+
+permissions:
+  contents: read
+
+env:
+  ID: ${{ inputs.id }}
+  BASE_SHA: ${{ inputs.base }}
+  HEAD_SHA: ${{ inputs.head }}
+  PACKAGE: ${{ inputs.package }}
+  SYSTEM: ${{ inputs.system }}
+  NATIVE: ${{ inputs.native != 'none' && inputs.native || '' }}
+  BREAKAGE: ${{ inputs.breakage }}
+
+jobs:
+  engine:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: apt-get update -qq && apt-get install -y -qq python3 curl unzip zstd xz-utils ca-certificates patch
+      - run: git config --global --add safe.directory '*'
+      - run: python3 -u check_package.py engine
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: engine
+          path: out/engine.tar.gz
+          compression-level: 0
+          retention-days: 3
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: part-engine
+          path: |
+            out/*.json
+            out/*.log
+
+  lint:
+    needs: engine
+    runs-on: xcode-27
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: engine
+          path: artifact/engine
+      - name: Install Swift 6.2.3 and its static Linux SDK
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 -o swift.pkg https://download.swift.org/swift-6.2.3-release/xcode/swift-6.2.3-RELEASE/swift-6.2.3-RELEASE-osx.pkg
+          pkgutil --check-signature swift.pkg | tee signature.txt
+          grep -q 'Developer ID Installer: Swift Open Source (V9AUD2URP3)' signature.txt
+          installer -pkg swift.pkg -target CurrentUserHomeDirectory
+          rm swift.pkg
+          curl --fail --silent --show-error --location --retry 3 -o sdk.tar.gz https://download.swift.org/swift-6.2.3-release/static-sdk/swift-6.2.3-RELEASE/swift-6.2.3-RELEASE_static-linux-0.0.1.artifactbundle.tar.gz
+          echo 'f30ec724d824ef43b5546e02ca06a8682dafab4b26a99fbb0e858c347e507a2c  sdk.tar.gz' | shasum -a 256 --check
+          mkdir -p ~/Library/org.swift.swiftpm/swift-sdks
+          tar -xzf sdk.tar.gz -C ~/Library/org.swift.swiftpm/swift-sdks
+          rm sdk.tar.gz
+      - run: python3 -u check_package.py lint
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: part-lint
+          path: out/
+
+  linux:
+    needs: engine
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: apt-get update -qq && apt-get install -y -qq python3 curl ca-certificates pkg-config libasound2-dev zlib1g-dev
+      - run: git config --global --add safe.directory '*'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: engine
+          path: artifact/engine
+      - run: python3 -u check_package.py linux
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: part-linux
+          path: out/
+
+  mac:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: xcode-27
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - id: sources
+        if: env.NATIVE != ''
+        run: python3 -u check_package.py mac-sources
+      - id: cache
+        if: env.NATIVE != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: native
+          key: ${{ steps.sources.outputs.key }}
+          restore-keys: native-${{ inputs.native }}-
+      - id: seed
+        if: env.NATIVE != '' && steps.cache.outputs.cache-matched-key == '' && steps.sources.outputs.seed != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: native
+          key: ${{ steps.sources.outputs.seed }}
+      - if: steps.seed.outputs.cache-hit == 'true' || steps.cache.outputs.cache-hit != 'true' && steps.cache.outputs.cache-matched-key != ''
+        run: python3 native.py unpack
+      - if: env.NATIVE != '' && steps.cache.outputs.cache-hit != 'true'
+        run: |
+          brew install --quiet meson ninja nasm yasm autoconf automake libtool pkg-config
+          python3 native.py build
+      - if: env.NATIVE != '' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: native
+          key: ${{ steps.sources.outputs.key }}
+      - if: env.NATIVE != ''
+        run: python3 native.py unpack
+      - run: python3 -u check_package.py mac
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: part-mac
+          path: out/
+
+  verdict:
+    if: always() && github.event_name == 'workflow_dispatch'
+    needs: [engine, lint, linux, mac]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      NEEDS: ${{ toJSON(needs) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          pattern: part-*
+          path: artifact
+      - run: python3 check_package.py verdict
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: result-check-package
+          path: out/result.json
