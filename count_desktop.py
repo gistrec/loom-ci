@@ -1,4 +1,5 @@
 import concurrent.futures
+import gzip
 import json
 import os
 import pathlib
@@ -107,6 +108,8 @@ def play(task):
         whole += profile[0]
         if thread == MAIN:
             main = profile
+            if name.endswith("-1"):
+                (count.OUT / f"{name}.callgrind.gz").write_bytes(gzip.compress(path.read_bytes()))
     return main, whole
 
 
