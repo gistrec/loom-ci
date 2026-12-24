@@ -58,6 +58,8 @@ class ManifestTests(unittest.TestCase):
             self.assertEqual(set(check.matched_targets(root, "ATests")), {"LoomTests"})
             self.assertEqual(check.matched_targets(root, "NoSuch"), {})
         self.assertIn('"LoomSIMD"], exclude: ["B.swift"]))', check.exclude_in_manifest(self.MANIFEST, ["B.swift"]))
+        listed = self.MANIFEST.replace('"LoomSIMD"]))', '"LoomSIMD"],\n    exclude: ["A.swift", "B.swift"]))')
+        self.assertIn('"LoomSIMD"], exclude: ["A.swift", "B.swift", "C.swift"]))', check.exclude_in_manifest(listed, ["C.swift", "B.swift"]))
 
     def test_an_unknown_manifest_stops_the_check(self):
         with self.assertRaises(SystemExit):

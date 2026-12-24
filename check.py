@@ -85,8 +85,8 @@ def host_tests(root, manifest):
 
 
 def exclude_in_manifest(manifest, names):
-    pattern = r'(package\.targets\.append\(\.testTarget\(name: "LoomTests", dependencies: \[[^\]]*\])\)\)'
-    changed, count = re.subn(pattern, lambda m: f"{m[1]}, exclude: {json.dumps(names)}))", manifest)
+    pattern = r'(package\.targets\.append\(\.testTarget\(name: "LoomTests", dependencies: \[[^\]]*\])(?:,\s*exclude: (\[[^\]]*\]))?\)\)'
+    changed, count = re.subn(pattern, lambda m: f"{m[1]}, exclude: {json.dumps(sorted({*names, *json.loads(m[2] or '[]')}))}))", manifest)
     if count != 1:
         raise SystemExit("check: the portable LoomTests target was not found in Package.swift")
     return changed
