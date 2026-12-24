@@ -132,7 +132,7 @@ jobs:
 
   modules:
     needs: engine
-    if: github.event_name == 'push' || inputs.modules
+    if: inputs.modules
     runs-on: windows-latest
     timeout-minutes: 350
     steps:

@@ -42,7 +42,8 @@ GROUPS = {
 SUBMODULES = ["packages/Loom", "submodules/libprisma", "third-party/twidget", "third-party/widget-sandbox", "submodules/tinyasr"]
 IOS_URL = "https://github.com/TelegramMessenger/Telegram-iOS.git"
 IOS_BRANCH = "loom-macos-pin"
-FLAGS = ["-Xcxx", "-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH", "--disable-index-store"]
+TESTS = ["-Xcxx", "-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"]
+FLAGS = [*TESTS, "--disable-index-store"]  # SwiftPM finds the tests through the index store, so test builds keep it
 ERROR = re.compile(r"(?:^|\s)(?:fatal )?error:|undefined symbol|LNK\d+|unable to|Fatal error", re.I)
 W = pathlib.Path(os.environ.get("W", "work"))
 ROOT = W / "t"
@@ -171,12 +172,12 @@ def from_xml(path):
 
 
 def tests(package, log):
-    code, text = swift(package, log, "test", "--skip-build", *FLAGS, limit=2400)
-    result = {**parse_tests(text, code), "separate": False}
+    code, text = swift(package, log, "test", "--skip-build", *TESTS, limit=2400)
+    result = {**parse_tests(re.sub(r"^.*\bTest run started\..*$", "", text, flags=re.M), code), "separate": False}
     crashed = code and not re.search(r"Executed \d+ tests?", text) or "<process>" in result["failed"]
     if crashed:
         report = (OUT / f"{package}.xml").resolve()
-        again, more = swift(package, log, "test", "--skip-build", *FLAGS, "--parallel", "--num-workers", "4", "--xunit-output", str(report), limit=3600)
+        again, more = swift(package, log, "test", "--skip-build", *TESTS, "--parallel", "--num-workers", "4", "--xunit-output", str(report), limit=3600)
         cases = from_xml(report)
         if cases["passed"] or cases["failed"]:
             result = {**cases, "exit": again, "separate": True}
@@ -201,7 +202,11 @@ def check(package):
     result["targets"] = sorted(set(names) - set(test_names))
     result["test_targets"] = test_names
     result["not_in_graph"] = sorted(set(recorded) - set(names))
-    code, text = swift(package, log, "build", *(["--build-tests"] if test_names else []), *FLAGS)
+    whole = ["--build-tests", *TESTS] if test_names else FLAGS
+    code, text = swift(package, log, "build", *whole)
+    if code and re.search(r"\.pcm-|index.store|being used by another process|permission denied", text, re.I):
+        result["again"] = errors(text)
+        code, text = swift(package, log, "build", *whole)
     if not code:
         result["whole"] = result["tests_compile"] = True
     else:
@@ -221,7 +226,7 @@ def check(package):
         lost = {name for name, group in reached.items() if group & set(result["failed_targets"])}
         if test_names and set(test_names) - lost and lost:
             drop(package, lost)
-            code, text = swift(package, log, "build", "--build-tests", *FLAGS)
+            code, text = swift(package, log, "build", "--build-tests", *TESTS)
             result["partial"] = not code
             result["left_out"] = sorted(lost)
             if code:
