@@ -3,9 +3,10 @@
 
 plan      prints the shards for a list of packages (all of GROUPS when the list is empty)
 fetch     checks out COMMIT of REPO into W/t
-engine    stages the engine of tools/portable-client into W/e and builds its Rust library
+engine    stages the engine of the commit into W/e and builds its Rust library
 run       builds and tests PACKAGES, writes out/<package>.json and logs
-summary   turns the results of all shards into one table
+summary   turns the results of all shards into one table; with STRICT=true exits 1 unless every package in PACKAGES
+          builds whole, compiles all its tests and passes at least one with none failed or crashed
 """
 import json
 import os
@@ -97,9 +98,16 @@ def fetch():
     run(["git", "checkout", "--quiet", "--detach", commit], ROOT)
     run(["git", "submodule", "update", "--init", "--depth", "1", "--", *SUBMODULES], ROOT, 4)
     ios = output(["git", "ls-remote", IOS_URL, "refs/heads/" + IOS_BRANCH]).split()[0]
-    tree = output(["git", "rev-parse", "HEAD:tools/portable-client"], ROOT)
+    tree = output(["git", "rev-parse", "HEAD:" + stage()[0].rsplit("/", 1)[0]], ROOT)
     with open(os.environ["GITHUB_OUTPUT"], "a") as file:
         file.write(f"key=windows-engine-1-{ios[:12]}-{tree[:12]}-{os.environ['SWIFT']}\nios={ios}\n")
+
+
+def stage():
+    """The engine moved from tools/portable-client to tools/engine on 2026-12-24."""
+    if (ROOT / "tools/engine/stage.py").exists():
+        return ["tools/engine/stage.py"]
+    return ["tools/portable-client/stage.py", "--engine"]
 
 
 def ios_folders():
@@ -118,7 +126,7 @@ def engine():
     run(["git", "checkout", "--quiet", "--detach", os.environ["IOS"]], ios)
     run(["git", "submodule", "update", "--init", "--", "third-party/mtproto-engine"], ios, 3)
     folder = W / "e"
-    run([sys.executable, "-B", "tools/portable-client/stage.py", "--engine", str(folder)], ROOT)
+    run([sys.executable, "-B", *stage(), str(folder)], ROOT)
     run(["cargo", "build", "--release", "--manifest-path", "native/Cargo.toml"], folder)
     shutil.rmtree(folder / "cache", ignore_errors=True)
     for name in ("deps", "build", ".fingerprint", "incremental"):
@@ -185,9 +193,15 @@ def from_xml(path):
     return result
 
 
+def outcomes(text, code):
+    """parse_tests of check.py without the lines Swift Testing writes for the cases of a test with arguments."""
+    text = re.sub(r"^.*\b(?:Test run started\.|Test case passing ).*$", "", text, flags=re.M)
+    return parse_tests(re.sub(r" with \d+ test cases?(?= (?:passed|failed)\b)", "", text), code)
+
+
 def tests(package, log):
     code, text = swift(package, log, "test", "--skip-build", *TESTS, limit=2400)
-    result = {**parse_tests(re.sub(r"^.*\b(?:Test run started\.|Test case passing ).*$", "", text, flags=re.M), code), "separate": False}
+    result = {**outcomes(text, code), "separate": False}
     crashed = code and not re.search(r"Executed \d+ tests?", text) or "<process>" in result["failed"]
     if crashed:
         report = (OUT / f"{package}.xml").resolve()
@@ -204,7 +218,7 @@ def tests(package, log):
 def check(package):
     began, log = time.time(), OUT / f"{package}.log"
     recorded = json.loads((ROOT / "tools/lint-linux.baseline.json").read_text(encoding="utf-8"))["modules"].get(package, [])
-    result = {"package": package, "recorded": recorded, "manifest": True, "whole": False, "tests_compile": False, "errors": [], "failed_targets": {}}
+    result = {"package": package, "commit": os.environ.get("COMMIT"), "recorded": recorded, "manifest": True, "whole": False, "tests_compile": False, "errors": [], "failed_targets": {}}
     code = subprocess.run(["swift", "package", "--package-path", str(ROOT / "packages" / package), "--scratch-path", str(W / "b"), "describe", "--type", "json"],
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
     if code.returncode:
@@ -283,6 +297,16 @@ def summary():
     print("\n".join(lines))
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as file:
         file.write("\n".join(lines) + "\n")
+    if os.environ.get("STRICT") == "true":
+        asked = os.environ.get("PACKAGES", "").split() or " ".join(GROUPS.values()).split()
+        proven = {result["package"] for result in results if proves(result)}
+        if missing := [name for name in asked if name not in proven]:
+            raise SystemExit(f"check_windows: not proven: {', '.join(missing)}")
+
+
+def proves(result):
+    done = result.get("tests") or {}
+    return bool(result["whole"] and result["tests_compile"] and done.get("passed")) and not (done["failed"] or done["exit"] or done["separate"])
 
 
 if __name__ == "__main__":

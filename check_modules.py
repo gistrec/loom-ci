@@ -23,8 +23,7 @@ OUT = pathlib.Path("out").resolve()
 
 EXCHANGES = [
     ('return (not names or "linux" in names)', 'return (not names or "windows" in names)'),
-    ('    if linux or macos or "TELEGRAM_ENGINE" in source:\n        source = view(source, "Linux" if linux else "macOS")',
-     '    source = view(source, "Windows" if linux else "macOS")'),
+    ('source = view(handle.read(), "Linux" if linux else "macOS")', 'source = view(handle.read(), "Windows" if linux else "macOS")'),
     # The total of the baseline on loom is behind its modules since #3203.
     ('or data.get("total") != sum(len(names) for names in modules.values())', ''),
     ("        place = scratch + folder\n", "        place = scratch + os.path.splitdrive(folder)[1]\n"),

@@ -26,6 +26,10 @@ on:
         description: Link the Rust library of the engine into the tests by hand
         type: boolean
         default: false
+      strict:
+        description: Fail the summary job unless every package builds whole and passes its tests
+        type: boolean
+        default: false
       modules:
         description: Also compile every recorded module on its own, as tools/lint-linux does for Linux
         type: boolean
@@ -219,4 +223,7 @@ jobs:
         with:
           pattern: windows-*
           path: results
-      - run: python3 check_windows.py summary
+      - env:
+          PACKAGES: ${{ inputs.packages }}
+          STRICT: ${{ inputs.strict }}
+        run: python3 check_windows.py summary
