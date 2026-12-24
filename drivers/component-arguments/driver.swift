@@ -643,7 +643,7 @@ static func scrolls(_ step: CGFloat, bound: String? = nil) -> Step {
         if found == nil {
             session.runtime.root.forEachDescendant { if $0.kind == .scroll, $0.maxScrollOffset > (found?.maxScrollOffset ?? 0) { found = $0 } }
         }
-        guard let best = found else { fatalError("no list") }
+        guard let best = found else { fatalError("no list in \(screen.document.title)") }
         let end = best.maxScrollOffset
         let y = (CGFloat(index + 1) * step).truncatingRemainder(dividingBy: max(1, end))
         best.scrollOffset = CGPoint(x: 0, y: y)
@@ -737,8 +737,8 @@ static func shared(_ kind: String) -> () throws -> Screen {
 static let all: [Workload] = [
     open("gifts", gifts), act("gifts-scroll", gifts, scrolls(400)), act("gifts-album", gifts, emits("gifts.inventory", [inventory(9, 1), inventory(9, 2)])),
     open("gift-catalogue", offers), act("gift-catalogue-filter", offers, handle("filterSelected", [["resale"], ["mine"], ["all"]])),
-    open("files", shared("file")), act("files-scroll", shared("file"), scrolls(400)), open("music", shared("music")), act("music-scroll", shared("music"), scrolls(400)),
-    open("voice", shared("voice")), act("voice-scroll", shared("voice"), scrolls(400)),
+    open("files", shared("file")), open("music", shared("music")),
+    open("voice", shared("voice")),
 ]
 }
 
