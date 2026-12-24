@@ -88,6 +88,14 @@ final class Ruler: TextMeasurer {
     func imageSize(_ element: Element) -> CGSize { CGSize(width: 20, height: 20) }
 }
 
+func plain(_ value: Value) -> String {
+    switch value {
+    case let .record(record): return "{" + zip(record.keys, record.values).map { "\($0):\(plain($1))" }.joined(separator: ",") + "}"
+    case let .list(items): return "[" + items.map(plain).joined(separator: ",") + "]"
+    default: return "\(value)"
+    }
+}
+
 let actions: [WritableKeyPath<Style, Int32?>] = [\.onAccessibilityAction, \.onAccessibilityAdjust, \.onAccessibilityPress, \.onAppear, \.onChange, \.onDisappear, \.onDoubleTap, \.onDrag, \.onDrop, \.onDropHover, \.onFlight, \.onFocus, \.onHover, \.onLink, \.onLongPress, \.onLook, \.onMagnify, \.onMenu, \.onMove, \.onPage, \.onPress, \.onRemove, \.onReveal, \.onRotate, \.onScroll, \.onScrub, \.onSwipe, \.onTap, \.onTextAction, \.onZoom, \.onZoomOut]
 
 final class Handlers {
@@ -177,12 +185,15 @@ final class Handlers {
         for instruction in document.exprs[Int(expr)].code {
             switch instruction {
             case let .local(index) where depth == 0: note(index, &text, &locals)
-            case let .localField(index, site) where depth == 0: note(index, &text, &locals); text += "\(site)"
+            case let .localField(index, site) where depth == 0: note(index, &text, &locals); text += site.name
             case let .localIndex(index, item) where depth == 0: note(index, &text, &locals); note(item, &text, &locals)
             case let .host(function, count): text += "host\(document.functions[Int(function)])\(count)"
             case let .apply(body, count): text += "apply\(count)"; write(expr: body, &text, &locals, depth + 1)
             case let .each(op, body, count): text += "each\(op)\(count)"; write(expr: body, &text, &locals, depth + 1)
             case .frame, .store: text += "."
+            case let .push(value): text += "push" + plain(value)
+            case let .field(site): text += "field" + site.name
+            case let .makeRecord(literal): text += "record" + literal.keys.joined(separator: "+")
             default: text += "\(instruction)"
             }
             text += ","
@@ -443,24 +454,61 @@ static let group = { try Screen("peerinfo.groupmembers", state: ["source": "g"],
 static func links(_ index: Int) -> Value {
     func link(_ row: Int, _ revoked: Bool) -> Value {
         let joined: Int = row * 137 + (row == 1 ? index : 0)
-        let title: Value = row % 2 == 0 ? .string("Campaign \(row)") : .null
-        let limit: Value = row % 3 == 0 ? 10_000 : .null
-        let expires: Value = row % 4 == 0 ? .int(now + 3_600 * (row + 1)) : .null
-        return ["url": .string("https://t.me/+\(revoked ? "Old" : "New")AbCdEf\(row)"), "revoked": .bool(revoked), "permanent": false, "approval": .bool(row % 5 == 0), "title": title, "joined": .int(joined),
-                "limit": limit, "requested": .int(row % 5 == 0 ? 4 : 0), "expires": expires, "start": .int(now - 90_000)]
+        var link: [String: Value] = [:]
+        link["url"] = .string("https://t.me/+\(revoked ? "Old" : "New")AbCdEf\(row)")
+        link["title"] = row % 2 == 0 ? .string("Campaign \(row)") : .null
+        link["permanent"] = false
+        link["revoked"] = .bool(revoked)
+        link["approval"] = .bool(row % 5 == 0)
+        link["paid"] = false
+        link["price"] = .null
+        link["expires"] = row % 4 == 0 ? .int(now + 3_600 * (row + 1)) : .null
+        link["start"] = .int(now - 90_000)
+        link["limit"] = row % 3 == 0 ? 10_000 : .null
+        link["joined"] = .int(joined)
+        link["requested"] = .int(row % 5 == 0 ? 4 : 0)
+        return .record(LoomRecord(link))
     }
-    return ["ready": true, "isAdmin": false, "isChannel": false, "primary": ["url": "https://t.me/+AbCdEfGhIjK", "revoked": false, "permanent": true, "approval": false, "joined": 321], "publicURL": .null, "joined": ["peer:5", "peer:6", "peer:7"],
-            "active": .list((0..<30).map { link($0, false) }), "revoked": .list((0..<30).map { link($0, true) }), "creators": .list((0..<5).map { ["id": key($0), "title": person($0), "avatar": .string("peer:\($0)"), "count": .int($0 + 2)] }),
-            "canLoadMore": false, "totalCount": 30, "peer": ["id": "1", "title": "Group"], "admin": .null]
+    func named(_ id: Int, _ fields: [String: Value] = [:]) -> Value {
+        let user: Value = ["firstName": person(id), "lastName": .null, "phone": .null, "anonymous": false]
+        return .record(LoomRecord(fields.merging(["id": key(id), "avatar": .string("peer:\(id)"), "user": user]) { $1 }))
+    }
+    var data: [String: Value] = [:]
+    data["ready"] = true
+    data["isAdmin"] = false
+    data["isChannel"] = false
+    data["peer"] = ["id": "1", "title": "Weekend Trips", "avatar": "peer:1"]
+    data["admin"] = .null
+    data["totalCount"] = 30
+    data["primary"] = link(40, false)
+    data["publicURL"] = .null
+    data["active"] = .list((0..<30).map { link($0, false) })
+    data["revoked"] = .list((0..<30).map { link($0, true) })
+    data["creators"] = .list((0..<5).map { named($0, ["count": .int($0 + 2)]) })
+    data["joined"] = .list((0..<3).map { ["key": key($0)] })
+    data["canLoadMore"] = false
+    return .record(LoomRecord(data))
 }
 static let invites = { try Screen("invite.links", state: ["peerId": "1", "width": 420], sources: ["peers.inviteLinks": links(0)]) }
 static func facts(_ index: Int, gift: Bool = false) -> Value {
-    ["block": ["width": 420, "height": 300, "scale": 2, "top": 8, "bottom": 0, "left": 8, "right": 8, "legacy": false, "compact": false, "card": .null],
-     "media": ["scale": 2, "profile": true, "photoTop": 20, "size": 120, "imageW": 640, "imageH": 640, "dimension": 120, "expanded": .null, "story": true],
-     "corners": ["compact": false, "topLeading": true, "topTrailing": true, "bottomLeading": false, "bottomTrailing": false, "radius": .int(10 + index), "unique": .null, "patternSource": .null, "patternHosted": false, "expanded": false, "border": true, "innerLeft": 14, "innerRight": 14, "move": false],
-     "identity": ["canPin": true, "pinHost": false, "topic": false, "editing": false, "innerTop": 12], "topicColors": .null,
-     "avatar": ["peer": "7", "dimension": 120, "forum": false, "expanded": false, "editing": false, "editable": ["canEdit": false, "uploading": false, "forum": false, "dimension": 120], "photo": ["size": 120, "progress": .null, "upload": .null],
-                "scroll": ["height": 300, "unique": .bool(gift), "emoji": false, "expanded": false]]]
+    let layout: Value = ["height": 300, "pin": true, "photoTop": 20, "expanded": .null, "fills": ["tint": .null], "music": .null, "balance": .null, "inlinePills": false]
+    let flags: Value = ["management": false, "profileLayout": true, "photo": 120, "topic": false, "canExpandAvatar": true, "canEditPhoto": false, "editing": false]
+    let palette: Value = ["gradient": .null, "giftTitle": gift ? "Plush Pepe #1234" : .null]
+    let model: Value = ["flags": flags, "avatar": ["forum": false, "stories": false, "editing": false], "decor": ["topicCover": false], "palette": palette, "tooltipFill": "#2f5f94", "story": false, "ringStory": .null,
+                        "subscribe": ["online": .null], "editing": false, "decorFacts": .null]
+    let unique: Value = gift ? ["center": "#5b9bd5", "edge": "#2f5f94", "ink": "#12345a", "glyph": "uniqueGiftGlyph:7"] : .null
+    var facts: [String: Value] = [:]
+    facts["layout"] = layout
+    facts["onlinePeer"] = "7"
+    facts["block"] = ["width": 420, "scale": 2, "top": 8, "bottom": 0, "left": 8, "right": 8, "legacy": false, "compact": false, "card": .null]
+    facts["media"] = ["imageW": 640, "imageH": 640]
+    facts["corners"] = ["position": "single", "plainList": false, "radius": .int(10 + index), "unique": unique, "patternSource": .null, "patternHosted": false, "expanded": false, "innerLeft": 14, "innerRight": 14, "move": false]
+    facts["identity"] = ["pinHost": false, "innerTop": 12]
+    facts["model"] = model
+    facts["pills"] = .null
+    facts["avatar"] = ["peer": "7", "topicIcon": .null, "title": "Weekend Trips", "expanded": false, "loading": false, "ringAnimated": false, "editable": ["uploading": false], "scroll": ["unique": .bool(gift), "emoji": false],
+                       "photo": ["progress": .null, "upload": .null]]
+    return .record(LoomRecord(facts))
 }
 static let page = try? parsed("peer.info.page.mock.json")
 static func profileRows(_ scenario: String, _ index: Int) -> Value {
@@ -729,14 +777,48 @@ static func media(_ kind: String, _ count: Int) throws -> Value {
     }
     return .record(LoomRecord(r))
 }
-static let gifts = { try Screen(inventoryPath, state: ["data": inventory(100), "width": 420, "height": 700], sources: ["gifts.inventory": inventory(100)]) }
+static func profileGift(_ index: Int) -> Value {
+    let unique = index % 3 != 0
+    var r: [String: Value] = [:]
+    let key = "0_\(5_000_000 + index)"
+    r["asset"] = .string(key); r["key"] = .string(key); r["id"] = .string("gift." + key); r["giftId"] = .string("\(5_170_145_012_310_081_000 + index)")
+    r["decimal"] = "."; r["grouping"] = ","
+    r["liquid"] = true; r["media"] = true; r["animated"] = true
+    for name in ["payment", "market", "bare", "preview", "transfer"] { r[name] = false }
+    r["profile"] = true; r["grid"] = true; r["scale"] = 2; r["now"] = 1_790_000_000
+    r["title"] = unique ? "Plush Pepe" : .null
+    r["saved"] = .bool(index % 11 != 0); r["pinned"] = .bool(index < 6)
+    r["sender"] = "Alexandra Petrova"; r["senderAvatar"] = .string("peer:\(1_000_000 + index)")
+    if unique {
+        r["number"] = .int(1000 + index * 37)
+        r["collectibleOuter"] = .int(5_394_507 + index * 40_961)
+        r["backdropKey"] = .string("uniqueGiftBackdrop:\(index % 30)"); r["glassTint"] = "#667799d9"; r["tonOnly"] = false
+        if index % 5 == 0 { r["resellStars"] = .int(1_200 + index * 77) }
+    } else {
+        r["emoji"] = "🎁"; r["upgrade"] = true; r["stars"] = .int(15 + index); r["auction"] = false; r["soldOut"] = false; r["premiumOnly"] = false
+        if index % 2 == 0 { r["total"] = 500_000; r["resale"] = true; r["unavailable"] = false; r["minResale"] = 500 }
+    }
+    r["palette"] = ["dark": false, "accent": "#0088ffff", "background": "#ffffffff", "text": "#000000ff", "filter": ["saturation": 1, "tint": .null]]
+    r["isUnique"] = .bool(unique); r["collectionIds"] = []; r["invisible"] = false
+    return .record(LoomRecord(r))
+}
+static func profile(_ total: Int) -> Value {
+    var data = fields(inventory(1))
+    data["gifts"] = list(total) { profileGift($0) }
+    data["count"] = .int(total)
+    data["inProfile"] = true
+    return .record(LoomRecord(data))
+}
+static func gifts(_ total: Int) -> () throws -> Screen {
+    { try Screen(inventoryPath, state: ["data": profile(total), "width": 380, "height": 700], sources: ["gifts.inventory": profile(total)]) }
+}
 static let offers = { try Screen("StarsUI/Sources/StarsUI/Loom/stars.gifting", state: ["catalog": catalogue, "height": 700], sources: ["gifts.catalog": catalogue, "time.now": 1_790_000_000]) }
 static func shared(_ kind: String) -> () throws -> Screen {
     { try Screen(mediaPath, scenario: "paging", state: ["width": 420, "height": 700], sources: ["media.shared": try media(kind, 100)]) }
 }
 static let all: [Workload] = [
-    open("gifts", gifts), act("gifts-scroll", gifts, scrolls(400)), act("gifts-album", gifts, emits("gifts.inventory", [inventory(9, 1), inventory(9, 2)])),
-    open("gift-catalogue", offers), act("gift-catalogue-filter", offers, handle("filterSelected", [["resale"], ["mine"], ["all"]])),
+    open("gifts-9", gifts(9)), open("gifts-30", gifts(30)), open("gifts-100", gifts(100)), act("gifts-scroll-100", gifts(100), scrolls(120)),
+    
     open("files", shared("file")), open("music", shared("music")),
     open("voice", shared("voice")),
 ]

@@ -85,6 +85,14 @@ final class Ruler: TextMeasurer {
     func imageSize(_ element: Element) -> CGSize { CGSize(width: 20, height: 20) }
 }
 
+func plain(_ value: Value) -> String {
+    switch value {
+    case let .record(record): return "{" + zip(record.keys, record.values).map { "\($0):\(plain($1))" }.joined(separator: ",") + "}"
+    case let .list(items): return "[" + items.map(plain).joined(separator: ",") + "]"
+    default: return "\(value)"
+    }
+}
+
 let actions: [WritableKeyPath<Style, Int32?>] = [\.onAccessibilityAction, \.onAccessibilityAdjust, \.onAccessibilityPress, \.onAppear, \.onChange, \.onDisappear, \.onDoubleTap, \.onDrag, \.onDrop, \.onDropHover, \.onFlight, \.onFocus, \.onHover, \.onLink, \.onLongPress, \.onLook, \.onMagnify, \.onMenu, \.onMove, \.onPage, \.onPress, \.onRemove, \.onReveal, \.onRotate, \.onScroll, \.onScrub, \.onSwipe, \.onTap, \.onTextAction, \.onZoom, \.onZoomOut]
 
 final class Handlers {
@@ -174,12 +182,15 @@ final class Handlers {
         for instruction in document.exprs[Int(expr)].code {
             switch instruction {
             case let .local(index) where depth == 0: note(index, &text, &locals)
-            case let .localField(index, site) where depth == 0: note(index, &text, &locals); text += "\(site)"
+            case let .localField(index, site) where depth == 0: note(index, &text, &locals); text += site.name
             case let .localIndex(index, item) where depth == 0: note(index, &text, &locals); note(item, &text, &locals)
             case let .host(function, count): text += "host\(document.functions[Int(function)])\(count)"
             case let .apply(body, count): text += "apply\(count)"; write(expr: body, &text, &locals, depth + 1)
             case let .each(op, body, count): text += "each\(op)\(count)"; write(expr: body, &text, &locals, depth + 1)
             case .frame, .store: text += "."
+            case let .push(value): text += "push" + plain(value)
+            case let .field(site): text += "field" + site.name
+            case let .makeRecord(literal): text += "record" + literal.keys.joined(separator: "+")
             default: text += "\(instruction)"
             }
             text += ","
