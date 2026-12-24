@@ -87,18 +87,147 @@ final class Ruler: TextMeasurer {
 
 let actions: [WritableKeyPath<Style, Int32?>] = [\.onAccessibilityAction, \.onAccessibilityAdjust, \.onAccessibilityPress, \.onAppear, \.onChange, \.onDisappear, \.onDoubleTap, \.onDrag, \.onDrop, \.onDropHover, \.onFlight, \.onFocus, \.onHover, \.onLink, \.onLongPress, \.onLook, \.onMagnify, \.onMenu, \.onMove, \.onPage, \.onPress, \.onRemove, \.onReveal, \.onRotate, \.onScroll, \.onScrub, \.onSwipe, \.onTap, \.onTextAction, \.onZoom, \.onZoomOut]
 
-func scan(_ element: Element, _ digest: inout Digest) {
+final class Handlers {
+    private static var last: (runtime: LoomRuntime, handlers: Handlers)?
+    private let document: Document
+    private var known: [Int32: UInt64] = [:]
+
+    static func of(_ runtime: LoomRuntime) -> Handlers {
+        if let last, last.runtime === runtime { return last.handlers }
+        let handlers = Handlers(runtime.document)
+        last = (runtime, handlers)
+        return handlers
+    }
+
+    init(_ document: Document) { self.document = document }
+
+    func digest(_ action: Int32) -> UInt64 {
+        if let known = known[action] { return known }
+        var text = "", locals: [Int32] = [], open: [Int32] = []
+        write(action, &text, &locals, &open)
+        var digest = Digest()
+        digest.add(text)
+        known[action] = digest.state
+        return digest.state
+    }
+
+    private func write(_ action: Int32, _ text: inout String, _ locals: inout [Int32], _ open: inout [Int32]) {
+        guard document.actions.indices.contains(Int(action)) else { return text += "none;" }
+        if let place = open.firstIndex(of: action) { return text += "again\(place);" }
+        open.append(action)
+        text += document.actions[Int(action)].exclusive ? "exclusive{" : "{"
+        write(document.actions[Int(action)].ops, &text, &locals, &open)
+        text += "}"
+        open.removeLast()
+    }
+
+    private func write(_ ops: [ActionOp], _ text: inout String, _ locals: inout [Int32], _ open: inout [Int32]) {
+        for op in ops {
+            switch op {
+            case let .set(slot, expr): text += "set\(slot)"; write(expr: expr, &text, &locals)
+            case let .append(slot, expr): text += "append\(slot)"; write(expr: expr, &text, &locals)
+            case let .remove(slot, index): text += "remove\(slot)"; write(expr: index, &text, &locals)
+            case let .toggle(slot): text += "toggle\(slot)"
+            case let .emit(name, args): text += "emit\(name)"; for expr in args { write(expr: expr, &text, &locals) }
+            case let .setField(slot, index, field, expr): text += "field\(slot).\(field)"; write(expr: index, &text, &locals); write(expr: expr, &text, &locals)
+            case let .animate(duration, inner): text += "animate"; write(expr: duration, &text, &locals); write(inner, &text, &locals, &open)
+            case let .timer(kind, key, delay, target, inner):
+                text += "timer\(kind)"
+                if let key { write(expr: key, &text, &locals) }
+                write(expr: delay, &text, &locals)
+                if case let .local(index) = target { note(index, &text, &locals) } else { text += "\(target)" }
+                write(inner, &text, &locals, &open)
+            case let .cancelTimer(expr): text += "cancel"; write(expr: expr, &text, &locals)
+            case let .ifElse(condition, then, otherwise):
+                text += "if"
+                write(expr: condition, &text, &locals)
+                write(then, &text, &locals, &open)
+                text += "else"
+                write(otherwise, &text, &locals, &open)
+                text += "end"
+            case let .host(function, args): text += "host\(document.functions[Int(function)])"; for expr in args { write(expr: expr, &text, &locals) }
+            case let .bind(expr): text += "bind"; write(expr: expr, &text, &locals)
+            case let .setLocal(index, expr): text += "local"; note(index, &text, &locals); write(expr: expr, &text, &locals)
+            case let .setIndex(slot, index, expr): text += "index\(slot)"; write(expr: index, &text, &locals); write(expr: expr, &text, &locals)
+            case let .awaitHost(function, args, timeout, _, resume, _, onError):
+                text += "await\(document.functions[Int(function)])"
+                for expr in args + [timeout] where expr >= 0 { write(expr: expr, &text, &locals) }
+                write(resume, &text, &locals, &open)
+                write(onError, &text, &locals, &open)
+            case let .awaitGroup(race, branches, _, _, resume, _, onError):
+                text += "group\(race)\(branches.count)"
+                write(resume, &text, &locals, &open)
+                write(onError, &text, &locals, &open)
+            case let .jump(action): text += "jump"; write(action, &text, &locals, &open)
+            }
+            text += ";"
+        }
+    }
+
+    private func note(_ local: Int32, _ text: inout String, _ locals: inout [Int32]) {
+        if let place = locals.firstIndex(of: local) { text += "l\(place)" } else { text += "l\(locals.count)"; locals.append(local) }
+    }
+
+    private func write(expr: Int32, _ text: inout String, _ locals: inout [Int32], _ depth: Int = 0) {
+        guard document.exprs.indices.contains(Int(expr)), depth < 6 else { return text += "?" }
+        text += "("
+        for instruction in document.exprs[Int(expr)].code {
+            switch instruction {
+            case let .local(index) where depth == 0: note(index, &text, &locals)
+            case let .localField(index, site) where depth == 0: note(index, &text, &locals); text += "\(site)"
+            case let .localIndex(index, item) where depth == 0: note(index, &text, &locals); note(item, &text, &locals)
+            case let .host(function, count): text += "host\(document.functions[Int(function)])\(count)"
+            case let .apply(body, count): text += "apply\(count)"; write(expr: body, &text, &locals, depth + 1)
+            case let .each(op, body, count): text += "each\(op)\(count)"; write(expr: body, &text, &locals, depth + 1)
+            case .frame, .store: text += "."
+            default: text += "\(instruction)"
+            }
+            text += ","
+        }
+        text += ")"
+    }
+}
+
+func swapIsSeen() throws -> Bool {
+    let source = "state n = 0\nVStack {\n    Text(\"a\").onTap { n = 1 }\n    Text(\"b\").onTap { n = 2 }\n}"
+    func shown(_ document: Document) -> UInt64 {
+        let session = LoomLayoutSession(document: document, state: [:], measurer: Ruler(), trust: .app, visibleRowsOnly: true)
+        _ = session.layout(in: CGSize(width: 100, height: 100))
+        var digest = Digest()
+        scan(session.runtime, &digest)
+        return digest.state
+    }
+    let document = try LoomCompiler.compile(source)
+    var renumbered = document, swapped = document
+    guard document.actions.count == 2 else { return false }
+    swapped.actions.swapAt(0, 1)
+    renumbered.actions.swapAt(0, 1)
+    renumbered.nodes = document.nodes.map { node in
+        var node = node
+        for index in node.props.indices { if case let .action(action) = node.props[index].value { node.props[index].value = .action(1 - action) } }
+        return node
+    }
+    return shown(swapped) != shown(document) && shown(renumbered) == shown(document)
+}
+
+func scan(_ runtime: LoomRuntime, _ digest: inout Digest) { scan(runtime.root, Handlers.of(runtime), &digest) }
+
+func scan(_ element: Element, _ handlers: Handlers, _ digest: inout Digest) {
     if element.kind == .bind {
-        for child in element.children { scan(child, &digest) }
+        for child in element.children { scan(child, handlers, &digest) }
         return
     }
     digest.add(Double(element.frame.minX)); digest.add(Double(element.frame.minY))
     digest.add(Double(element.frame.width)); digest.add(Double(element.frame.height))
     var style = element.style.snapshot
     digest.add(style.text)
-    for action in actions where style[keyPath: action] != nil { style[keyPath: action] = 0 }
+    for action in actions {
+        guard let number = style[keyPath: action] else { continue }
+        digest.add(handlers.digest(number))
+        style[keyPath: action] = 0
+    }
     digest.add(style.hashValue)
-    for child in element.children { scan(child, &digest) }
+    for child in element.children { scan(child, handlers, &digest) }
     digest.add(0xE0 as UInt8)
 }
 
@@ -170,7 +299,7 @@ func compiling(_ name: String, _ make: @escaping () throws -> Fixture) -> Worklo
     Workload("compile-" + name, iterations: 2) {
         let fixture = try make()
         return { _ in (fixture, try fixture.compile()) }
-    } digest: { scan($0.0.open($0.1).runtime.root, &$1) }
+    } digest: { scan($0.0.open($0.1).runtime, &$1) }
 }
 
 func opening(_ name: String, _ make: @escaping () throws -> Fixture) -> Workload {
@@ -178,7 +307,7 @@ func opening(_ name: String, _ make: @escaping () throws -> Fixture) -> Workload
         let fixture = try make(), document = try fixture.compile()
         for _ in 0..<3 { _ = fixture.open(document) }
         return { _ -> LoomLayoutSession in fixture.open(document) }
-    } digest: { scan($0.runtime.root, &$1) }
+    } digest: { scan($0.runtime, &$1) }
 }
 
 func updating(_ name: String, _ make: @escaping () throws -> Fixture, _ change: @escaping (LoomRuntime, Int) -> Void) -> Workload {
@@ -190,7 +319,7 @@ func updating(_ name: String, _ make: @escaping () throws -> Fixture, _ change: 
             _ = session.layout(in: fixture.size)
             return session
         }
-    } digest: { scan($0.runtime.root, &$1) }
+    } digest: { scan($0.runtime, &$1) }
 }
 
 func again(_ value: Value) -> Value {
@@ -269,7 +398,7 @@ func made(_ name: String, _ body: String, row: Bool = false) -> Workload {
         }
         for step in 0..<20 { change(step) }
         return { step -> LoomLayoutSession in change(step + 20); return session }
-    } digest: { scan($0.runtime.root, &$1) }
+    } digest: { scan($0.runtime, &$1) }
 }
 
 func madeOpen(_ name: String, _ body: String) -> Workload {
@@ -280,14 +409,14 @@ func madeOpen(_ name: String, _ body: String) -> Workload {
             _ = session.layout(in: CGSize(width: 420, height: 720))
             return session
         }
-    } digest: { scan($0.runtime.root, &$1) }
+    } digest: { scan($0.runtime, &$1) }
 }
 
 func madeCompile(_ name: String, _ source: String) -> Workload {
     Workload("compile-made-" + name, iterations: 2) { { _ in try LoomCompiler.compile(source) } } digest: { document, digest in
         let session = LoomLayoutSession(document: document, state: [:], measurer: Ruler(), trust: .app, visibleRowsOnly: true)
         _ = session.layout(in: CGSize(width: 420, height: 720))
-        scan(session.runtime.root, &digest)
+        scan(session.runtime, &digest)
     }
 }
 
@@ -315,7 +444,7 @@ struct Survey {
         var digest = Digest()
         func note() {
             _ = session.layout(in: size)
-            scan(session.runtime.root, &digest)
+            scan(session.runtime, &digest)
         }
         note()
         for slot in document.state.prefix(48) where !slot.name.hasPrefix("$") {
@@ -414,6 +543,8 @@ let two = "component Two(d) { HStack { Text(str(d)) Text(str(d)) } }\n"
 let deep = (1...8).reduce("component Deep0(d) { HStack { Text(d.text) Text(str(d.sum)) } }\n") { $0 + "component Deep\($1)(d) { VStack { Text(d.text) Deep\($1 - 1)(d: [...d, \"sum\": label(d.sum)]) } }\n" }
 let wide = "component Wide(" + (0..<40).map { "p\($0)" }.joined(separator: ", ") + ") { VStack {\n" + (0..<40).map { "Text(str(p\($0)))\nText(p\($0) == nil ? \"\" : str(p\($0)))" }.joined(separator: "\n") + "\n} }\n"
 let branches = "component Leaf(d) { VStack { if d { Text(str(d)) } else { Text(\"none\") } } }\n" + (1...12).map { "component Level\($0)(d) { VStack { if n > \($0) { \($0 == 1 ? "Leaf" : "Level\($0 - 1)")(d: d) } else { \($0 == 1 ? "Leaf" : "Level\($0 - 1)")(d: label(n + \($0))) } } }\n" }.joined()
+
+precondition(try swapIsSeen(), "a swapped handler is not seen")
 
 let arguments = CommandLine.arguments
 if arguments.count == 4, arguments[1] == "part" {
