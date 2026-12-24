@@ -225,7 +225,7 @@ struct Spec {
     let before: [Step]
     let step: Step?
     let make: () throws -> Screen
-    var compiles = false
+    var compiles = false, decodes = false
 
     func stepper(_ screen: Screen, _ session: LoomLayoutSession, _ step: Step) -> (Int) -> LoomLayoutSession {
         let run: (Int) -> Void
@@ -263,7 +263,13 @@ struct Spec {
     func prepared() throws -> (Screen, (Int) -> LoomLayoutSession) {
         let screen = try make()
         guard let step else {
-            if compiles { return (screen, { _ in try! make().open() }) }
+            if compiles || decodes {
+                let session = screen.open(), data = screen.document.encoded()
+                return (screen, { _ in
+                    if compiles { _ = try! make() } else { precondition(try! Document(data: data).exprs.count == screen.document.exprs.count) }
+                    return session
+                })
+            }
             for _ in 0..<3 { _ = screen.open() }
             return (screen, { _ in screen.open() })
         }
@@ -615,6 +621,15 @@ let specs: [Spec] = [
     open("worst-rows", smallRows),
     update("worst-rows", .put("n") { .int($0) }, smallRows),
     update("worst-writes", .handle("go") { [.int($0 + 1)] }, writes),
+    Spec(name: "decode-roster", before: [], step: nil, make: people, decodes: true),
+    Spec(name: "decode-link", before: [], step: nil, make: folderLink, decodes: true),
+    Spec(name: "decode-share", before: [], step: nil, make: sharing, decodes: true),
+    Spec(name: "decode-switcher", before: [], step: nil, make: switcher, decodes: true),
+    Spec(name: "decode-contacts", before: [], step: nil, make: contacts, decodes: true),
+    Spec(name: "decode-profile", before: [], step: nil, make: team, decodes: true),
+    Spec(name: "compile-contacts", before: [], step: nil, make: contacts, compiles: true),
+    Spec(name: "compile-profile", before: [], step: nil, make: team, compiles: true),
+    Spec(name: "compile-switcher", before: [], step: nil, make: switcher, compiles: true),
     Spec(name: "compile-roster", before: [], step: nil, make: people, compiles: true),
     Spec(name: "compile-link", before: [], step: nil, make: folderLink, compiles: true),
     Spec(name: "compile-share", before: [], step: nil, make: sharing, compiles: true),
