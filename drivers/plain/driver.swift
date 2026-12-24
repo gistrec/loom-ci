@@ -370,15 +370,6 @@ func documents() throws -> [Workload] {
                 let used = every.indices.filter { name != "chat.screen" || holds.contains($0) || $0 % 4 == 0 }
                 for index in used { _ = try every[index].open(compiled, 10) }
                 let chosen = used.filter { only?.contains($0) ?? true }.map { every[$0] }
-                if hashing, only == nil {
-                    for index in used {
-                        for rounds in [1, 30] {
-                            let hits = LoomDocumentCache.statistics.hits
-                            let page = try every[index].open(compiled, rounds)
-                            note("leaves", "\(name)\t\(index)\t\(rounds)\t\(LoomDocumentCache.statistics.hits - hits - page.session.runtime.adoptedKernels)\t\(page.session.runtime.adoptedKernels)")
-                        }
-                    }
-                }
                 if hashing {
                     for view in chosen {
                         let first = try view.open(compiled, 5).scanned().state, second = try view.open(compiled, 5).scanned().state
@@ -387,6 +378,26 @@ func documents() throws -> [Workload] {
                 }
                 return { _ in try chosen.map { try $0.open(compiled, 5) } }
             } digest: { pages, digest in for page in pages { page.add(&digest) } }
+        }
+    }
+}
+
+func leaves() throws {
+    let guessed = Set(list(try document("guessed.json", "guessed")).compactMap(\.asString))
+    for entry in list(try document("survey.json", "survey")) {
+        let record = fields(entry)
+        let path = record["document"]!.asString!
+        guard guessed.contains(path) else { continue }
+        let compiled = try Compiled(path), every = try scenes(record)
+        LoomDocumentCache.purge()
+        for view in every { _ = try view.open(compiled, 30) }
+        for (index, view) in every.enumerated() {
+            for rounds in [1, 30] {
+                let hits = LoomDocumentCache.statistics.hits
+                let page = try view.open(compiled, rounds)
+                let adopted = page.session.runtime.adoptedKernels
+                note("leaves", "\(path)\t\(index)\t\(rounds)\t\(LoomDocumentCache.statistics.hits - hits - adopted)\t\(adopted)")
+            }
         }
     }
 }
@@ -425,4 +436,7 @@ func changes() -> [Workload] {
 
 setenv("TZ", "Europe/Moscow", 1)
 
-try count(cases() + documents() + changes())
+try count([Workload("leaves", iterations: 1) {
+    if hashing { try leaves() }
+    return { $0 }
+} digest: { $1.add($0) }] + cases() + documents() + changes())
