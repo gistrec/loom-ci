@@ -16,7 +16,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 WORK = HERE / "work"
 OUT = HERE / "out"
 OLD = 1_600_000_000
-TOP = 45
+TOP = 15
 HEAP_START = 0x200000000  # Swift 6.4 takes a heap address up to Int32.max for the UTF-16 length of a string. This is the most Valgrind allows.
 WRAPPERS = re.compile(r"\$s11CountDriver|main$|_start$|\(below main\)|__libc_start|0x")
 
@@ -175,8 +175,6 @@ def prepare():
         raise SystemExit("count: the driver imports no Loom module")
     for sha in {values["BASE_SHA"], values["HEAD_SHA"]}:
         root = fetch(sha)
-        if sha == values["HEAD_SHA"] != values["BASE_SHA"] and (folder / "head.patch").exists():
-            run(["git", "apply", str(folder / "head.patch")], cwd=root)
         manifest = root / "Package.swift"
         manifest.write_text(manifest_with_driver(manifest.read_text(), targets))
         for path in run(["git", "ls-files", "-z"], cwd=root).split("\0"):
@@ -196,8 +194,7 @@ def prepare():
             shutil.copyfile(path, data / path.name)
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
         for side in ("base", "head"):
-            patch = (folder / "head.patch").read_text() if side == "head" and (folder / "head.patch").exists() else ""
-            print(f"{side}={cache_key(values[side.upper() + '_SHA'], targets, testable, values['IMAGE'] + patch)}", file=output)
+            print(f"{side}={cache_key(values[side.upper() + '_SHA'], targets, testable, values['IMAGE'])}", file=output)
 
 
 def build():
