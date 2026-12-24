@@ -16,7 +16,6 @@ final class Host: LoomRuntimeDelegate, LoomPhysicsHost {
     let trust = LoomTrust.app
     let effectBudget: LoomEffectBudget? = nil
     let handles: Bool
-    let frames = LoomFrameClockRegistry()
     private(set) lazy var physicsSimulation: LoomPhysicsSimulation? = LoomPhysicsSimulation(host: self, document: runtime.document, pointerTime: { 0 })
     var runtime: LoomRuntime { session.runtime }
     var physics: LoomPhysicsSimulation { physicsSimulation! }
@@ -48,8 +47,7 @@ final class Host: LoomRuntimeDelegate, LoomPhysicsHost {
     func interactiveElement(at point: CGPoint) -> Element? { nil }
     func updateNow() { update() }
     func loomFrames(maxFps: Double, _ tick: @escaping (Double) -> Void) -> () -> Void {
-        let id = frames.add(maxFps: maxFps, tick: tick)
-        return { [frames] in frames.remove(id) }
+        {}
     }
     func loomRuntime(_ runtime: LoomRuntime, emitted name: String, args: [Value]) {}
     func loomRuntimeNeedsFlush(_ runtime: LoomRuntime) {}
