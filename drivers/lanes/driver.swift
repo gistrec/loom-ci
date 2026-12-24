@@ -120,7 +120,10 @@ func shown(_ values: [Double]) -> String {
 func useProcessors(_ count: Int) {
     var set = cpu_set_t()
     withUnsafeMutableBytes(of: &set) { bytes in for i in 0..<count { bytes[i / 8] |= 1 << UInt8(i % 8) } }
-    sched_setaffinity(0, MemoryLayout<cpu_set_t>.size, &set)
+    typealias SetAffinity = @convention(c) (Int32, Int, UnsafeRawPointer) -> Int32
+    guard let symbol = dlsym(dlopen(nil, RTLD_NOW), "sched_setaffinity"),
+          unsafeBitCast(symbol, to: SetAffinity.self)(0, MemoryLayout<cpu_set_t>.size, &set) == 0,
+          ProcessInfo.processInfo.activeProcessorCount == count else { fatalError("could not use \(count) processors") }
 }
 
 final class Counter { var value = 0 }
