@@ -63,3 +63,4 @@ malloc|^_int_free|^free
 Hasher|SipHash
 LoomVector|LoomSVG
 LoomJSON
+LoomRuntimeLimits\.
