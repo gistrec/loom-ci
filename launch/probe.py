@@ -33,14 +33,52 @@ def dump(folder, linux, cache, *, macos=False):
 lint.dump = dump
 
 
+def strip(module, files, output, places):
+    """Copies of the sources without the imports that Linux doesn't have, with the same line numbers."""
+    names = "|".join(re.escape(name) for name in sorted(module.stripped, key=len, reverse=True))
+    pattern = re.compile(rf"(?:@\w+(?:\([\w ]+\))?[ \t]+)*(?:(?:public|internal|package|private|fileprivate)[ \t]+)?import[ \t]+(?:(?:class|struct|enum|protocol|func|typealias|let|var)[ \t]+)?(?:{names})\b(?:\.\w+)*;?")
+    folder = os.path.join(output, "stripped")
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(output, "arguments"), encoding="utf-8") as handle:
+        arguments = [json.loads(line) for line in handle]
+    changed = {}
+    for index, path in enumerate(files):
+        with open(path, encoding="utf-8") as handle:
+            source = handle.read()
+        fewer = pattern.sub("", source)
+        if fewer != source:
+            copy = os.path.join(folder, f"{index:04}", os.path.basename(path))
+            os.makedirs(os.path.dirname(copy), exist_ok=True)
+            with open(copy, "w", encoding="utf-8") as handle:
+                handle.write(fewer)
+            changed[path], places[copy] = copy, path
+    target = os.path.join(output, "arguments.stripped")
+    with open(target, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(json.dumps(changed.get(argument, argument)) for argument in arguments))
+    return target
+
+
 class Probe(lint.Checker):
     def compile_swift(self, module, files, includes, output):
         real = subprocess.run
         seen = {}
+        places = {}
 
         def run(command, **options):
             if command and str(command[0]).endswith("swiftc") and len(command) == 2:
                 command = [command[0], "-Xfrontend", "-experimental-allow-module-with-compiler-errors", command[1]]
+                for _ in range(20):
+                    done = real(command, **options)
+                    missing = set(re.findall(r"error: no such module '([\w.]+)'", (done.stderr or "") + (done.stdout or "")))
+                    missing -= module.stripped
+                    if not missing:
+                        break
+                    module.stripped |= missing
+                    command[-1] = "@" + strip(module, files, output, places)
+                for copy, path in places.items():
+                    done.stderr, done.stdout = (done.stderr or "").replace(copy, path), (done.stdout or "").replace(copy, path)
+                seen["text"], seen["code"] = (done.stderr or "") + (done.stdout or ""), done.returncode
+                return done
             done = real(command, **options)
             seen["text"], seen["code"] = (done.stderr or "") + (done.stdout or ""), done.returncode
             return done
@@ -76,6 +114,7 @@ def main():
     for module in graph.modules.values():
         module.left = [f"{name} (no Linux product)" for name in module.unknown]
         module.unknown = []
+        module.stripped = set()
     checker = Probe(graph, lint.Toolchain("x86_64"), cache)
     wanted = [key for key, module in graph.modules.items() if graph.recordable(module)]
     # subprocess.run is replaced around each compile, so one module at a time
@@ -85,7 +124,7 @@ def main():
         if key in checker.results:
             result = checker.results[key]
             rows.setdefault(module.package, {})[module.name] = {
-                "state": result["state"], "errors": result.get("own") or result.get("errors") or [], "left_out": sorted(set(module.left)),
+                "state": result["state"], "errors": result.get("own") or result.get("errors") or [], "left_out": sorted(set(module.left)), "stripped": sorted(module.stripped),
                 "by": result.get("by", []), "needs": sorted(graph.modules[need].name for need in module.needs)}
     with open(target, "w", encoding="utf-8") as handle:
         json.dump(rows, handle, indent=1, sort_keys=True)
