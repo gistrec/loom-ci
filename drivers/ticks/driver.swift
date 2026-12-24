@@ -241,6 +241,8 @@ final class Page: LoomTestScreen, LoomRuntimeDelegate {
         session.flushed = { [weak self] result, _ in self?.results.append(result) }
         runtime.delegate = self
         update()
+        runtime.activateSources()
+        update()
         if session.runAppearanceHandlers() { update() }
         results.removeAll()
     }
@@ -498,9 +500,52 @@ func cases() throws -> [Workload] {
     }
 }
 
+
+/// `ProfileGiftOrbitDriver.render` for one display frame: three handlers, then one update.
+func orbit(_ name: String, gifts: Int, glass: Bool) -> Workload {
+    Workload(name, iterations: 10) {
+        let screen = file("PeerInfoUI/Sources/PeerInfoUI/Loom/peer.info.gift.orbit.loom")
+        let opened = try Opened(screen)
+        var scenario = LoomScenario()
+        (scenario.width, scenario.height) = (431, 250)
+        let page = try Page(opened.document, opened.registry, scenario)
+        let tints = ["#f2a35e", "#7cc6fe", "#b088f9", "#8bd17c", "#f28ab2", "#ffd166"]
+        let runtime = page.runtime
+        runtime.handle("facts", [true, 0, false, 88, 88, 431, 250, .int(gifts), true])
+        func render(_ index: Int) -> Page {
+            let now = 5000 + Double(index) / 60
+            runtime.handle("prepare", [431, ["x": 171, "y": 26, "w": 88, "h": 88], ["x": 0, "y": 0, "w": 431, "h": 250], 0, 0, 0, false])
+            var moments: [Value] = [], satellites: [Value] = [], ids: [Value] = [], sets: [Value] = []
+            for gift in 0..<gifts {
+                let angle = now * 0.35 + Double(gift) * 2 * .pi / Double(gifts), radius = 90 + Double(gift % 3) * 26
+                let id = Value.string("gift-\(gift)"), x = Value.double(cos(angle) * radius), y = Value.double(sin(angle) * radius * 0.6), z = Value.double(sin(angle + Double(gift)) * 80)
+                moments.append(["id": id, "x": x, "y": y, "z": z, "radius": 24, "pullX": .double(sin(now) * 0.4), "pullY": .double(cos(now) * 0.3), "squashX": 0, "squashY": 0,
+                                "glow": .double(0.2 + 0.1 * sin(now + Double(gift))), "grow": 0, "glass": .bool(glass), "plain": false, "playing": true, "tint": .string(tints[gift % 6]), "r": 0.8, "g": 0.6, "b": 0.4])
+                satellites.append(["id": id, "x": x, "y": y, "z": z, "radius": 24, "grab": true])
+                if !glass {
+                    ids.append(id)
+                    sets.append(.list((0..<12).flatMap { star -> [Value] in
+                        let turn = now * 0.7 + Double(star) * 0.52
+                        return [cos(turn) * 24, sin(turn * 1.3) * 20, 3 + sin(turn), cos(turn), sin(turn), 0.5 + 0.4 * sin(turn * 2), 0, star < 7 ? 1 : -1].map(Value.double)
+                    }))
+                }
+            }
+            runtime.handle("frame", [.double(now), .list(moments), .list(satellites), true])
+            runtime.handle("sparkle", [.list(ids), .list(sets)])
+            page.update()
+            return page
+        }
+        for index in 0..<20 { _ = render(index) }
+        return { render(20 + $0) }
+    } digest: { page, digest in
+        if let root = page.runtime.root { scan(root, &digest) }
+        digest.add(page.elements)
+    }
+}
+
 setenv("TZ", "Europe/Moscow", 1)
 
 try count([Workload("survey", iterations: 1) {
     if hashing { try survey() }
     return { $0 }
-} digest: { $1.add($0) }] + cases())
+} digest: { $1.add($0) }] + cases() + [orbit("orbit-bubbles-12", gifts: 12, glass: false), orbit("orbit-glass-12", gifts: 12, glass: true), orbit("orbit-glass-6", gifts: 6, glass: true)])
