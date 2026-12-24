@@ -25,6 +25,8 @@ EXCHANGES = [
     ('return (not names or "linux" in names)', 'return (not names or "windows" in names)'),
     ('    if linux or macos or "TELEGRAM_ENGINE" in source:\n        source = view(source, "Linux" if linux else "macOS")',
      '    source = view(source, "Windows" if linux else "macOS")'),
+    # The total of the baseline on loom is behind its modules since #3203.
+    ('or data.get("total") != sum(len(names) for names in modules.values())', ''),
     ("        place = scratch + folder\n", "        place = scratch + os.path.splitdrive(folder)[1]\n"),
     ('manifest = json.loads(done.stdout.replace(json.dumps(os.path.realpath(scratch))[1:-1], "").replace(json.dumps(scratch)[1:-1], ""))',
      'manifest = json.loads(relocated(done.stdout, scratch, folder))'),
