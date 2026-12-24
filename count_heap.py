@@ -21,7 +21,8 @@ def main():
         done = subprocess.run([*tool, str(binary), "run", name, "1"], cwd=count.WORK / "data", env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if done.returncode:
             raise SystemExit(f"count: {name} exited {done.returncode}\n{done.stderr[-4000:]}")
-        return done.stderr
+        used = re.findall(r"live\t(.*?)\n(?:(?!live\t).*\n)*?Total \(incl\. mmap\):\n.*\nin use bytes\s*=\s*(\d+)", done.stderr)
+        return "".join(f"{label}\t{int(size):,}\n" for label, size in used)
 
     start("write")
     for name in SCENARIOS:

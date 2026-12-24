@@ -1,5 +1,4 @@
 import Foundation
-import Glibc
 import LoomCompiler
 import LoomCore
 
@@ -159,9 +158,11 @@ struct Page {
 
 var kept: [Any] = []
 
+@_silgen_name("malloc_stats") func printHeap()
+
 func live(_ label: String) {
-    let heap = mallinfo2()
-    FileHandle.standardError.write(Data("live\t\(label)\t\(heap.uordblks + heap.hblkhd)\n".utf8))
+    FileHandle.standardError.write(Data("live\t\(label)\n".utf8))
+    printHeap()
 }
 
 func scenario(_ name: String, _ steps: @escaping () throws -> Void) -> Workload {
