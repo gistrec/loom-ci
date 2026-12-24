@@ -239,7 +239,7 @@ def measure():
     def callgrind(task):
         side, name, times = task
         file = WORK / f"callgrind.{side}.{list(workloads).index(name)}.{times}"
-        start(side, "run", name, times, tool=["valgrind", "--quiet", "--tool=callgrind", "--dump-line=no", "--demangle=no", f"--aspace-minaddr={HEAP_START:#x}", f"--callgrind-out-file={file}"])
+        start(side, "run", name, times, tool=["valgrind", "--quiet", "--tool=callgrind", "--dump-line=no", "--demangle=no", f"--callgrind-out-file={file}"])
         with open(file, errors="replace") as lines:
             return parse_callgrind(lines)
 
