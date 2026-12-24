@@ -574,6 +574,8 @@ final class Player {
         let replies = asked.waiting
         asked.waiting = []
         for reply in replies.prefix(5) { reply() }
+        // An action goes on after `await` from the main queue.
+        if Thread.isMainThread { for _ in 0..<3 { RunLoop.main.run(until: Date()) } }
         return "timers \(due.count) replies \(replies.count)"
     }
 
@@ -662,7 +664,7 @@ final class Player {
             }
             for index in 0..<10 {
                 result.append((act(index), look()))
-                if !asked.waiting.isEmpty { result.append((fire(), look())) }
+                for _ in 0..<3 where !asked.waiting.isEmpty { result.append((fire(), look())) }
             }
             result.append((fire(), look()))
             set("n", 4)
