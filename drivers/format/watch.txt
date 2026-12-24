@@ -3,3 +3,7 @@ Locale
 WholeNumber
 NumberText
 TimeZone
+Calendar
+LocalTime
+LoomLocaleFormatters
+LoomFormatters

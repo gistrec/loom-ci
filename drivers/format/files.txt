@@ -1,1 +1,3 @@
 TelegramMessenger/telegram-macos/119b91712346f2c54633230503712d6642760f12/packages/ChatListUI/Sources/ChatListUI/Loom/chatlist.search-logic.loom
+TelegramMessenger/telegram-macos/119b91712346f2c54633230503712d6642760f12/packages/LoomTelegram/Sources/LoomTelegram/Resources/modules/dates.loom
+TelegramMessenger/telegram-macos/119b91712346f2c54633230503712d6642760f12/packages/LoomTelegram/Sources/LoomTelegram/Resources/modules/presence.loom

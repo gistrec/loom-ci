@@ -54,7 +54,7 @@ let counts = (0..<100).map { index -> Int in
 func call(_ name: String, _ expression: String, environment: @escaping () -> LoomEnvironment, inputs: [Value]) -> Workload {
     Workload(name, iterations: 20) {
         let document = try LoomCompiler.compile("import format\nstate out = []\non run(list) { out = map(list, v => \(expression)) }\nText(\"\")")
-        let runtime = LoomRuntime(document: document, environment: environment())
+        let runtime = LoomRuntime(document: document, environment: environment(), libraries: .standard)
         let lists = [Value.list(inputs), Value.list(inputs.reversed())]
         return { index -> Value in
             _ = runtime.handle("run", [lists[index % 2]])
@@ -101,6 +101,20 @@ func directory(_ name: String, _ locale: String, draws: Bool) -> Workload {
     } digest: { add($0, &$1) }
 }
 
+let clock = "[\"h12\": false, \"monthFirst\": false, \"separator\": \".\"]"
+
+func rows(_ name: String, module: String, _ expression: String, _ items: [Value]) -> Workload {
+    Workload(name, iterations: 20) {
+        let source = try String(contentsOf: URL(fileURLWithPath: "\(module).loom"), encoding: .utf8)
+        let document = try LoomCompiler.compile("import \(module) from \"./\(module).loom\"\nstate out = []\non run(list, now) { out = map(list, v => \(expression)) }\nText(\"\")", modules: { path, _ in LoomModuleSource(id: path, text: source) })
+        let runtime = LoomRuntime(document: document, environment: HostEnvironment("en_US"), libraries: .standard)
+        return { index -> Value in
+            _ = runtime.handle("run", [.list(items), .int(1_766_534_400 + index % 2 * 60)])
+            return runtime.value(of: "out")!
+        }
+    } digest: { add($0, &$1) }
+}
+
 let whole = counts.map(Value.int)
 let negative = counts.map { Value.int(-$0) }
 let fractions = counts.map { Value.double(Double($0) + 0.5) }
@@ -120,6 +134,11 @@ try count([
     call("control-currency", "formatCurrency(v, \"USD\")", environment: english, inputs: whole),
     call("control-date", "formatDate(v)", environment: english, inputs: dates),
     call("date-parts", "dateParts(v).day", environment: english, inputs: dates),
+    call("date-parts-1950", "dateParts(v).day", environment: english, inputs: dates.map { .int($0.asInt! - 2_400_000_000) }),
+    call("date-parts-system-locale", "dateParts(v).day", environment: { SystemEnvironment() }, inputs: dates),
+    call("control-short-time", "shortTime(v % 24, v % 60)", environment: english, inputs: whole),
+    rows("chat-dates", module: "dates", "dates.messageListDate(v, now, \(clock))", dates),
+    rows("member-status", module: "presence", "presence.status(v, now, 0).text", dates.map { ["kind": "present", "until": $0] }),
     directory("directory-rows-en", "en_US", draws: false),
     directory("directory-screen-en", "en_US", draws: true),
     directory("directory-screen-ru", "ru_RU", draws: true),
