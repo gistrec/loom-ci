@@ -22,3 +22,6 @@ LoomRuntime\.deinit
 LoomDocumentScan
 findTooltipNodes
 swift_beginAccess
+LoomRuntime\.buildLoopKernel
+LoomRuntime\.enterLoopKernel
+LoomRuntime\.noteInterpreted|LoomRuntime\.fuse

@@ -424,6 +424,32 @@ func all() throws -> [Doc] {
     ]
 }
 
+final class Chat {
+    let screen: Ready, history: Ready
+    let documents: (screen: Document, history: Document)
+    let letter = cased("chat-letter", "ChatUI").steps
+
+    init() throws {
+        screen = try Ready(cased("chat-open", "ChatUI"))
+        history = try Ready(cased("history", "ChatUI"))
+        documents = (try screen.document(), try history.document())
+    }
+
+    func open() -> (LoomLayoutSession, LoomLayoutSession) { (screen.open(documents.screen), history.open(documents.history)) }
+
+    func type(_ session: LoomLayoutSession) {
+        for step in letter { screen.perform(step, session.runtime) }
+        screen.lay(session)
+    }
+
+    static func add(_ both: (LoomLayoutSession, LoomLayoutSession), _ digest: inout Digest) {
+        for session in [both.0, both.1] {
+            scan(session.runtime.root, &digest)
+            for slot in session.runtime.document.state { digest.add(String(describing: session.runtime.value(of: slot.name) ?? .null)) }
+        }
+    }
+}
+
 /// `hash` runs come after all counting: keep the profiles of the base for a closer look.
 func keepProfiles() {
     let folder = file("..").path, out = file("../../out").path
@@ -496,4 +522,36 @@ try count(docs.flatMap { doc in
         for _ in 0..<2 { _ = ready.open(document, state: state, steps: false) }
         return { _ in ready.open(document, state: state, steps: false) }
     } digest: { scan($0.runtime.root, &$1) }]
-})
+} + [
+    Workload("chat-open", iterations: 4) {
+        let chat = try Chat()
+        for _ in 0..<2 { chat.type(chat.open().0) }
+        return { _ in chat.open() }
+    } digest: Chat.add,
+    Workload("chat-open-and-letter", iterations: 4) {
+        let chat = try Chat()
+        for _ in 0..<2 { chat.type(chat.open().0) }
+        return { _ in
+            let opened = chat.open()
+            chat.type(opened.0)
+            return opened
+        }
+    } digest: Chat.add,
+    Workload("chat-letter-in-a-new-view", iterations: 4) {
+        let chat = try Chat()
+        chat.type(chat.open().0)
+        let opened = (0..<5).map { _ in chat.open() }
+        return { index in
+            chat.type(opened[index].0)
+            return opened[index]
+        }
+    } digest: Chat.add,
+    Workload("chat-letter-in-the-first-view", iterations: 1) {
+        let chat = try Chat()
+        let opened = (0..<2).map { _ in chat.open() }
+        return { index in
+            chat.type(opened[index].0)
+            return opened[index]
+        }
+    } digest: Chat.add,
+])
