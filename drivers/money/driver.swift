@@ -355,9 +355,9 @@ func sticker(_ pack: Int, _ index: Int) -> Value {
     r["animated"] = true
     return .record(LoomRecord(r))
 }
-func grid(_ recent: Int) -> Value {
+func grid(_ recent: Int, packs: Int = 100, size: Int = 60) -> Value {
     var r: [String: Value] = [:]
-    r["installed"] = list(100) { pack in ["packId": .string("p\(pack)"), "title": .string("Pack \(pack)"), "shortName": .string("pack\(pack)"), "cover": ["fileId": true], "items": list(60) { sticker(pack, $0) }] }
+    r["installed"] = list(packs) { pack in ["packId": .string("p\(pack)"), "title": .string("Pack \(pack)"), "shortName": .string("pack\(pack)"), "cover": ["fileId": true], "items": list(size) { sticker(pack, $0) }] }
     r["recent"] = list(20) { sticker(7 + ($0 + recent) % 9, $0 + recent) }
     r["saved"] = list(10) { sticker(30, $0) }
     r["favLimit"] = 5
@@ -365,6 +365,10 @@ func grid(_ recent: Int) -> Value {
     return .record(LoomRecord(r))
 }
 let stickersPath = "EntertainmentUI/Sources/EntertainmentUI/Loom/entertainment.stickers"
+func stickers(_ packs: Int, _ size: Int) throws -> Screen {
+    let start = grid(0, packs: packs, size: size)
+    return try Screen(stickersPath, state: ["width": 350, "height": 420], sources: ["stickers.grid": start, "stickers.categories": categories, "account.isPremium": true, "stickerPanel.mediaViewport": .null], bare: true)
+}
 let stickerScreen = { try Screen(stickersPath, state: ["width": 350, "height": 420, "packs": grid(0)], sources: ["stickers.grid": grid(0), "stickers.categories": categories, "account.isPremium": true, "stickerPanel.mediaViewport": .null], bare: true) }
 func found(_ start: Int) -> Value {
     var r: [String: Value] = [:]
@@ -725,6 +729,10 @@ workloads.append(act("auction-second", bidScreen, emits("time.now", (1...30).map
 workloads.append(act("auction-slide", bidScreen, handle("sliderChanged", [[["progress": 0.2, "snap": false]], [["progress": 0.6, "snap": false]]])))
 workloads.append(act("craft-frame", craftScreen, handle("tick", [[0.016]])))
 workloads.append(act("premium-page", featuresScreen, handle("next", [["next", 0]])))
+for (packs, size) in [(10, 30), (30, 40), (50, 50)] {
+    workloads.append(open("size-stickers-\(packs)x\(size)") { try stickers(packs, size) })
+    workloads.append(act("size-stickers-recent-\(packs)x\(size)", { try stickers(packs, size) }, emits("stickers.grid", [grid(1, packs: packs, size: size), grid(2, packs: packs, size: size)])))
+}
 for line in try text("sweep.txt").split(separator: "\n") {
     let parts = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
     workloads.append(open("doc-" + parts[0].split(separator: "/").last!) { try Screen(parts[0], scenario: parts[1]) })
