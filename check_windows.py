@@ -45,6 +45,9 @@ IOS_BRANCH = "loom-macos-pin"
 # The few folders of telegram-ios that portable manifests name directly; the rest comes from the staged engine.
 IOS_FOLDERS = ["submodules/Utils/RangeSet", "submodules/TelegramUI/Components/PeerInfo/ProfileMusicAnalysis"]
 TESTS = ["-Xcxx", "-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"]
+if os.environ.get("NATIVE") == "true":  # PortablePOSIX of the staged engine uses pc_random without naming the library that has it
+    libraries = [os.environ.get("TELEGRAM_ENGINE", "") + "/native/target/release/client_native.lib", *(name + ".lib" for name in "ole32 propsys ws2_32 userenv ntdll bcrypt advapi32 crypt32 user32".split())]
+    TESTS += [flag for library in libraries for flag in ("-Xlinker", library)]
 FLAGS = [*TESTS, "--disable-index-store"]  # SwiftPM finds the tests through the index store, so test builds keep it
 ERROR = re.compile(r"(?:^|\s)(?:fatal )?error:|undefined symbol|LNK\d+|unable to|Fatal error", re.I)
 NOISE = re.compile(r"command failed|nonzero exit code|^error: Build failed|^\| ")

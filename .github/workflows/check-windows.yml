@@ -20,7 +20,10 @@ on:
         description: The version of isolated-parsers-windows.yml is 6.4.4
         default: 6.4.4
       suites:
-        description: Also run tools/test-linux-parsers, the suites upstream runs on Windows
+        description: Suites of tools/test-linux-parsers separated by spaces, "all" for every one upstream runs on Windows
+        default: ""
+      native:
+        description: Link the Rust library of the engine into the tests by hand
         type: boolean
         default: false
       modules:
@@ -134,6 +137,7 @@ jobs:
       - env:
           PACKAGES: ${{ matrix.packages }}
           PYTHONUTF8: "1"
+          NATIVE: ${{ inputs.native }}
         run: python check_windows.py run
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
@@ -172,14 +176,14 @@ jobs:
           path: out/
 
   suites:
-    if: inputs.suites
+    if: inputs.suites != '' && github.event_name != 'push'
     name: suites ${{ matrix.shard }}
     runs-on: windows-latest
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: ${{ fromJSON(inputs.suites == 'all' && '[1, 2, 3, 4]' || '[1]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -190,7 +194,17 @@ jobs:
           swift-version: swift-${{ env.SWIFT }}-release
           swift-build: ${{ env.SWIFT }}-RELEASE
       - run: python check_windows.py fetch
-      - run: cd "$W/t" && python tools/test-linux-parsers --shard ${{ matrix.shard }} --shards 4
+      - env:
+          SUITES: ${{ inputs.suites }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          cd "$W/t"
+          if [ "$SUITES" = all ]; then
+            python tools/test-linux-parsers --shard "$SHARD" --shards 4
+          else
+            read -ra names <<< "$SUITES"
+            python tools/test-linux-parsers "${names[@]}"
+          fi
 
   summary:
     needs: packages
