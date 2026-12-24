@@ -1,0 +1,18 @@
+^static VM\.eval
+Kernel\.run\(
+Kernel\.slowStep
+^(specialized )?static VM\.
+LoomRuntime\.updateProps
+LoomRuntime\.evaluateBind
+LoomRuntime\.build|LoomRuntime\.make
+LoomRuntime\.apply|LoomRuntime\.setProp
+LayoutEngine\.
+LoomLayoutSession\.settleVisibleRows
+LoomRuntime\.flush
+LoomRuntime\.perform
+LoomSVG
+LoomRecord\.
+ColorRef\.
+Hasher
+Unicode|String\.
+Page\.first|Page\.tapTarget
