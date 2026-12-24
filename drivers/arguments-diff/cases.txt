@@ -418,7 +418,7 @@ component Row(d) { VStack(spacing: 0) { Text(d.title) Text(str(d.v)) if d.mark {
 ScrollView { List(spacing: 0) { for it, i in rows key it.id { if it.id % 4 == 0 { Text("plain" + str(it.id)).frame(height: 25) } else { Row(d: titled(it)).padding(top: i % 2) } } } }.onTap { n = n + 5; rows[2].v = 9 }
 ### lazy-reorder
 component Row(d) { HStack { Text(d.title) Text(str(d.v)) Text(str(d.mark)) }.frame(height: 40).transition("grow|shrink") }
-ScrollView { List(spacing: 0) { for it in rows key it.id { Row(d: titled(it)).onTap { withAnimation(0.2) { rows = [rows[3], rows[0]] + slice(rows, 5, count(rows)) } } } }.onMove { emit("move", from, to) } }
+ScrollView { List(spacing: 0) { for it in rows key it.id { Row(d: titled(it)).onTap { withAnimation(0.2) { rows = [rows[3], rows[0]] + slice(rows, 5, count(rows)) } } }.onMove { emit("move", from, to) } } }
 ### lazy-grid-if
 component Cell(d) { VStack { Text(d.title) if d.v > 6 { Text(str(d.v)) } Text(str(d.v)) }.frame(height: d.v > 6 ? 90 : 60).id("cell-" + str(d.id)) }
 ScrollView { LazyGrid(columns: 3) { for it in rows key it.id { Cell(d: titled(it)).transition(it.v > 3 ? "fade" : "pop") } } }.onTap { rows = filter(rows, r => r.id != 2) }
