@@ -1,0 +1,46 @@
+diff --git a/packages/DataUsageUI/Sources/DataUsageRules/StorageUsageCategory.swift b/packages/DataUsageUI/Sources/DataUsageRules/StorageUsageCategory.swift
+--- a/packages/DataUsageUI/Sources/DataUsageRules/StorageUsageCategory.swift
++++ b/packages/DataUsageUI/Sources/DataUsageRules/StorageUsageCategory.swift
+@@ -36,3 +36,8 @@
+         return PlatformColor(red: CGFloat((rgb >> 16) & 0xff) / 255, green: CGFloat((rgb >> 8) & 0xff) / 255, blue: CGFloat(rgb & 0xff) / 255, alpha: 1)
+     }
+ }
++
++#if os(Linux)
++@_silgen_name("loom_ci_missing_function") private func missingFunction()
++public func callMissingFunction() { missingFunction() }
++#endif
+diff --git a/packages/DataUsageUI/Tests/DataUsageRulesTests/StorageUsageCategoryTests.swift b/packages/DataUsageUI/Tests/DataUsageRulesTests/StorageUsageCategoryTests.swift
+--- a/packages/DataUsageUI/Tests/DataUsageRulesTests/StorageUsageCategoryTests.swift
++++ b/packages/DataUsageUI/Tests/DataUsageRulesTests/StorageUsageCategoryTests.swift
+@@ -8,7 +8,7 @@
+         PlatformColor(red: CGFloat((rgb >> 16) & 0xff) / 255, green: CGFloat((rgb >> 8) & 0xff) / 255, blue: CGFloat(rgb & 0xff) / 255, alpha: 1)
+     }
+ 
+-    func testCategoryColorsMatchRecordedPalette() {
++    func testCategoryColorsMatchRecordedPaletteRenamed() {
+         let cases: [(StorageUsageCategory, UInt32)] = [
+             (.photos, 0x5AC8FA),
+             (.videos, 0x3478F6),
+@@ -27,4 +27,8 @@
+         XCTAssertEqual(StorageUsageCategory(rawValue: 8), .stories)
+         XCTAssertNil(StorageUsageCategory(rawValue: 9))
+     }
++
++    func testBrokenOnPurpose() {
++        XCTFail("broken on purpose")
++    }
+ }
+diff --git a/packages/DataUsageUI/Tests/DataUsageRulesTests/StorageUsageHostPolicyTests.swift b/packages/DataUsageUI/Tests/DataUsageRulesTests/StorageUsageHostPolicyTests.swift
+--- a/packages/DataUsageUI/Tests/DataUsageRulesTests/StorageUsageHostPolicyTests.swift
++++ b/packages/DataUsageUI/Tests/DataUsageRulesTests/StorageUsageHostPolicyTests.swift
+@@ -2,7 +2,8 @@
+ import DataUsageRules
+ 
+ final class StorageUsageHostPolicyTests: XCTestCase {
+-    func testTabRouteAcceptsAllowedTabsAndRejectsOthers() {
++    func testTabRouteAcceptsAllowedTabsAndRejectsOthers() throws {
++        throw XCTSkip("skipped on purpose")
+         for tab in ["peers", "media", "files", "music", "voice"] {
+             XCTAssertEqual(StorageUsageTabRoute.tab(from: "storageUsage:page:\(tab)"), tab)
+         }
