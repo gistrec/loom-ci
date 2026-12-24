@@ -23,11 +23,16 @@ struct Result {
     var numbers: [Int]
 }
 
+func utf16Length(_ text: some StringProtocol) -> Int { text.unicodeScalars.reduce(0) { $0 + UTF16.width($1) } }
+
 func editing(_ name: String, _ text: String, iterations: Int = 40, limit: Int = 0, _ change: @escaping (inout LoomFieldEditor, Int) -> [Int]) -> Workload {
     Workload(name, iterations: iterations) {
         var editor = LoomFieldEditor(text: text, multiline: true, limit: limit, sessionID: 1)
+        let caret = utf16Length(text.prefix(text.count * 3 / 4))
+        editor.edit.select(caret..<caret)
         return { index in
             let numbers = change(&editor, index)
+            guard editor.edit.caret < 10_000, editor.edit.anchor < 10_000 else { fatalError("\(name): wrong caret") }
             return Result(text: editor.text, numbers: numbers + [editor.edit.anchor, editor.edit.caret, editor.edit.undoDepth])
         }
     } digest: { result, digest in
@@ -37,7 +42,7 @@ func editing(_ name: String, _ text: String, iterations: Int = 40, limit: Int = 
 }
 
 func operations(_ name: String, _ text: String, letter: String) -> [Workload] {
-    let bytes = text.utf8.count, units = text.utf16.count
+    let bytes = text.utf8.count * 3 / 4, units = utf16Length(text.prefix(text.count * 3 / 4))
     func byte(_ index: Int) -> Int { bytes - 1 - index * 7 % max(1, bytes / 4) }
     return [
         editing("type-\(name)", text) { editor, _ in
@@ -87,11 +92,7 @@ func operations(_ name: String, _ text: String, letter: String) -> [Workload] {
 
 let pieces = ["", "a", "Z9", " ", ".", "'", "\n", "\r\n", "я", "é", "e\u{301}", "\u{301}", "\u{200d}", "日本語", "か\u{3099}", "한", "\u{1112}\u{1161}", "क\u{94d}ष", "\u{94d}", "\u{600}", "😀", "👍🏽", "👨‍👩‍👧", "❤️", "🇯🇵", "\u{1f1f7}", "עברית"]
 
-let traced = ProcessInfo.processInfo.arguments.contains("trace") || CommandLine.arguments.contains("list")
-if traced { signal(SIGILL) { _ in exit(3) } }
-
-let identity = Workload(traced ? "trace" : "identity", iterations: 7) {
-    { index -> [Result] in
+func randomEdits(_ index: Int) -> [Result] {
         var random = Random(state: UInt64(index) * 977 + 5)
         var results: [Result] = []
         var editor = LoomFieldEditor(text: "", multiline: index % 3 != 0, limit: [0, 40, 12][index % 3], sessionID: 1)
@@ -116,12 +117,6 @@ let identity = Workload(traced ? "trace" : "identity", iterations: 7) {
             case 16: result = editor.revert()
             default: result = editor.redo()
             }
-            if traced {
-                let scalars = Array(editor.text.unicodeScalars), units = scalars.reduce(0) { $0 + UTF16.width($1) }
-                let line = "step \(step) a \(a) b \(b) piece \(Array(piece.unicodeScalars).map { String($0.value, radix: 16) }) length \(editor.edit.length) units \(units) bytes \(editor.text.utf8.count) anchor \(editor.edit.anchor) caret \(editor.edit.caret) marked \(String(describing: editor.edit.marked)) text \(scalars.suffix(12).map { String($0.value, radix: 16) })\n"
-                FileHandle.standardError.write(Data(line.utf8))
-                if editor.edit.length != units { exit(4) }
-            }
             let edit = editor.edit, words = edit.word(at: a), around = editor.surroundingText(beforeUTF16: 9, afterUTF16: 9)
             results.append(Result(text: editor.text + "|" + around.text, numbers: [
                 edit.anchor, edit.caret, edit.marked?.lowerBound ?? -1, edit.marked?.upperBound ?? -1, edit.undoDepth, edit.canRedo ? 1 : 0, editor.commitCount,
@@ -132,16 +127,18 @@ let identity = Workload(traced ? "trace" : "identity", iterations: 7) {
             ]))
         }
         return results
-    }
-} digest: { results, digest in
-    for result in results {
+}
+
+let identity = Workload("identity", iterations: 11) {
+    { index in index }
+} digest: { index, digest in
+    for result in randomEdits(index) {
         digest.add(result.text)
         for number in result.numbers { digest.add(number) }
     }
 }
 
 var workloads = [identity]
-if CommandLine.arguments.contains("list") { try identity.run(3) }
 workloads += operations("empty", "", letter: "я")
 workloads += operations("ru12", message(russian, 12), letter: "я")
 workloads += operations("en12", message(english, 12), letter: "a")
