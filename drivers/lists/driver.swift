@@ -219,6 +219,7 @@ func stream(_ count: Int) -> Screen {
 func stickers(_ label: String, saved: Int, _ file: String = "entertainment.stickers.loom") -> Screen {
     Screen(name: "\(label)-\(saved)", file: file, size: CGSize(width: 350, height: 520), watched: ["selected", "topSection"], start: { $0.set("packs", stickerPacks(0, saved: saved)) }, change: { runtime, index in
         runtime.set("viewport", record(["offset": .int(400 * (index % 12)), "key": .string("h.pack.0_\(index % 12)")]))
+        runtime.handle("change", [.string("viewport")])
     })
 }
 
