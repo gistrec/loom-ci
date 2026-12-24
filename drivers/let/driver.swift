@@ -7,11 +7,10 @@ typealias Fields = [String: Any]
 func file(_ path: String) -> URL { URL(fileURLWithPath: path, relativeTo: URL(fileURLWithPath: FileManager.default.currentDirectoryPath + "/")).absoluteURL }
 func text(_ path: String) throws -> String { try String(contentsOf: file(path), encoding: .utf8) }
 func json(_ path: String) throws -> Any { try JSONSerialization.jsonObject(with: Data(contentsOf: file(path))) }
-let telegram = "packages/LoomTelegram/Sources/LoomTelegram/Resources/"
 func sources(_ folder: String) throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: file(folder).path).filter { $0.hasSuffix(".loom") }.sorted() }
 
 func forwarding() throws -> String {
-    let links = (try json(telegram + "contracts.json") as! Fields)["contracts"] as! [String: Fields]
+    let links = (try json("contracts.json") as! Fields)["contracts"] as! [String: Fields]
     func component(_ name: String) -> String { links[name]?["component"] as? String ?? name }
     return links.sorted { $0.key < $1.key }.compactMap { name, link -> String? in
         guard let base = link["base"] as? String, let parameters = link["parameters"] as? [String] else { return nil }
@@ -27,9 +26,9 @@ func forwarding() throws -> String {
 }
 
 func prelude() throws -> LoomCompiler.PreparedPrelude {
-    for name in try sources(telegram + "modules") { LoomHostModules.register("telegram:" + name.dropLast(5), text: try text(telegram + "modules/" + name)) }
-    let families = try sources(telegram + "families").map { LoomPreludeBundle.Family(name: String($0.dropLast(5)), text: try text(telegram + "families/" + $0)) }
-    let core = try text(telegram + "prelude.loom")
+    for name in try sources("modules") { LoomHostModules.register("telegram:" + name.dropLast(5), text: try text("modules/" + name)) }
+    let families = try sources("families").map { LoomPreludeBundle.Family(name: String($0.dropLast(5)), text: try text("families/" + $0)) }
+    let core = try text("prelude.loom")
     let whole = LoomPreludeBundle(core) != nil ? core : LoomPreludeBundle(core: core + "\n" + (try forwarding()), families: families).text
     let alphas = [0.6] + (0...32).map { step -> Double in
         let t = Double(step) / 32
@@ -44,7 +43,7 @@ func libraries() throws -> LoomLibraries {
     let kinds: [String: LoomFunction.Kind] = ["action": .action, "async": .async, "pure": .pure, "source": .source]
     let declared = LoomLibraries()
     for library in LoomLibraries.standard.libraries.values { declared.declare(library) }
-    for entry in try json(telegram + "TelegramLibraries.json") as! [Fields] where entry["scope"] as? String != "host" {
+    for entry in try json("TelegramLibraries.json") as! [Fields] where entry["scope"] as? String != "host" {
         let library = entry["name"] as! String
         let functions = (entry["functions"] as! [Fields]).map { function -> LoomFunction in
             let name = function["name"] as! String
@@ -178,7 +177,7 @@ struct Screen {
     }
 }
 
-func shareLink(_ count: Int, _ file: String = "packages/ChatListUI/Sources/ChatListUI/Loom/folder.sharelink.loom", _ label: String = "sharelink-tap") -> Screen {
+func shareLink(_ count: Int, _ file: String = "folder.sharelink.loom", _ label: String = "sharelink-tap") -> Screen {
     Screen(name: "\(label)-\(count)", file: file, watched: ["selectionOverrides", "button"], start: { runtime in
         runtime.set("folderName", .string("Friends"))
         runtime.set("includedIds", record(Dictionary(uniqueKeysWithValues: (0..<count).map { (id($0), Value.bool(true)) })))
@@ -200,14 +199,14 @@ func contacts(_ count: Int) -> Screen {
                            "presence": record(["status": .string(online ? "online" : "offline"), "at": .int(online ? 1_798_000_300 : 1_797_000_000 + index * 911 % 90_000)])])
         }])
     }
-    return Screen(name: "contacts-presence-\(count)", file: "packages/ChatListUI/Sources/ChatListUI/Loom/contacts.list.loom", watched: ["data"], start: { runtime in
+    return Screen(name: "contacts-presence-\(count)", file: "contacts.list.loom", watched: ["data"], start: { runtime in
         runtime.set("visible", .bool(true))
         runtime.set("directory", directory(0))
     }, change: { runtime, index in runtime.set("directory", directory(index + 1)) })
 }
 
 func stream(_ count: Int) -> Screen {
-    Screen(name: "stream-comment-\(count)", file: "packages/StoriesUI/Sources/StoriesUI/Loom/stories.stream.messages.loom", watched: ["streamPlan"], start: { _ in }, change: { runtime, index in
+    Screen(name: "stream-comment-\(count)", file: "stories.stream.messages.loom", watched: ["streamPlan"], start: { _ in }, change: { runtime, index in
         let messages = list(count) { offset in
             let at = index + offset
             return record(["id": .string("m\(at)"), "author": .string(id(at % 40)), "text": .string(name(at)), "stars": at % 9 == 0 ? .int(at % 50 + 1) : .null, "date": .int(at)])
@@ -217,7 +216,7 @@ func stream(_ count: Int) -> Screen {
     })
 }
 
-func stickers(_ label: String, saved: Int, _ file: String = "packages/EntertainmentUI/Sources/EntertainmentUI/Loom/entertainment.stickers.loom") -> Screen {
+func stickers(_ label: String, saved: Int, _ file: String = "entertainment.stickers.loom") -> Screen {
     Screen(name: "\(label)-\(saved)", file: file, size: CGSize(width: 350, height: 520), watched: ["selected", "topSection"], start: { $0.set("packs", stickerPacks(0, saved: saved)) }, change: { runtime, index in
         runtime.set("viewport", record(["offset": .int(400 * (index % 12)), "key": .string("h.pack.0_\(index % 12)")]))
         runtime.handle("change", [.string("viewport")])
@@ -238,7 +237,7 @@ func stickerPacks(_ step: Int, saved: Int) -> Value {
 
 func languages(_ count: Int) -> Screen {
     let queries = ["e", "en", "eng", "a", "an", "и", "Ма", "9", "te", ""]
-    return Screen(name: "language-typing-\(count)", file: "packages/SettingsUI/Sources/SettingsUI/Loom/settings.language.loom", start: { runtime in
+    return Screen(name: "language-typing-\(count)", file: "settings.language.loom", start: { runtime in
         runtime.set("data", record(["current": .string("c1"), "baseLanguage": .string("en"), "saved": .list([]), "official": list(count) {
             record(["code": .string("c\($0)"), "title": .string(name($0)), "localized": .string(cyrillic[$0 % 8] + " \($0)")])
         }, "translateChats": .bool(true), "premium": .bool(true), "ignoredCodes": .list([]), "translationLanguages": .list([]), "rightToLeftLanguage": .bool(false), "rightToLeftInterface": .bool(false)]))
@@ -247,7 +246,7 @@ func languages(_ count: Int) -> Screen {
 
 func timezones(_ count: Int) -> Screen {
     let queries = ["e", "eu", "a", "as", "+5", "10", "ber", "be", "i", ""]
-    return Screen(name: "timezone-typing-\(count)", file: "packages/BusinessUI/Sources/BusinessUI/Loom/business.timezones.loom", start: { runtime in
+    return Screen(name: "timezone-typing-\(count)", file: "business.timezones.loom", start: { runtime in
         runtime.set("data", record(["ready": .bool(true), "selected": .null, "timezones": list(count) {
             record(["id": .string("z\($0)"), "title": .string(latin[$0 % 8] + "/\($0)"), "utcOffset": .int(($0 % 27 - 12) * 3_600 + ($0 % 7 == 0 ? 1_800 : 0))])
         }]))
@@ -259,20 +258,20 @@ func switcher(_ count: Int) -> Screen {
         record(["id": .string(id(index)), "peerId": .string(id(index)), "title": .string(name(index)), "kind": .string("peer"), "avatar": .string("peer:" + id(index)), "isSelf": .bool(false),
                 "isVerified": .bool(false), "isScam": .bool(false), "isFake": .bool(false), "premium": .bool(false), "hasEmojiStatus": .bool(false), "hasVerificationIcon": .bool(false), "forum": .bool(false)])
     }
-    return Screen(name: "switcher-results-\(count)", file: "packages/ChatListUI/Sources/ChatListUI/Loom/quick.switcher.loom", watched: ["highlighted"], start: { _ in }, change: { runtime, index in
+    return Screen(name: "switcher-results-\(count)", file: "quick.switcher.loom", watched: ["highlighted"], start: { _ in }, change: { runtime, index in
         runtime.set("list", record(["ready": .bool(true), "recent": list(15) { peer($0 + index) }, "peers": list(count) { peer($0 + index * 3) }, "me": .null, "accountsLimit": .int(3), "premiumBlocked": .bool(false)]))
     })
 }
 
 func inactive(_ count: Int) -> Screen {
-    Screen(name: "inactive-tap-\(count)", file: "packages/ChannelSettingsUI/Sources/ChannelSettingsUI/Loom/channel.inactive.loom", watched: ["selected"], start: { runtime in
+    Screen(name: "inactive-tap-\(count)", file: "channel.inactive.loom", watched: ["selected"], start: { runtime in
         runtime.set("channels", list(count) { record(["id": .string(id($0)), "title": .string(name($0)), "lastActivityDate": .int(1_700_000_000 + $0 * 1_000)]) })
         for index in 0..<(count / 3) { runtime.handle("pick", [.string("_id_peer_" + id(index * 3))]) }
     }, change: { runtime, index in runtime.handle("pick", [.string("_id_peer_" + id(index % 9))]) })
 }
 
 func storage(_ count: Int) -> Screen {
-    Screen(name: "storage-tick-\(count)", file: "packages/DataUsageUI/Sources/DataUsageUI/Loom/storage.chats.loom", start: { _ in }, change: { runtime, index in
+    Screen(name: "storage-tick-\(count)", file: "storage.chats.loom", start: { _ in }, change: { runtime, index in
         runtime.set("chats", record(["ready": .bool(true), "editing": .bool(true), "peers": list(count) { row in
             record(["id": .string(id(row)), "peerId": .int(row * 7_919), "namespace": .int(row % 3), "title": .string(name(row)), "bytes": .int(row * 7_919 % 1_000 * 65_536),
                     "avatar": .string("peer:" + id(row)), "isSelf": .bool(false), "selected": .bool(row == index % count)])
@@ -457,11 +456,10 @@ struct Survey {
 
     static func names() throws -> [String] {
         let parts = try prelude(), registry = try libraries()
-        let root = file("packages")
-        let paths = (FileManager.default.enumerator(atPath: root.path)?.allObjects as? [String] ?? []).filter { $0.hasSuffix(".loom") && !$0.contains("/Tests/") && !$0.contains("LoomTelegram/Resources/") }.sorted()
+        let paths = try sources(".").filter { $0 != "prelude.loom" }
         var names = ["survey"]
         for path in paths {
-            let row = ([path.split(separator: "/").last!.dropLast(5) + ""] + Survey("packages/" + path, parts, registry).row).joined(separator: ",")
+            let row = ([String(path.dropLast(5))] + Survey(path, parts, registry).row).joined(separator: ",")
             if names[names.count - 1].utf8.count + row.utf8.count > 60_000 { names.append("survey") }
             names[names.count - 1] += ";" + row
         }
