@@ -25,9 +25,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: count-desktop
-
 jobs:
   count:
     runs-on: ubuntu-24.04

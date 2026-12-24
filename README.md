@@ -81,4 +81,4 @@ gh run download RUN -R gistrec/loom-ci -n result-count-desktop -D result
 - `desktop_frames.c` starts the count before frame 0 and stops it after the last one, so the start, the 30 warm-up frames and the end of the bench are left out. It also gives Rust's hash maps a fixed seed.
 - `report.md` has the main thread, the whole process and the top functions of the main thread. The whole process includes Mesa's software renderer.
 - Each side of a scene is played twice. The run fails when the main thread differs by more than 1 % between two runs of one build.
-- Packages and the Rust dependencies are cached.
+- Packages and the Rust dependencies are cached. Runs go in parallel. When two of them build the same commit, the first one to finish saves its package and the other keeps its own.

@@ -165,6 +165,11 @@ def compare(runs, frames):
     return entry
 
 
+def processor():
+    found = re.search(r"^model name\s*:\s*(.+)$", pathlib.Path("/proc/cpuinfo").read_text(), re.M)
+    return found[1] if found else "unknown"
+
+
 def measure():
     shas, scenes, frames = inputs()
     count.OUT.mkdir(exist_ok=True)
@@ -172,7 +177,7 @@ def measure():
     tasks = [(scene, side, repeat) for scene in scenes for repeat in range(REPEATS) for side in shas]
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
         played = dict(zip(tasks, pool.map(play, [(number, shas[side], scene, frames, f"{scene}-{side}-{repeat + 1}") for number, (scene, side, repeat) in enumerate(tasks)])))
-    result = {**shas, "frames": frames, "swift": count.run(["swift", "--version"]).splitlines()[0], "valgrind": count.run(["valgrind", "--version"]).strip(),
+    result = {**shas, "frames": frames, "processor": processor(), "swift": count.run(["swift", "--version"]).splitlines()[0], "valgrind": count.run(["valgrind", "--version"]).strip(),
               "scenes": {scene: compare({side: [played[scene, side, repeat] for repeat in range(REPEATS)] for side in shas}, frames) for scene in scenes}}
     (count.OUT / "result.json").write_text(json.dumps(result, indent=1) + "\n")
     text = report(result)
@@ -190,7 +195,7 @@ def report(result):
     def millions(value):
         return f"{value / 1e6:.3f}"
 
-    lines = [f"LoomDesktop, base {result['base'][:8]}, head {result['head'][:8]}, {result['frames']} frames, {result['swift']}, {result['valgrind']}", "",
+    lines = [f"LoomDesktop, base {result['base'][:8]}, head {result['head'][:8]}, {result['frames']} frames, {result['swift']}, {result['valgrind']}, {result['processor']}", "",
              f"Million instructions for one frame, mean of {REPEATS} runs. Noise is the largest difference between runs of one build. A smaller change says nothing.", "",
              "| Scene | Main thread, base | Head | | Noise | Whole process, base | Head | | Noise |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for scene, entry in result["scenes"].items():
