@@ -18,6 +18,7 @@ import count
 
 HTTPS = ["-c", "url.https://github.com/.insteadOf=git@github.com:"]
 TELEGRAM = "gistrec/telegram-macos"
+CHUNK = 60_000
 LINE = re.compile(r"([0-9a-f]{1,16}) (ok|error) ([0-9a-f]{1,16}) ([01])")
 
 
@@ -165,11 +166,52 @@ def measure():
     print(text)
 
 
+def chunks(listing, pattern):
+    """Filters that together pick every listed test whose target the pattern picks. SwiftPM hands the names of all picked tests to one command, and Linux refuses an argument over 128 KB."""
+    groups, size = [], CHUNK
+    for line in listing.splitlines():
+        if not re.match(r"\w+\.", line) or not re.search(pattern, line):
+            continue
+        name = line.split("/")[0]
+        if size + len(line) > CHUNK and (not groups or name not in groups[-1]):
+            groups.append({})
+            size = 0
+        groups[-1][name] = None
+        size += len(line) + 1
+    return [f"^({'|'.join(map(re.escape, names))})(/|$)" for names in groups]
+
+
 class Tree(check.Checkout):
     def checkout(self, sha):
         self.git("checkout", "--quiet", "--force", "--detach", sha)
         if self.telegram:
             self.git(*HTTPS, "submodule", "update", "--init", "--depth", "1", "--", "packages/Loom")
+
+    def test(self, label):
+        """Build the tests once and run them part by part. A name that has two outcomes keeps the worst."""
+        environment = {**os.environ, **({"LOOM_PORTABLE": "1"} if self.portable else {})}
+        place = ["--package-path", str(self.root / "packages" / self.package)] if self.telegram else []
+        if self.telegram and sys.platform == "darwin":
+            # Upstream builds its packages on a Mac this way. The default build system of Xcode 27 does not compile PlatformWindows.
+            place += ["--build-system", "native"]
+        names, code = {"passed": set(), "failed": set(), "skipped": set()}, 0
+        with open(self.out / f"{label}.log", "w+", errors="replace") as log:
+            built = subprocess.run(["swift", "build", "--build-tests", *place], cwd=self.root, env=environment, stdout=log, stderr=subprocess.STDOUT).returncode
+            if built:
+                return {"exit": built, "compiled": False, "passed": [], "failed": [], "skipped": []}
+            listing = check.run(["swift", "test", "list", "--skip-build", *place], cwd=self.root, env=environment).stdout
+            (self.out / f"{label}-list.log").write_text(listing)
+            for pattern in chunks(listing, self.pattern):
+                start = log.seek(0, os.SEEK_END)
+                done = subprocess.run(["swift", "test", "--skip-build", *place, "--filter", pattern], cwd=self.root, env=environment, stdout=log, stderr=subprocess.STDOUT).returncode
+                log.seek(start)
+                part = check.parse_tests(log.read(), done)
+                for key, found in names.items():
+                    found.update(part[key])
+                code = code or done
+        names["skipped"] -= names["failed"]
+        names["passed"] -= names["failed"] | names["skipped"]
+        return {"exit": code, "compiled": True, **{key: sorted(found) for key, found in names.items()}}
 
 
 def tests():

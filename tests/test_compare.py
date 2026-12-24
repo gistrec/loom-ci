@@ -1,4 +1,5 @@
 import pathlib
+import re
 import sys
 import unittest
 
@@ -28,6 +29,17 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(found["2"]["new_inputs"], 0)
         with self.assertRaises(SystemExit):
             compare.compared({"1": {"base": base, "head": base, "mutant": [("9", *row[1:]) for row in base]}})
+
+    def test_every_listed_test_is_in_one_chunk(self):
+        lines = [f"ATests.Case{n}/test{m}" for n in range(300) for m in range(20)] + ["ATests.free()", "BTests.One/testA"]
+        listing = "Building for debugging...\n" + "\n".join(lines) + "\n"
+        found = compare.chunks(listing, ".")
+        self.assertGreater(len(found), 1)
+        for line in lines:
+            self.assertEqual(sum(re.search(pattern, line) is not None for pattern in found), 1, line)
+        self.assertLess(max(sum(len(line) + 1 for line in lines if re.search(pattern, line)) for pattern in found), 100_000)
+        self.assertEqual(compare.chunks(listing, r"BTests\."), [r"^(BTests\.One)(/|$)"])
+        self.assertEqual(compare.chunks(listing, r"CTests\."), [])
 
 
 if __name__ == "__main__":
