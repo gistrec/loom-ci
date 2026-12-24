@@ -191,4 +191,27 @@ let plays = (1...12).map { seed in
     } digest: { $0.add(to: &$1) }
 }
 
-try count([demo("mossling-played", "mossling.loom", keys: true), demo("farm", "ascii-farm.loom", keys: false)] + plays)
+func hiddenChild(_ name: String, returning: String) -> Workload {
+    Workload(name, iterations: 200) {
+        let stage = try Stage("""
+        state x = 0
+        state away = false
+        Scene3D(camera: .perspective(position: [0, 8, 12], target: [0, 0, 0])) {
+            Group { Mesh(.box).hidden(away).id("wheel") }.position([x, 0, 0]).id("cart")
+            \(returning)
+        }.frame(height: 300)
+        """, live: false)
+        return { index in
+            if index % 12 == 3 { stage.runtime.set("away", .bool(true)); stage.sync() }
+            if index % 12 == 6 { stage.runtime.set("x", .int(index % 7)); stage.sync() }
+            if index % 12 == 9 { stage.runtime.set("away", .bool(false)); stage.sync() }
+            stage.driver.advance(1.0 / 60)
+            return stage
+        }
+    } digest: { $0.add(to: &$1) }
+}
+
+try count([
+    demo("mossling-played", "mossling.loom", keys: true), demo("farm", "ascii-farm.loom", keys: false),
+    hiddenChild("hidden-child", returning: ""), hiddenChild("hidden-child-with-change", returning: "if !away { Light(.ambient) }")
+] + plays)
