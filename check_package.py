@@ -153,7 +153,9 @@ def engine(part, tree):
     part.data["telegram_ios"] = tree.ios()
     native.update(tree.root / native.IOS, native.RUST)
     folder = pathlib.Path("engine").resolve()
-    check.run([sys.executable, "-B", "tools/portable-client/stage.py", "--engine", str(folder)], cwd=tree.root)
+    # Upstream moved the script on 24 December. Commits before that still have the old one.
+    script = ["tools/engine/stage.py"] if (tree.root / "tools/engine/stage.py").is_file() else ["tools/portable-client/stage.py", "--engine"]
+    check.run([sys.executable, "-B", *script, str(folder)], cwd=tree.root)
     if not (folder / "Package.swift").is_file():
         raise SystemExit("check: stage.py left no engine")
     shutil.rmtree(folder / "cache", ignore_errors=True)
