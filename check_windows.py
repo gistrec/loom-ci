@@ -39,12 +39,15 @@ GROUPS = {
     "calls": "NeuralActivityViews MediaRecorder ModelPreviewUI CallsMediaIsolation TelegramCallsCore TelegramMedia",
     "assistant": "AIAssistantUI AssistantStudio TelegramCoreBackend",
 }
-SUBMODULES = ["packages/Loom", "submodules/libprisma", "third-party/twidget", "third-party/widget-sandbox", "submodules/tinyasr"]
+SUBMODULES = ["packages/Loom", "submodules/libprisma", "third-party/twidget", "third-party/widget-sandbox", "submodules/tinyasr", "tools/agent-harness"]
 IOS_URL = "https://github.com/TelegramMessenger/Telegram-iOS.git"
 IOS_BRANCH = "loom-macos-pin"
+# The few folders of telegram-ios that portable manifests name directly; the rest comes from the staged engine.
+IOS_FOLDERS = ["submodules/Utils/RangeSet", "submodules/TelegramUI/Components/PeerInfo/ProfileMusicAnalysis"]
 TESTS = ["-Xcxx", "-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"]
 FLAGS = [*TESTS, "--disable-index-store"]  # SwiftPM finds the tests through the index store, so test builds keep it
 ERROR = re.compile(r"(?:^|\s)(?:fatal )?error:|undefined symbol|LNK\d+|unable to|Fatal error", re.I)
+NOISE = re.compile(r"command failed|nonzero exit code|^error: Build failed|^\\| ")
 W = pathlib.Path(os.environ.get("W", "work"))
 ROOT = W / "t"
 OUT = pathlib.Path("out")
@@ -82,7 +85,7 @@ def fetch():
     repo, commit = os.environ["REPO"], os.environ["COMMIT"]
     if repo not in ("TelegramMessenger/telegram-macos", "gistrec/telegram-macos") or not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise SystemExit("check_windows: bad repo or commit")
-    for key, value in (("core.longpaths", "true"), ("core.symlinks", "true"), ("url.https://github.com/.insteadOf", "git@github.com:")):
+    for key, value in (("core.longpaths", "true"), ("core.symlinks", "true"), ("core.autocrlf", os.environ.get("CRLF") or "true"), ("url.https://github.com/.insteadOf", "git@github.com:")):
         run(["git", "config", "--global", key, value])
     ROOT.mkdir(parents=True)
     run(["git", "init", "--quiet"], ROOT)
@@ -94,6 +97,14 @@ def fetch():
     tree = output(["git", "rev-parse", "HEAD:tools/portable-client"], ROOT)
     with open(os.environ["GITHUB_OUTPUT"], "a") as file:
         file.write(f"key=windows-engine-1-{ios[:12]}-{tree[:12]}-{os.environ['SWIFT']}\nios={ios}\n")
+
+
+def ios_folders():
+    ios = ROOT / "submodules/telegram-ios"
+    if ios.is_dir():
+        ios.rmdir()
+    run(["git", "clone", "--quiet", "--depth", "1", "--filter=blob:none", "--sparse", "--branch", IOS_BRANCH, IOS_URL, str(ios)], tries=3)
+    run(["git", "sparse-checkout", "set", *IOS_FOLDERS], ios, 3)
 
 
 def engine():
@@ -132,7 +143,7 @@ def errors(text):
     found = []
     for line in text.replace(str(ROOT), "").replace(ROOT.as_posix(), "").splitlines():
         line = line.strip()
-        if ERROR.search(line) and "emit-module command failed" not in line and line[:300] not in found:
+        if ERROR.search(line) and not NOISE.search(line) and line[:300] not in found:
             found.append(line[:300])
     return found[:12] or [line[:300] for line in text.strip().splitlines()[-6:]]
 
@@ -173,7 +184,7 @@ def from_xml(path):
 
 def tests(package, log):
     code, text = swift(package, log, "test", "--skip-build", *TESTS, limit=2400)
-    result = {**parse_tests(re.sub(r"^.*\bTest run started\..*$", "", text, flags=re.M), code), "separate": False}
+    result = {**parse_tests(re.sub(r"^.*\b(?:Test run started\.|Test case passing ).*$", "", text, flags=re.M), code), "separate": False}
     crashed = code and not re.search(r"Executed \d+ tests?", text) or "<process>" in result["failed"]
     if crashed:
         report = (OUT / f"{package}.xml").resolve()
@@ -239,6 +250,7 @@ def check(package):
 
 def check_all():
     OUT.mkdir(exist_ok=True)
+    ios_folders()
     print(output(["swift", "--version"]), flush=True)
     for package in os.environ["PACKAGES"].split():
         print(f"::group::{package}", flush=True)

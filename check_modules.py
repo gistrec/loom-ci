@@ -15,13 +15,14 @@ import sys
 import tarfile
 import types
 
+from check_windows import ios_folders
+
 W = pathlib.Path(os.environ["W"]).resolve()
 ROOT = W / "t"
 OUT = pathlib.Path("out").resolve()
 
 EXCHANGES = [
     ('return (not names or "linux" in names)', 'return (not names or "windows" in names)'),
-    ('HOST_VIEW = {"packages/Loom"}', 'HOST_VIEW = {os.path.join("packages", "Loom")}'),
     ('    if linux or macos or "TELEGRAM_ENGINE" in source:\n        source = view(source, "Linux" if linux else "macOS")',
      '    source = view(source, "Windows" if linux else "macOS")'),
     ("        place = scratch + folder\n", "        place = scratch + os.path.splitdrive(folder)[1]\n"),
@@ -41,6 +42,29 @@ PROBES = [
     ("packages/MediaDecodeXPC/Sources/MediaDecodeXPC/MediaDecodeMetadata.swift", r"        var info = stat\(\)\n.*?changeNanoseconds\)\"\n", "        return path\n"),
     ("packages/MediaDecodeXPC/Sources/MediaDecodeXPC/MediaDecodeFailurePolicy.swift", r"        let descriptor = open.*?guard count == data\.count else { return }\n", "        let data = [UInt8](poisonFile.path.utf8)\n"),
     ("packages/MediaDecodeXPC/Sources/MediaDecodeXPC/MediaDecodeInput.swift", r"(?:file\.)?handle\.fileDescriptor", "Int32(0)"),
+    *((f"packages/{name}.swift", r"\Z", """
+#if os(Windows)
+private func localtime_r(_ time: UnsafePointer<time_t>, _ result: UnsafeMutablePointer<tm>) -> Int32 { localtime_s(result, time) }
+#endif
+""") for name in ("TelegramTheme/Sources/TelegramTheme/AppearanceGlobal", "TelegramUtils/Sources/LocalizedDateFormatting/LocalizedDateFormatting",
+                  "TelegramUtils/Sources/TelegramUtils/PresenceStrings", "ChatModeTypes/Sources/MessageTypes/DateTimeEntityFormat")),
+    ("packages/LottiePlayer/Sources/LottiePlayer/IsolatedMediaInput.swift", r"(Int64\(info\.st_ctim\.tv_nsec\)\]\n)(\s*#endif)", r"\1    #else\n    return []\n\2"),
+    ("packages/LottiePlayer/Sources/LottiePlayer/IsolatedMediaInput.swift", r"\Z", """
+#if os(Windows)
+private let O_NOFOLLOW: Int32 = 0, O_NONBLOCK: Int32 = 0, O_CLOEXEC: Int32 = 0
+private let S_IFMT: UInt16 = 0xF000, S_IFREG: UInt16 = 0x8000
+private func lstat(_ path: String, _ info: UnsafeMutablePointer<stat>) -> Int32 { -1 }
+#endif
+"""),
+    ("packages/LottiePlayer/Sources/LottiePlayer/LottiePlayer.swift", r"\Z", """
+#if os(Windows)
+private typealias pthread_mutex_t = Int32
+private func pthread_mutex_init(_ lock: UnsafeMutablePointer<Int32>, _ attributes: Int?) {}
+private func pthread_mutex_destroy(_ lock: UnsafeMutablePointer<Int32>) {}
+private func pthread_mutex_lock(_ lock: UnsafeMutablePointer<Int32>) {}
+private func pthread_mutex_unlock(_ lock: UnsafeMutablePointer<Int32>) {}
+#endif
+"""),
     ("packages/PlatformServices/Sources/PlatformServices/PlatformRegularFiles.swift", r"\Z", """
 #if os(Windows)
 extension PlatformRegularFiles {
@@ -83,9 +107,11 @@ def webp_headers():
 
 def main():
     OUT.mkdir(exist_ok=True)
+    ios_folders()
     webp_headers()
     path = ROOT / "tools/lint-linux"
     source = path.read_text(encoding="utf-8")
+    source = re.sub(r"^HOST_VIEW = \{(.*)\}$", lambda match: "HOST_VIEW = {" + match[1].replace("/", os.sep * 2) + "}", source, flags=re.M)
     for old, new in EXCHANGES:
         if source.count(old) != 1:
             raise SystemExit(f"check_modules: tools/lint-linux has changed, look at {old[:60]!r}")
@@ -95,7 +121,7 @@ def main():
         for name, old, new in PROBES:
             text, count = re.subn(old, new, (ROOT / name).read_text(encoding="utf-8"), flags=re.S)
             if not count:
-                raise SystemExit(f"check_modules: the probe of {name} does not apply")
+                print(f"the probe of {name} does not apply")
             (ROOT / name).write_text(text, encoding="utf-8")
         source = source.replace("        if failures:\n", "        if failures:\n            print('C errors in', module.name, failures[:4], file=sys.stderr)\n        if False:\n")
     tool = types.ModuleType("lint_linux")

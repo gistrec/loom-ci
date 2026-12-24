@@ -31,6 +31,11 @@ on:
         description: Only compile the modules, with stand-ins for the lower ones that fail, to see what fails above them
         type: boolean
         default: false
+      crlf:
+        description: Git for Windows checks files out with CRLF line ends by default, "false" keeps LF
+        type: choice
+        default: "true"
+        options: ["true", "false"]
   # A workflow outside the default branch can only be started by hand once it has run. This push does that with four packages.
   push:
     branches: [check-windows]
@@ -43,6 +48,7 @@ env:
   REPO: ${{ inputs.repo || 'TelegramMessenger/telegram-macos' }}
   COMMIT: ${{ inputs.commit || '2aef8245c8bf724b44696c3b70e014b6720dc2be' }}
   SWIFT: ${{ inputs.swift || '6.4.4' }}
+  CRLF: ${{ inputs.crlf || 'true' }}
 
 defaults:
   run:
