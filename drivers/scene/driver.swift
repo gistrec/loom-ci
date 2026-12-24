@@ -83,6 +83,12 @@ try count([
     workload("all-still-step", iterations: 20) {
         scene("for i in range(3000) key i { Mesh(.box).size(0.3).position([(i % 70) * 0.5 - 17, 0.4, floor(i / 70) * 0.5 - 10]) }")
     },
+    workload("blink-live", iterations: 20, live: true) {
+        "state on = true\non tick(dt) { on = !on }\n" + scene("Mesh(.sphere).visible(on); for i in range(3000) key i { Mesh(.box).size(0.3).position([(i % 70) * 0.5 - 17, 0.4, floor(i / 70) * 0.5 - 10]) }")
+    },
+    workload("all-written-live", iterations: 10, live: true) {
+        "state x = 0.0\non tick(dt) { x += 0.1 }\n" + scene("for i in range(1000) key i { Mesh(.box).size(0.3).position([(i % 70) * 0.5 - 17 + x, 0.4, floor(i / 70) * 0.5 - 10]) }")
+    },
     workload("ten-spin-step", iterations: 60) {
         scene("for i in range(10) key i { Mesh(.box).position([i, 0, 0]).spin([0, 40, 0]) }")
     }
