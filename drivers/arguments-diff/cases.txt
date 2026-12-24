@@ -97,7 +97,7 @@ VStack { if flag { Pic(d: info(n)) } else { HStack { Pic(d: info(n)) } } Text("e
 ### identifiers
 import scroll
 component Row(d) { HStack { Text(d.title) Text(str(d.v)) Text(str(d.mark)) }.frame(height: 50).id("r-" + str(d.id)) }
-on poke(x) { scroll.to("r-11", "top", false); n = x }
+on jump(x) { scroll.to("r-11", "top", false); n = x }
 ScrollView { List { for it in rows key it.id { Row(d: titled(it)) } } }
 ### id-override
 component Row(d) { HStack { Text(d.name) Text(str(d.size)) }.id("own-" + d.name).accessibility(d.name, role: "button", value: str(d.size)) }
@@ -133,7 +133,7 @@ component Bar(d) { HStack { Text(d.name).grow() Text(str(d.size)) Text(str(d.lis
 component Gap(d) { Spacer().frame(height: d.size * d.size).opacity(d.size) }
 VStack { Bar(d: info(n)) Gap(d: info(n)) HStack { Gap(d: info(n)) Text("end") } }.frame(height: 300)
 ### uuid
-func named(k) = ["id": uuid(), "size": load(k)]
+func named(k) = ["id": uuid(k), "size": load(k)]
 func namedBelow(k) = [...named(k), "name": "x"]
 component Row(d) { VStack { Text(str(count(d.id))) Text(str(d.id == d.id)) Text(str(d.size)) if d.id == d.id { Text("same") } else { Text("different") } } }
 VStack { Row(d: named(n)) Row(d: namedBelow(n)) }

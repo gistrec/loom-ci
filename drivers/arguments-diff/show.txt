@@ -1,3 +1,8 @@
+host-in-function
+steps
 write-then-read
+measured
+uuid
 0
 1
+2

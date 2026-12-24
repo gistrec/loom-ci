@@ -390,6 +390,14 @@ final class Watcher: LoomRuntimeDelegate {
     func loomRuntimeNeedsFlush(_ runtime: LoomRuntime) {}
 }
 
+final class Calls {
+    private var count = 0
+    func next() -> Int {
+        count += 1
+        return count
+    }
+}
+
 struct Chance {
     var state: UInt64
     mutating func next(_ limit: Int) -> Int {
@@ -422,28 +430,23 @@ final class Player {
     var before: [(element: Element, line: String)] = []
     var changed = Set<ObjectIdentifier>()
     var timers: [() -> Void] = []
-    var calls = 0
 
     init(_ document: Document, flags: Set<String>, seed: UInt64) {
         chance = Chance(state: seed)
         ruler = Ruler(environment)
         let surroundings = environment, notes = watcher
         let libraries = Player.libraries()
-        session = LoomLayoutSession(document: document, measurer: ruler, environment: surroundings, libraries: libraries, trust: flags.contains("untrusted") ? .untrusted : .app, visibleRowsOnly: true)
-        libraries.implement("probe.next") { [weak self] arguments in
-            self?.calls += 1
-            return .int(self?.calls ?? 0)
-        }
+        // A runtime looks its functions up when it is made, so they have to be there before.
+        let calls = Calls()
+        libraries.implement("probe.next") { _ in .int(calls.next()) }
         libraries.implementAction("probe.say") { arguments, _ in notes.log.append("say \(arguments)") }
         libraries.implement("text.measure") { arguments in
             .list([.double(Double(arguments.first?.text.utf8.count ?? 0) * 7 * Double(surroundings.scale)), .double(17), .int(1)])
         }
         for flag in flags where flag.hasPrefix("count:") {
-            libraries.implement(String(flag.dropFirst(6))) { [weak self] _ in
-                self?.calls += 1
-                return .string("call \(self?.calls ?? 0)")
-            }
+            libraries.implement(String(flag.dropFirst(6))) { _ in .string("call \(calls.next())") }
         }
+        session = LoomLayoutSession(document: document, measurer: ruler, environment: surroundings, libraries: libraries, trust: flags.contains("untrusted") ? .untrusted : .app, visibleRowsOnly: true)
         session.runtime.delegate = notes
         session.runtime.actionTimerClock = { [weak self] _, _, body in
             self?.timers.append(body)
@@ -569,6 +572,7 @@ final class Player {
             change("items=[]") { self.set("items", []) },
             change("reset") { self.set("n", 6); self.set("other", 1); self.set("rec", record); self.set("items", [1, 2]) },
             ("handler", { self.runtime.hasHandler("poke") ? "\(self.runtime.handle("poke", [3]))" : "none" }),
+            ("jump", { self.runtime.hasHandler("jump") ? "\(self.runtime.handle("jump", [3]))" : "none" }),
             ("write", write),
         ]
         if flags.contains("quiet") {
