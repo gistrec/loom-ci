@@ -502,7 +502,7 @@ func cases() throws -> [Workload] {
             guard let index = page.holder.clocks.firstIndex(where: { describe($0).contains(parts[3]) }) else { throw Failure("no clock \(parts[3])") }
             for _ in 0..<Int(parts[4])! { _ = tick(page, index); page.update() }
             if hashing {
-                count(parts[0], page) { _ in _ = tick(page, index); page.update() }
+                tally(parts[0], page) { _ in _ = tick(page, index); page.update() }
                 (page, _) = try opened.play(test, parts[2])
                 for _ in 0..<Int(parts[4])! { _ = tick(page, index); page.update() }
             }
@@ -519,7 +519,7 @@ func cases() throws -> [Workload] {
 }
 
 
-func count(_ name: String, _ page: Page, _ operation: (Int) -> Void) {
+func tally(_ name: String, _ page: Page, _ operation: (Int) -> Void) {
     let before = page.runtime.stats
     page.results.removeAll()
     for index in 0..<10 { operation(index) }
@@ -562,7 +562,7 @@ func orbit(_ name: String, gifts: Int, glass: Bool, _ edit: @escaping (String) -
             return page
         }
         for index in 0..<20 { _ = render(index) }
-        if hashing { count(name, page) { _ = render(20 + $0) } }
+        if hashing { tally(name, page) { _ = render(20 + $0) } }
         return { render(30 + $0) }
     } digest: { page, digest in
         if let root = page.runtime.root { scan(root, &digest) }
@@ -603,7 +603,7 @@ func groupCall(_ name: String, members count: Int, speaking: Int) -> Workload {
             return page
         }
         for index in 0..<20 { _ = send(index) }
-        if hashing { count(name, page) { _ = send(20 + $0) } }
+        if hashing { tally(name, page) { _ = send(20 + $0) } }
         return { send(30 + $0) }
     } digest: { page, digest in
         if let root = page.runtime.root { scan(root, &digest) }
@@ -625,7 +625,7 @@ func peerCall(_ name: String) -> Workload {
             return page
         }
         for index in 0..<20 { _ = send(index) }
-        if hashing { count(name, page) { _ = send(20 + $0) } }
+        if hashing { tally(name, page) { _ = send(20 + $0) } }
         return { send(30 + $0) }
     } digest: { page, digest in
         if let root = page.runtime.root { scan(root, &digest) }
