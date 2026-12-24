@@ -1,0 +1,72 @@
+name: check-loom-windows
+run-name: ${{ inputs.id || 'loom-windows-component-arguments' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        required: true
+      head:
+        description: Full hash of a Loom commit
+        required: true
+      base:
+        description: Full hash of the commit to compare with
+        required: true
+      swift:
+        description: The version of upstream's xplat.yml is 6.2.3
+        default: 6.2.3
+  push:
+    branches: [check-windows]
+    paths: [.github/workflows/check-loom-windows.yml, check_loom_windows.py]
+
+permissions:
+  contents: read
+
+env:
+  SWIFT: ${{ inputs.swift || '6.2.3' }}
+
+jobs:
+  tests:
+    name: ${{ matrix.side }}
+    runs-on: windows-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - shell: bash
+        run: echo "W=${GITHUB_WORKSPACE:0:2}/w" >> "$GITHUB_ENV"
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-${{ env.SWIFT }}-release
+          swift-build: ${{ env.SWIFT }}-RELEASE
+      - env:
+          SIDE: ${{ matrix.side }}
+          COMMIT: ${{ matrix.side == 'head' && (inputs.head || 'f0f5a06cf2f3169e95640d6775b5b571951bbbcb') || (inputs.base || '07b54e4b25df11ea4d6df571b9b6e146a73e6274') }}
+          PYTHONUTF8: "1"
+        run: python check_loom_windows.py run
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: loom-${{ matrix.side }}
+          path: out/
+
+  compare:
+    needs: tests
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: loom-*
+          path: results
+          merge-multiple: true
+      - run: python3 check_loom_windows.py compare
