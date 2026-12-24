@@ -1,0 +1,9 @@
+state seed = 1
+
+func line(seed) = "M0 0 " + join(map(range(700), k => "L" + str(k) + " " + str(k * seed % 97)), " ")
+
+on show(next) { seed = next }
+
+VStack {
+    Path(line(seed)).border("white", 1).frame(width: 700, height: 100)
+}
