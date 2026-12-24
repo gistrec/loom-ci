@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Prove that one commit makes a telegram-macos package complete on Linux and leaves the Mac as it was.
 
-One command per job: `engine`, `lint`, `linux`, `mac-sources`, `mac`, `verdict`.
-Reads BASE_SHA, HEAD_SHA, PACKAGE, NATIVE, SYSTEM and BREAKAGE from the environment.
+One command per job: `engine`, `native`, `lint`, `linux`, `mac`, `verdict`. `libraries` unpacks the native libraries for `lint` and `mac`.
+Reads BASE_SHA, HEAD_SHA, PACKAGE, SYSTEM and BREAKAGE from the environment.
 
 Every job writes out/<job>.json and starts it as unfinished, so a job that stops halfway leaves a refusal behind.
 `errors` are faults of the head. `upstream` are faults that the base already has. Only a run without either passes.
@@ -30,8 +30,9 @@ TOOL = "tools/lint-linux"
 BASELINE = "tools/lint-linux.baseline.json"
 ALLOW = "tools/lint-linux.allow.json"
 SUBMODULES = ["packages/Loom", "submodules/libprisma", "submodules/tlottie", "submodules/tinyasr", "submodules/nova", "submodules/tgcalls", "third-party/twidget", "third-party/widget-sandbox"]
+LEVEL = "chat"  # every library there is: lint-linux needs the headers of all of them
 LINT_SWIFT = "swift-6.2.3-RELEASE"
-JOBS = ("engine", "lint", "linux", "mac")
+JOBS = ("engine", "native", "lint", "linux", "mac")
 SYSTEMS = ("linux",)
 CHECKED = ("regular", "executable")
 TEST_SECONDS = 2400
@@ -76,13 +77,11 @@ class Part:
 
 def read_values(environment):
     values = {"base": environment.get("BASE_SHA", ""), "head": environment.get("HEAD_SHA", ""), "package": environment.get("PACKAGE", ""),
-              "native": environment.get("NATIVE", ""), "system": environment.get("SYSTEM", ""), "breakage": environment.get("BREAKAGE", "")}
+              "system": environment.get("SYSTEM", ""), "breakage": environment.get("BREAKAGE", "")}
     if not check.SHA.fullmatch(values["base"]) or not check.SHA.fullmatch(values["head"]) or values["base"] == values["head"]:
         raise SystemExit("check: base and head must be two full commit hashes")
     if not re.fullmatch(r"\w+", values["package"]) or values["system"] not in SYSTEMS:
         raise SystemExit("check: bad package or system")
-    if values["native"] and values["native"] not in native.LEVELS:
-        raise SystemExit("check: bad native level")
     if values["breakage"] and not (re.fullmatch(r"[\w-]+", values["breakage"]) and (WHERE / "breakages" / (values["breakage"] + ".patch")).is_file()):
         raise SystemExit("check: no such breakage")
     return values
@@ -115,12 +114,12 @@ class Tree:
     def checkout(self, label):
         self.git("checkout", "--quiet", "--force", "--detach", self.values[label])
 
-    def submodules(self):
+    def submodules(self, without=()):
         """The submodules that exist at this commit. Returns the ones that can't be fetched, for example because they are private."""
         known = re.findall(r"^\s*path = (.+)$", (self.root / ".gitmodules").read_text(), re.M)
         absent = []
         for path in SUBMODULES:
-            if path in known and subprocess.run(["git", *native.HTTPS, "submodule", "update", "--init", "--force", "--depth", "1", "--", path], cwd=self.root).returncode:
+            if path in known and path not in without and subprocess.run(["git", *native.HTTPS, "submodule", "update", "--init", "--force", "--depth", "1", "--", path], cwd=self.root).returncode:
                 absent.append(path)
         return absent
 
@@ -168,6 +167,41 @@ def unpack_engine():
     if not (folder / "Package.swift").is_file():
         raise SystemExit("check: the engine did not arrive")
     return folder
+
+
+# --- native libraries
+
+
+def native_libraries(part, tree):
+    """Name the libraries of the base and find an earlier run that built them. They never come from the head."""
+    part.data.update(tree.clone())
+    tree.checkout("base")
+    ios = native.sources(tree.root, LEVEL)
+    key = native.key(tree.root, LEVEL, tree.values["base"], ios)
+    if key != native.key(tree.root, LEVEL, tree.values["head"], ios):
+        raise SystemExit("check: the commit changes the inputs of the native libraries, which are built from the base")
+    listing = json.loads(check.run(["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/artifacts?name={key}&per_page=100"]).stdout)
+    earlier = built_before(listing, key, os.environ["GITHUB_REF_NAME"])
+    part.data["libraries"] = {"name": key, "run": earlier or os.environ["GITHUB_RUN_ID"], "telegram_ios": ios}
+    with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
+        stream.write(f"name={key}\nrun={part.data['libraries']['run']}\nbuild={'' if earlier else 'yes'}\n")
+
+
+def built_before(listing, key, branch):
+    """The run of the newest artifact with these libraries, only from this repository and branch."""
+    found = [item for item in listing["artifacts"] if item["name"] == key and not item["expired"] and item["workflow_run"]["head_branch"] == branch
+             and item["workflow_run"]["head_repository_id"] == item["workflow_run"]["repository_id"]]
+    return max(found, key=lambda item: item["id"])["workflow_run"]["id"] if found else None
+
+
+def libraries(tree):
+    """The sources the libraries were built next to, and the libraries."""
+    tree.clone()
+    tree.checkout("base")
+    native.sources(tree.root, LEVEL)
+    archive = pathlib.Path("artifact/libraries/native.tar").resolve()
+    native.run(["tar", "-xf", str(archive)], tree.root)
+    archive.unlink()
 
 
 # --- lint
@@ -275,8 +309,10 @@ def lint(part, tree):
     tool = tree.out / "lint-linux"
     tool.write_text(tree.git("show", f"{tree.values['base']}:{TOOL}"))
     part.data["head_changes_tool"] = bool(tree.git("diff", "--name-only", tree.values["base"], tree.values["head"], "--", TOOL))
-    tree.checkout("base")
-    part.data["telegram_ios"] = tree.ios()
+    ios = tree.root / native.IOS
+    # The edits for Xcode 27 must not reach the manifests that the lint reads.
+    check.run(["git", "checkout", "--quiet", "--force", "HEAD", "--", "."], cwd=ios)
+    part.data["telegram_ios"] = check.run(["git", "rev-parse", "HEAD"], cwd=ios).stdout.strip()
     cache = pathlib.Path("cache").resolve()
     sides = [lint_side(tree, tool, label, engine_folder, cache, part) for label in ("base", "head")]
     part.data["toolchain"] = sides[1]["report"]["toolchain"]
@@ -360,7 +396,7 @@ def outcomes(suite):
 
 def mac_verdict(part, base, head):
     if base["build_exit"]:
-        part.upstream("base_build", f"the base does not build on the Mac with the native level '{part.data['native'] or 'none'}': {'; '.join(base['build_errors'][:3])}")
+        part.upstream("base_build", f"the base does not build on the Mac: {'; '.join(base['build_errors'][:3])}")
     if head["build_exit"]:
         part.error("build", f"the head does not build on the Mac: {'; '.join(head['build_errors'][:5])}")
     if base["build_exit"] or head["build_exit"]:
@@ -387,27 +423,10 @@ def mac_verdict(part, base, head):
 
 def prepare_mac(tree, label):
     tree.checkout(label)
-    if tree.values["native"]:
-        native.update(tree.root, native.SWIFT_SUBMODULES)
-        native.finish_checkout(tree.root)
-    else:
-        native.update(tree.root, ["packages/Loom"])
+    native.update(tree.root, native.SWIFT_SUBMODULES)
+    native.finish_checkout(tree.root)
     if label == "head":
         tree.damage()
-
-
-def mac_sources(tree):
-    """The libraries come from the base, as in check.py, so code of the head never reaches the cache."""
-    tree.clone()
-    tree.checkout("base")
-    level = tree.values["native"]
-    ios = native.sources(tree.root, level)
-    key = native.key(tree.root, level, tree.values["base"], ios)
-    if key != native.key(tree.root, level, tree.values["head"], ios):
-        raise SystemExit("check: the commit changes the inputs of the native libraries, which are built from the base")
-    seed = native.LEVELS[level]["seed"]
-    with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
-        stream.write(f"key={key}\n" + (f"seed={native.key(tree.root, seed, tree.values['base'], ios)}\n" if seed else ""))
 
 
 def mac(part, tree):
@@ -417,10 +436,9 @@ def mac(part, tree):
     suites = {}
     for label in ("base", "head"):
         prepare_mac(tree, label)
-        suites[label] = part.data[label + "_suite"] = run_suite(tree, label, native.build_flags(tree.root) if tree.values["native"] else [])
+        suites[label] = part.data[label + "_suite"] = run_suite(tree, label, native.build_flags(tree.root))
         part.write()
-    if tree.values["native"]:
-        part.data["telegram_ios"] = check.run(["git", "rev-parse", "HEAD"], cwd=tree.root / native.IOS).stdout.strip()
+    part.data["telegram_ios"] = check.run(["git", "rev-parse", "HEAD"], cwd=tree.root / native.IOS).stdout.strip()
     part.data["swift"] = check.run(["swift", "--version"]).stdout.strip().splitlines()[0]
     mac_verdict(part, suites["base"], suites["head"])
 
@@ -519,7 +537,8 @@ def linux(part, tree):
     engine_folder = unpack_engine()
     environment = {**os.environ, "TELEGRAM_ENGINE": str(engine_folder)}
     tree.checkout("head")
-    part.data["absent"] = tree.submodules()
+    # Nothing here builds tgcalls for Linux. Without its sources the package leaves out what links it, and the verdict names those modules.
+    part.data["absent"] = tree.submodules(without=("submodules/tgcalls",))
     part.data["telegram_ios"] = tree.ios()
     tree.damage()
     part.data["swift"] = check.run(["swift", "--version"]).stdout.strip().splitlines()[0]
@@ -586,12 +605,12 @@ def main(command):
     if command == "verdict":
         verdict(values, out)
     tree = Tree(values, out)
-    if command == "mac-sources":
-        return mac_sources(tree)
+    if command == "libraries":
+        return libraries(tree)
     part = Part(command, values, out)
     part.data["machine"] = platform.platform()
     with part.running():
-        {"engine": engine, "lint": lint, "linux": linux, "mac": mac}[command](part, tree)
+        {"engine": engine, "native": native_libraries, "lint": lint, "linux": linux, "mac": mac}[command](part, tree)
     part.exit()
 
 

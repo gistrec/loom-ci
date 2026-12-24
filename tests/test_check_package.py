@@ -8,7 +8,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import check
 import check_package as cp
 
-VALUES = {"base": "a" * 40, "head": "b" * 40, "package": "Demo", "native": "", "system": "linux", "breakage": ""}
+VALUES = {"base": "a" * 40, "head": "b" * 40, "package": "Demo", "system": "linux", "breakage": ""}
 
 
 def baseline(total=None, packages=(), **modules):
@@ -183,7 +183,7 @@ class VerdictTests(unittest.TestCase):
     def test_missing_unfinished_and_foreign_results(self):
         self.assertEqual(self.codes(self.combine(mac=None)), [("mac", "no_result")])
         self.assertEqual(self.codes(self.combine(linux={"finished": False}, needs={"linux": {"result": "cancelled"}})), [("linux", "unfinished"), ("linux", "conclusion")])
-        for wrong in ({"head": "c" * 40}, {"package": "Other"}, {"job": "mac"}, {"native": "chat"}):
+        for wrong in ({"head": "c" * 40}, {"package": "Other"}, {"job": "mac"}, {"breakage": "calls-types"}):
             self.assertEqual(self.codes(self.combine(lint=wrong)), [("lint", "other_run")])
 
     def test_red_job_without_a_reason_and_green_job_with_one(self):
@@ -202,11 +202,23 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(self.codes(self.combine(mac={"errors": None}, needs={"mac": {"result": "success"}})), [("mac", "bad_result")])
 
 
+class LibraryTests(unittest.TestCase):
+    def test_only_libraries_of_this_branch(self):
+        def item(number, **changes):
+            values = {"name": "native-chat-1", "expired": False, "branch": "check-package", "repository": 1, **changes}
+            return {"id": number, "name": values["name"], "expired": values["expired"],
+                    "workflow_run": {"id": number * 10, "head_branch": values["branch"], "head_repository_id": values["repository"], "repository_id": 1}}
+
+        wrong = [item(5, name="native-chat-2"), item(6, expired=True), item(7, branch="main"), item(8, repository=2)]
+        self.assertIsNone(cp.built_before({"artifacts": wrong}, "native-chat-1", "check-package"))
+        self.assertEqual(cp.built_before({"artifacts": [item(2), item(3), *wrong]}, "native-chat-1", "check-package"), 30)
+
+
 class InputTests(unittest.TestCase):
     def test_inputs(self):
-        good = {"BASE_SHA": "a" * 40, "HEAD_SHA": "b" * 40, "PACKAGE": "Demo", "SYSTEM": "linux", "NATIVE": "", "BREAKAGE": "calls-types"}
+        good = {"BASE_SHA": "a" * 40, "HEAD_SHA": "b" * 40, "PACKAGE": "Demo", "SYSTEM": "linux", "BREAKAGE": "calls-types"}
         self.assertEqual(cp.read_values(good)["breakage"], "calls-types")
-        for wrong in ({"BASE_SHA": "abc"}, {"HEAD_SHA": "a" * 40}, {"PACKAGE": "../x"}, {"SYSTEM": "windows"}, {"NATIVE": "all"}, {"BREAKAGE": "../calls-types"}, {"BREAKAGE": "none"}):
+        for wrong in ({"BASE_SHA": "abc"}, {"HEAD_SHA": "a" * 40}, {"PACKAGE": "../x"}, {"SYSTEM": "windows"}, {"BREAKAGE": "../calls-types"}, {"BREAKAGE": "none"}):
             with self.assertRaises(SystemExit):
                 cp.read_values({**good, **wrong})
 

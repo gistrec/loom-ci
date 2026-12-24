@@ -19,11 +19,6 @@ on:
         type: choice
         default: linux
         options: [linux]
-      native:
-        description: Native libraries for the Mac tests, see README.md
-        type: choice
-        default: none
-        options: [none, base, media, widgets, calls, chat]
       breakage:
         description: Name of a patch in breakages/ that breaks the head on purpose; such a run never passes
         default: ""
@@ -34,6 +29,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 env:
   ID: ${{ inputs.id }}
@@ -41,7 +37,6 @@ env:
   HEAD_SHA: ${{ inputs.head }}
   PACKAGE: ${{ inputs.package }}
   SYSTEM: ${{ inputs.system }}
-  NATIVE: ${{ inputs.native != 'none' && inputs.native || '' }}
   BREAKAGE: ${{ inputs.breakage }}
 
 jobs:
@@ -71,8 +66,42 @@ jobs:
             out/*.json
             out/*.log
 
+  native:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: xcode-27
+    timeout-minutes: 240
+    outputs:
+      name: ${{ steps.libraries.outputs.name }}
+      run: ${{ steps.libraries.outputs.run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - id: libraries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -u check_package.py native
+      - if: steps.libraries.outputs.build != ''
+        env:
+          NATIVE: chat
+        run: |
+          brew install --quiet meson ninja nasm yasm autoconf automake libtool pkg-config
+          python3 -u native.py build
+      - if: steps.libraries.outputs.build != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.libraries.outputs.name }}
+          path: native/native.tar
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: part-native
+          path: out/
+
   lint:
-    needs: engine
+    needs: [engine, native]
     runs-on: xcode-27
     timeout-minutes: 150
     steps:
@@ -96,6 +125,13 @@ jobs:
           mkdir -p ~/Library/org.swift.swiftpm/swift-sdks
           tar -xzf sdk.tar.gz -C ~/Library/org.swift.swiftpm/swift-sdks
           rm sdk.tar.gz
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: ${{ needs.native.outputs.name }}
+          run-id: ${{ needs.native.outputs.run }}
+          github-token: ${{ github.token }}
+          path: artifact/libraries
+      - run: python3 -u check_package.py libraries
       - run: python3 -u check_package.py lint
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
@@ -126,42 +162,20 @@ jobs:
           path: out/
 
   mac:
-    if: github.event_name == 'workflow_dispatch'
+    needs: native
     runs-on: xcode-27
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - id: sources
-        if: env.NATIVE != ''
-        run: python3 -u check_package.py mac-sources
-      - id: cache
-        if: env.NATIVE != ''
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
-          path: native
-          key: ${{ steps.sources.outputs.key }}
-          restore-keys: native-${{ inputs.native }}-
-      - id: seed
-        if: env.NATIVE != '' && steps.cache.outputs.cache-matched-key == '' && steps.sources.outputs.seed != ''
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: native
-          key: ${{ steps.sources.outputs.seed }}
-      - if: steps.seed.outputs.cache-hit == 'true' || steps.cache.outputs.cache-hit != 'true' && steps.cache.outputs.cache-matched-key != ''
-        run: python3 native.py unpack
-      - if: env.NATIVE != '' && steps.cache.outputs.cache-hit != 'true'
-        run: |
-          brew install --quiet meson ninja nasm yasm autoconf automake libtool pkg-config
-          python3 native.py build
-      - if: env.NATIVE != '' && steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: native
-          key: ${{ steps.sources.outputs.key }}
-      - if: env.NATIVE != ''
-        run: python3 native.py unpack
+          name: ${{ needs.native.outputs.name }}
+          run-id: ${{ needs.native.outputs.run }}
+          github-token: ${{ github.token }}
+          path: artifact/libraries
+      - run: python3 -u check_package.py libraries
       - run: python3 -u check_package.py mac
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
@@ -171,7 +185,7 @@ jobs:
 
   verdict:
     if: always() && github.event_name == 'workflow_dispatch'
-    needs: [engine, lint, linux, mac]
+    needs: [engine, native, lint, linux, mac]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:

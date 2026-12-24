@@ -38,7 +38,7 @@ gh workflow run check.yml -R gistrec/loom-ci -f id=NAME -f repo=gistrec/telegram
 `check-package.yml` lives on the branch `check-package`. It checks one commit that ports a whole telegram-macos package.
 
 ```sh
-gh workflow run check-package.yml -R gistrec/loom-ci --ref check-package -f id=NAME -f base=SHA -f head=SHA -f package=TelegramCallsCore -f native=calls
+gh workflow run check-package.yml -R gistrec/loom-ci --ref check-package -f id=NAME -f base=SHA -f head=SHA -f package=TelegramCallsCore
 ```
 
 | Job | What must be true |
@@ -51,5 +51,7 @@ The artifact `result-check-package` holds `result.json`. Its `verdict` is `pass`
 
 - `errors` are faults of the head or of the run itself, for example a job that stopped or left no result. One is enough for `fail`.
 - `upstream` lists faults that the base already has, such as a wrong `total` in `tools/lint-linux.baseline.json`. Such a run is red too. The other lint checks then use a copy with the right number.
+
+The `native` job builds every native library from the base, because `tools/lint-linux` skips modules whose headers are missing. It keeps them for 30 days as an artifact, and later runs with the same inputs take it from there. On Linux tgcalls isn't built, so a package that links it can't pass the `linux` job.
 
 Every test target runs in its own process. `breakage` applies a patch from `breakages/` to the head to show that a fault is found; such a run never passes.
