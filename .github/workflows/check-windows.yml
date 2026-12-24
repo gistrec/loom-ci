@@ -1,0 +1,163 @@
+name: check-windows
+run-name: ${{ inputs.id || 'check-windows' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        required: true
+      repo:
+        type: choice
+        default: TelegramMessenger/telegram-macos
+        options: [TelegramMessenger/telegram-macos, gistrec/telegram-macos]
+      commit:
+        description: Full hash of a telegram-macos commit
+        required: true
+      packages:
+        description: Package names separated by spaces, empty for every package of tools/lint-linux.baseline.json
+        default: ""
+      swift:
+        description: The version of isolated-parsers-windows.yml is 6.4.4
+        default: 6.4.4
+      suites:
+        description: Also run tools/test-linux-parsers, the suites upstream runs on Windows
+        type: boolean
+        default: false
+  # A workflow outside the default branch can only be started by hand once it has run. This push does that with four packages.
+  push:
+    branches: [check-windows]
+    paths: [.github/workflows/check-windows.yml, check_windows.py]
+
+permissions:
+  contents: read
+
+env:
+  REPO: ${{ inputs.repo || 'TelegramMessenger/telegram-macos' }}
+  COMMIT: ${{ inputs.commit || '2aef8245c8bf724b44696c3b70e014b6720dc2be' }}
+  SWIFT: ${{ inputs.swift || '6.4.4' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          PACKAGES: ${{ github.event_name == 'push' && 'FoundationUtils Strings NumberPluralization TelegramLinks' || inputs.packages }}
+        run: python3 check_windows.py plan | tee -a "$GITHUB_OUTPUT"
+
+  engine:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    outputs:
+      key: ${{ steps.fetch.outputs.key }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: echo "W=${GITHUB_WORKSPACE:0:2}/w" >> "$GITHUB_ENV"
+      - id: fetch
+        run: python check_windows.py fetch
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ env.W }}/e
+          key: ${{ steps.fetch.outputs.key }}
+          lookup-only: true
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-${{ env.SWIFT }}-release
+          swift-build: ${{ env.SWIFT }}-RELEASE
+      - if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          IOS: ${{ steps.fetch.outputs.ios }}
+        run: python check_windows.py engine
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ env.W }}/e
+          key: ${{ steps.fetch.outputs.key }}
+
+  packages:
+    needs: [plan, engine]
+    name: ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          echo "W=${GITHUB_WORKSPACE:0:2}/w" >> "$GITHUB_ENV"
+          echo "TELEGRAM_ENGINE=${GITHUB_WORKSPACE:0:2}/w/e" >> "$GITHUB_ENV"
+          df -h
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-${{ env.SWIFT }}-release
+          swift-build: ${{ env.SWIFT }}-RELEASE
+      - id: fetch
+        run: python check_windows.py fetch
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ env.W }}/e
+          key: ${{ needs.engine.outputs.key }}
+          fail-on-cache-miss: true
+      - env:
+          PACKAGES: ${{ matrix.packages }}
+          PYTHONUTF8: "1"
+        run: python check_windows.py run
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: windows-${{ matrix.name }}
+          path: out/
+
+  suites:
+    if: inputs.suites
+    name: suites ${{ matrix.shard }}
+    runs-on: windows-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: echo "W=${GITHUB_WORKSPACE:0:2}/w" >> "$GITHUB_ENV"
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-${{ env.SWIFT }}-release
+          swift-build: ${{ env.SWIFT }}-RELEASE
+      - run: python check_windows.py fetch
+      - run: cd "$W/t" && python tools/test-linux-parsers --shard ${{ matrix.shard }} --shards 4
+
+  summary:
+    needs: packages
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: windows-*
+          path: results
+      - run: python3 check_windows.py summary
