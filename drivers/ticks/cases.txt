@@ -8,4 +8,4 @@ tick-wallet-text	wallet.send	the rate pill keeps its content width while its mid
 tick-recorder-shape	recorder.video	shape changes survive pause and cannot alter a submitted recording	time.frame(0,3	4
 tick-view-once	chat.view_once	voice keeps downward-rolling duration, fixed layout and a timed waveform reveal	time.frame(0,0	12
 tick-recording-shapes	chat.input.recording.overlay	dragging to a shape while paused keeps the preview and does not restart capture	time.frame(0,true	4
-tick-invite-links	invite.links	no create row asks for a new link and the copy lands on the clipboard	time.now(1000	8
+tick-invite-links	invite.links	create row asks for a new link and the copy lands on the clipboard	time.now(1000	8
