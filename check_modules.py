@@ -34,6 +34,23 @@ EXCHANGES = [
     ("def uses_kernel_headers(path):", "def uses_kernel_headers(path):\n    return False\n\n\ndef unused_kernel_headers(path):"),
 ]
 
+# With PROBES=1 the packages that fail lower down get stand-ins, only to see what fails above them. Never a fix.
+PROBES = [
+    ("packages/ImageDecodeXPC/Sources/ImageDecodeXPC/RemoteImageSource.swift", r"(let modified = info\.st_mtim\n)(\s*#endif)", r"\1    #else\n    let modified = (tv_sec: info.st_mtime, tv_nsec: 0)\n\2"),
+    ("packages/MediaDecodeXPC/Sources/MediaDecodeXPC/MediaDecodeMetadata.swift", r"#if os\(macOS\) \|\| os\(Linux\)\n.*?\n}\n", "#if true\n"),
+    ("packages/MediaDecodeXPC/Sources/MediaDecodeXPC/MediaDecodeMetadata.swift", r"        var info = stat\(\)\n.*?changeNanoseconds\)\"\n", "        return path\n"),
+    ("packages/MediaDecodeXPC/Sources/MediaDecodeXPC/MediaDecodeFailurePolicy.swift", r"        let descriptor = open.*?guard count == data\.count else { return }\n", "        let data = [UInt8](poisonFile.path.utf8)\n"),
+    ("packages/MediaDecodeXPC/Sources/MediaDecodeXPC/MediaDecodeInput.swift", r"(?:file\.)?handle\.fileDescriptor", "Int32(0)"),
+    ("packages/PlatformServices/Sources/PlatformServices/PlatformRegularFiles.swift", r"\Z", """
+#if os(Windows)
+extension PlatformRegularFiles {
+    public func openReadOnlyWithIdentity(_ path: String, maximumBytes: Int64) -> (handle: FileHandle, size: Int64, identity: String)? { nil }
+    public func readChunk(_ descriptor: Int32, at offset: Int64, count: Int, into bytes: inout [UInt8]) -> Int? { nil }
+}
+#endif
+"""),
+]
+
 
 def relocated(text, scratch, folder):
     drive = os.path.splitdrive(folder)[0]
@@ -73,6 +90,14 @@ def main():
         if source.count(old) != 1:
             raise SystemExit(f"check_modules: tools/lint-linux has changed, look at {old[:60]!r}")
         source = source.replace(old, new)
+    probing = os.environ.get("PROBES") == "true"
+    if probing:
+        for name, old, new in PROBES:
+            text, count = re.subn(old, new, (ROOT / name).read_text(encoding="utf-8"), flags=re.S)
+            if not count:
+                raise SystemExit(f"check_modules: the probe of {name} does not apply")
+            (ROOT / name).write_text(text, encoding="utf-8")
+        source = source.replace("        if failures:\n", "        if failures:\n            print('C errors in', module.name, failures[:4], file=sys.stderr)\n        if False:\n")
     tool = types.ModuleType("lint_linux")
     tool.__file__ = str(path)
     exec(compile(source, str(path), "exec"), tool.__dict__)

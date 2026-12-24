@@ -27,6 +27,10 @@ on:
         description: Also compile every recorded module on its own, as tools/lint-linux does for Linux
         type: boolean
         default: true
+      probes:
+        description: Only compile the modules, with stand-ins for the lower ones that fail, to see what fails above them
+        type: boolean
+        default: false
   # A workflow outside the default branch can only be started by hand once it has run. This push does that with four packages.
   push:
     branches: [check-windows]
@@ -94,6 +98,7 @@ jobs:
 
   packages:
     needs: [plan, engine]
+    if: ${{ !inputs.probes }}
     name: ${{ matrix.name }}
     runs-on: windows-latest
     timeout-minutes: 350
@@ -132,7 +137,7 @@ jobs:
 
   modules:
     needs: engine
-    if: inputs.modules
+    if: inputs.modules || inputs.probes
     runs-on: windows-latest
     timeout-minutes: 350
     steps:
@@ -152,6 +157,7 @@ jobs:
           fail-on-cache-miss: true
       - env:
           PYTHONUTF8: "1"
+          PROBES: ${{ inputs.probes }}
         run: python check_modules.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
@@ -182,7 +188,7 @@ jobs:
 
   summary:
     needs: packages
-    if: always()
+    if: ${{ always() && needs.packages.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
