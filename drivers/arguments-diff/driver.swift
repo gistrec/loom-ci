@@ -4,7 +4,17 @@ import Foundation
 
 // Runs the same documents and the same events on both commits. Every line that this prints is compared as text.
 
+/// `String(describing:)` leaves out the keys of a record.
+func plain(_ value: Value?) -> String {
+    guard let value else { return "none" }
+    if case let .record(record) = value { return "{" + zip(record.keys, record.values).map { "\($0):\(plain($1))" }.joined(separator: ",") + "}" }
+    if case let .list(items) = value { return "[" + items.map { plain($0) }.joined(separator: ",") + "]" }
+    return String(describing: value).replacing("LoomCore.Value.", with: "")
+}
+func plain(_ values: [Value]) -> String { values.map { plain($0) }.joined(separator: " ") }
+
 final class Line {
+    func s(_ name: String, _ a: Value, _ b: Value) { if a != b { text += " \(name)=\(plain(a))" } }
     var text = ""
     func s<T: Equatable>(_ name: String, _ a: T, _ b: T) { if a != b { text += " \(name)=\(String(describing: a))" } }
     func s<T>(_ name: String, _ a: T, _ b: T) {
@@ -386,7 +396,7 @@ final class Surroundings: LoomEnvironment {
 
 final class Watcher: LoomRuntimeDelegate {
     var log: [String] = []
-    func loomRuntime(_ runtime: LoomRuntime, emitted name: String, args: [Value]) { log.append("emit \(name) \(args)") }
+    func loomRuntime(_ runtime: LoomRuntime, emitted name: String, args: [Value]) { log.append("emit \(name) \(plain(args))") }
     func loomRuntimeNeedsFlush(_ runtime: LoomRuntime) {}
 }
 
@@ -439,7 +449,7 @@ final class Player {
         // A runtime looks its functions up when it is made, so they have to be there before.
         let calls = Calls()
         libraries.implement("probe.next") { _ in .int(calls.next()) }
-        libraries.implementAction("probe.say") { arguments, _ in notes.log.append("say \(arguments)") }
+        libraries.implementAction("probe.say") { arguments, _ in notes.log.append("say \(plain(arguments))") }
         libraries.implement("text.measure") { arguments in
             .list([.double(Double(arguments.first?.text.utf8.count ?? 0) * 7 * Double(surroundings.scale)), .double(17), .int(1)])
         }
@@ -503,7 +513,7 @@ final class Player {
         }
         before = now
         changed = []
-        for slot in runtime.document.state where !slot.name.hasPrefix("$") { lines.append("state \(slot.name)=\(String(describing: runtime.value(of: slot.name)))") }
+        for slot in runtime.document.state where !slot.name.hasPrefix("$") { lines.append("state \(slot.name)=\(plain(runtime.value(of: slot.name)))") }
         lines += watcher.log
         watcher.log = []
         if let exceeded = runtime.exceeded { lines.append("exceeded \(exceeded)") }
