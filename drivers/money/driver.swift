@@ -824,4 +824,14 @@ for total in [3, 9, 30, 100] {
     workloads.append(open("real-gifts-\(total)", make))
     workloads.append(act("real-gifts-scroll-\(total)", make, scrolls(120)))
 }
+if CommandLine.arguments.count > 2, CommandLine.arguments[1] == "hash", let total = CommandLine.arguments[2].split(separator: "-").last.flatMap({ Int($0) }), CommandLine.arguments[2].hasPrefix("open-real-gifts") {
+    var data = fields(inventory(1))
+    data["gifts"] = list(total) { profileGift($0) }
+    data["inProfile"] = true
+    let kept: Value = .record(LoomRecord(data))
+    var cards = 0
+    let session = try Screen(inventoryPath, state: ["data": kept, "width": 380, "height": 700], sources: ["gifts.inventory": kept]).open()
+    session.runtime.root.forEachDescendant { if $0.style.id.hasPrefix("gift.0_") { cards += 1 } }
+    print("CARDS built \(cards) of \(total)")
+}
 try count(workloads)

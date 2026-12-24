@@ -9,6 +9,8 @@ func plain(_ value: Value?) -> String {
     guard let value else { return "none" }
     if case let .record(record) = value { return "{" + zip(record.keys, record.values).map { "\($0):\(plain($1))" }.joined(separator: ",") + "}" }
     if case let .list(items) = value { return "[" + items.map { plain($0) }.joined(separator: ",") + "]" }
+    // The handle of a timer is random.
+    if case let .string(text) = value, text.hasPrefix("loom-timer:") { return "timer" }
     return String(describing: value).replacing("LoomCore.Value.", with: "")
 }
 func plain(_ values: [Value]) -> String { values.map { plain($0) }.joined(separator: " ") }

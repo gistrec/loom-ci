@@ -400,3 +400,241 @@ ScrollView { List(spacing: 0) { for it, i in kept() key it.id { HStack { Text(it
 func thrown() = map(items, x => random(x + n))
 func chosen(k) = map([1, 2], x => random(k))
 VStack { Text(str(thrown())) Text(str(thrown())) Text(str(chosen(1))) Text(str(chosen(1))) Text(str(thrown() == thrown())) }
+### lazy-scroll-to
+import scroll
+func named(r) = [...titled(r), "tag": "row-" + str(r.id) + "-" + str(load(2))]
+component Row(d) { HStack { Text(d.title) Text(str(d.v)) Text(d.tag) }.frame(height: 40).id(d.tag) }
+on jump(x) { scroll.to("row-" + str(x * 9) + "-2", "top", false); n = x }
+ScrollView { List(spacing: 0) { for it in rows key it.id { Row(d: named(it)).onTap { scroll.to("row-3-2", "center", true); scroll.to("row-29-2", "top", false) } } } }
+### lazy-scroll-to-outer
+import scroll
+func named(r) = [...titled(r), "tag": "row-" + str(r.id) + "-" + str(load(2))]
+component Inner(e) { HStack { Text(e.title) Text(str(e.v)) Text(e.tag) }.frame(height: 40).id(e.tag) }
+component Row(d, show) { VStack(spacing: 0) { Text(d.title) Text(str(d.v)) if show { Inner(e: named(d)) } else { Text(str(d.mark)).id("off-" + str(d.id)) } } }
+on jump(x) { scroll.to("row-" + str(x * 9) + "-2", "top", false); scroll.to("off-28", "top", false) }
+ScrollView { List(spacing: 0) { for it in rows key it.id { Row(d: titled(it), show: flag || it.id % 2 == 0) } } }.onTap { scroll.to("row-20-2", "top", false); flag.toggle(); scroll.to("off-21", "bottom", false) }
+### lazy-reuse-if
+component Row(d) { VStack(spacing: 0) { Text(d.title) Text(str(d.v)) if d.mark { Text("marked " + d.title).frame(height: 30) } else if d.v % 3 == 0 { HStack { Text("third") Text(d.title) }.frame(height: 50) } } }
+ScrollView { List(spacing: 0) { for it, i in rows key it.id { if it.id % 4 == 0 { Text("plain" + str(it.id)).frame(height: 25) } else { Row(d: titled(it)).padding(top: i % 2) } } } }.onTap { n = n + 5; rows[2].v = 9 }
+### lazy-reorder
+component Row(d) { HStack { Text(d.title) Text(str(d.v)) Text(str(d.mark)) }.frame(height: 40).transition("grow|shrink") }
+ScrollView { List(spacing: 0) { for it in rows key it.id { Row(d: titled(it)).onTap { withAnimation(0.2) { rows = [rows[3], rows[0]] + slice(rows, 5, count(rows)) } } } }.onMove { emit("move", from, to) } }
+### lazy-grid-if
+component Cell(d) { VStack { Text(d.title) if d.v > 6 { Text(str(d.v)) } Text(str(d.v)) }.frame(height: d.v > 6 ? 90 : 60).id("cell-" + str(d.id)) }
+ScrollView { LazyGrid(columns: 3) { for it in rows key it.id { Cell(d: titled(it)).transition(it.v > 3 ? "fade" : "pop") } } }.onTap { rows = filter(rows, r => r.id != 2) }
+### lazy-bottom
+component Row(d) { HStack { Text(d.title) Text(str(d.v)) Text(str(d.mark)) }.frame(height: 20 + d.v % 5 * 10) }
+ScrollView { List(spacing: 0) { for it in rows key it.id { Row(d: titled(it)) } } }.anchor("bottom").onTap { rows.append(["id": 90 + count(rows), "t": "new", "v": 3, "head": false]) }
+### chain-12
+component Link0(d) { HStack { Text(d.name) Text(str(d.size)) Text(str(d.list)) }.onTap { n = n + 1; emit("deep", d.size, d.name) } }
+component Link1(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link0(d: d) } }
+component Link2(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link1(d: d) } }
+component Link3(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link2(d: info(d.size)) } }
+component Link4(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link3(d: d) } }
+component Link5(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link4(d: d) } }
+component Link6(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link5(d: info(d.size)) } }
+component Link7(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link6(d: d) } }
+component Link8(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link7(d: d) } }
+component Link9(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link8(d: info(d.size)) } }
+component Link10(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link9(d: d) } }
+component Link11(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link10(d: d) } }
+Link11(d: info(n))
+### chain-28
+component Link0(d) { HStack { Text(d.name) Text(str(d.size)) Text(str(d.list)) }.onTap { n = n + 1; emit("deep", d.size, d.name) } }
+component Link1(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link0(d: d) } }
+component Link2(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link1(d: d) } }
+component Link3(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link2(d: info(d.size)) } }
+component Link4(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link3(d: d) } }
+component Link5(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link4(d: d) } }
+component Link6(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link5(d: info(d.size)) } }
+component Link7(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link6(d: d) } }
+component Link8(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link7(d: d) } }
+component Link9(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link8(d: info(d.size)) } }
+component Link10(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link9(d: d) } }
+component Link11(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link10(d: d) } }
+component Link12(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link11(d: info(d.size)) } }
+component Link13(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link12(d: d) } }
+component Link14(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link13(d: d) } }
+component Link15(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link14(d: info(d.size)) } }
+component Link16(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link15(d: d) } }
+component Link17(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link16(d: d) } }
+component Link18(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link17(d: info(d.size)) } }
+component Link19(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link18(d: d) } }
+component Link20(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link19(d: d) } }
+component Link21(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link20(d: info(d.size)) } }
+component Link22(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link21(d: d) } }
+component Link23(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link22(d: d) } }
+component Link24(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link23(d: info(d.size)) } }
+component Link25(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link24(d: d) } }
+component Link26(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link25(d: d) } }
+component Link27(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link26(d: info(d.size)) } }
+Link27(d: info(n))
+### chain-31
+component Link0(d) { HStack { Text(d.name) Text(str(d.size)) Text(str(d.list)) }.onTap { n = n + 1; emit("deep", d.size, d.name) } }
+component Link1(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link0(d: d) } }
+component Link2(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link1(d: d) } }
+component Link3(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link2(d: info(d.size)) } }
+component Link4(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link3(d: d) } }
+component Link5(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link4(d: d) } }
+component Link6(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link5(d: info(d.size)) } }
+component Link7(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link6(d: d) } }
+component Link8(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link7(d: d) } }
+component Link9(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link8(d: info(d.size)) } }
+component Link10(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link9(d: d) } }
+component Link11(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link10(d: d) } }
+component Link12(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link11(d: info(d.size)) } }
+component Link13(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link12(d: d) } }
+component Link14(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link13(d: d) } }
+component Link15(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link14(d: info(d.size)) } }
+component Link16(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link15(d: d) } }
+component Link17(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link16(d: d) } }
+component Link18(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link17(d: info(d.size)) } }
+component Link19(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link18(d: d) } }
+component Link20(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link19(d: d) } }
+component Link21(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link20(d: info(d.size)) } }
+component Link22(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link21(d: d) } }
+component Link23(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link22(d: d) } }
+component Link24(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link23(d: info(d.size)) } }
+component Link25(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link24(d: d) } }
+component Link26(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link25(d: d) } }
+component Link27(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link26(d: info(d.size)) } }
+component Link28(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link27(d: d) } }
+component Link29(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link28(d: d) } }
+component Link30(d) { VStack(spacing: 0) { Text(d.name + str(d.size)) Link29(d: info(d.size)) } }
+Link30(d: info(n))
+### chain-width
+component Leaf(d) { HStack { Text(d.name) Text(str(d.size)) Text(str(d.list)) } }
+component Pair1(a, b) { VStack { Leaf(d: a) Leaf(d: b) Leaf(d: mix(a, b)) } }
+component Pair2(a, b) { VStack { Pair1(a: a, b: info(b.size)) Pair1(a: info(a.size), b: b) } }
+component Pair3(a, b) { VStack { Pair2(a: a, b: info(b.size + 1)) Pair2(a: info(a.size + 1), b: b) } }
+Pair3(a: info(n), b: info(n + 1))
+### deep-tree-40
+component Tree(d) { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { Text(d.name + str(d.size) + str(d.list)) } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } }
+VStack { Tree(d: info(n)) Tree(d: info(n + 1)).onTap { n = n + 1; emit("t", n) } }
+### deep-tree-90
+component Tree(d) { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { ZStack { HStack { VStack { Text(d.name + str(d.size) + str(d.list)) } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } }
+VStack { Tree(d: info(n)) Tree(d: info(n + 1)).onTap { n = n + 1; emit("t", n) } }
+### many-locals
+component Row(d) { VStack { Text(d.name) Text(str(d.size)) 
+let v0 = d.size + 0 
+let v1 = d.size + 1 
+let v2 = d.size + 2 
+let v3 = d.size + 3 
+let v4 = d.size + 4 
+let v5 = d.size + 5 
+let v6 = d.size + 6 
+let v7 = d.size + 7 
+let v8 = d.size + 8 
+let v9 = d.size + 9 
+let v10 = d.size + 10 
+let v11 = d.size + 11 
+let v12 = d.size + 12 
+let v13 = d.size + 13 
+let v14 = d.size + 14 
+let v15 = d.size + 15 
+let v16 = d.size + 16 
+let v17 = d.size + 17 
+let v18 = d.size + 18 
+let v19 = d.size + 19 
+let v20 = d.size + 20 
+let v21 = d.size + 21 
+let v22 = d.size + 22 
+let v23 = d.size + 23 
+let v24 = d.size + 24 
+let v25 = d.size + 25 
+let v26 = d.size + 26 
+let v27 = d.size + 27 
+let v28 = d.size + 28 
+let v29 = d.size + 29 
+let v30 = d.size + 30 
+let v31 = d.size + 31 
+let v32 = d.size + 32 
+let v33 = d.size + 33 
+let v34 = d.size + 34 
+let v35 = d.size + 35 
+let v36 = d.size + 36 
+let v37 = d.size + 37 
+let v38 = d.size + 38 
+let v39 = d.size + 39 
+let v40 = d.size + 40 
+let v41 = d.size + 41 
+let v42 = d.size + 42 
+let v43 = d.size + 43 
+let v44 = d.size + 44 
+let v45 = d.size + 45 
+let v46 = d.size + 46 
+let v47 = d.size + 47 
+let v48 = d.size + 48 
+let v49 = d.size + 49 
+let v50 = d.size + 50 
+let v51 = d.size + 51 
+let v52 = d.size + 52 
+let v53 = d.size + 53 
+let v54 = d.size + 54 
+let v55 = d.size + 55 
+let v56 = d.size + 56 
+let v57 = d.size + 57 
+let v58 = d.size + 58 
+let v59 = d.size + 59 
+let v60 = d.size + 60 
+let v61 = d.size + 61 
+let v62 = d.size + 62 
+let v63 = d.size + 63 
+let v64 = d.size + 64 
+let v65 = d.size + 65 
+let v66 = d.size + 66 
+let v67 = d.size + 67 
+let v68 = d.size + 68 
+let v69 = d.size + 69 
+let v70 = d.size + 70 
+let v71 = d.size + 71 
+let v72 = d.size + 72 
+let v73 = d.size + 73 
+let v74 = d.size + 74 
+let v75 = d.size + 75 
+let v76 = d.size + 76 
+let v77 = d.size + 77 
+let v78 = d.size + 78 
+let v79 = d.size + 79 
+let v80 = d.size + 80 
+let v81 = d.size + 81 
+let v82 = d.size + 82 
+let v83 = d.size + 83 
+let v84 = d.size + 84 
+let v85 = d.size + 85 
+let v86 = d.size + 86 
+let v87 = d.size + 87 
+let v88 = d.size + 88 
+let v89 = d.size + 89 
+let v90 = d.size + 90 
+let v91 = d.size + 91 
+let v92 = d.size + 92 
+let v93 = d.size + 93 
+let v94 = d.size + 94 
+let v95 = d.size + 95 
+let v96 = d.size + 96 
+let v97 = d.size + 97 
+let v98 = d.size + 98 
+let v99 = d.size + 99 
+let v100 = d.size + 100 
+let v101 = d.size + 101 
+let v102 = d.size + 102 
+let v103 = d.size + 103 
+let v104 = d.size + 104 
+let v105 = d.size + 105 
+let v106 = d.size + 106 
+let v107 = d.size + 107 
+let v108 = d.size + 108 
+let v109 = d.size + 109 
+let v110 = d.size + 110 
+let v111 = d.size + 111 
+let v112 = d.size + 112 
+let v113 = d.size + 113 
+let v114 = d.size + 114 
+let v115 = d.size + 115 
+let v116 = d.size + 116 
+let v117 = d.size + 117 
+let v118 = d.size + 118 
+let v119 = d.size + 119
+Text(str(v0 + v119)).onTap { n = n + 1; emit("v", v0, v119, d.size) } } }
+VStack { Row(d: info(n)) Row(d: info(n + 1)) }
