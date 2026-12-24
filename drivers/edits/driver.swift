@@ -28,15 +28,26 @@ func stop(_ reason: String) -> Never {
     exit(5)
 }
 
-func checkHeap() {
-    guard let place = malloc(4_096), UInt(bitPattern: place) > 1 << 32 else { stop("the heap is too low") }
-    free(place)
+func isLow(_ place: UnsafeMutableRawPointer?) -> Bool {
+    guard let place, place != MAP_FAILED else { stop("no memory") }
+    return UInt(bitPattern: place) < 1 << 32
+}
+
+func leaveLowMemory() {
+    for size in [64 << 20, 1 << 20, 64 << 10] {
+        while isLow(mmap(nil, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0)) {}
+    }
+    for size in [100_000] + Array(stride(from: 8, through: 2_056, by: 16)) {
+        while isLow(malloc(size)) {}
+    }
 }
 
 func utf16Length(_ text: some StringProtocol) -> Int { text.unicodeScalars.reduce(0) { $0 + UTF16.width($1) } }
 
 func editing(_ name: String, _ text: String, iterations: Int = 40, limit: Int = 0, _ change: @escaping (inout LoomFieldEditor, Int) -> [Int]) -> Workload {
     Workload(name, iterations: iterations) {
+        leaveLowMemory()
+        let text = String(decoding: Array(text.utf8), as: UTF8.self)
         var editor = LoomFieldEditor(text: text, multiline: true, limit: limit, sessionID: 1)
         let caret = utf16Length(text.prefix(text.count * 3 / 4))
         editor.edit.select(caret..<caret)
@@ -148,25 +159,17 @@ let identity = Workload("identity", iterations: 11) {
     }
 }
 
-let done = DispatchSemaphore(value: 0)
-checkHeap()
-let thread = Thread {
-    checkHeap()
-    let text = message(russian, 301) + String(CommandLine.arguments.count)
-    _ = text.utf16.index(text.startIndex, offsetBy: 200)
-    guard text.utf16.count == utf16Length(text) else { stop("wrong length \(text.utf16.count)") }
-    var workloads = [identity]
-    workloads += operations("empty", "", letter: "я")
-    workloads += operations("ru12", message(russian, 12), letter: "я")
-    workloads += operations("en12", message(english, 12), letter: "a")
-    workloads += operations("ru300", message(russian, 300), letter: "я")
-    workloads += operations("en300", message(english, 300), letter: "a")
-    workloads += operations("emoji300", message(emoji, 300), letter: "я")
-    workloads += operations("ru4000", message(russian, 4_000), letter: "я")
-    workloads += operations("en4000", message(english, 4_000), letter: "a")
-    do { try count(workloads) } catch { stop("\(error)") }
-    done.signal()
-}
-thread.stackSize = 8 << 20
-thread.start()
-done.wait()
+leaveLowMemory()
+let text = message(russian, 301) + String(CommandLine.arguments.count)
+_ = text.utf16.index(text.startIndex, offsetBy: 200)
+guard text.utf16.count == utf16Length(text) else { stop("wrong length \(text.utf16.count)") }
+var workloads = [identity]
+workloads += operations("empty", "", letter: "я")
+workloads += operations("ru12", message(russian, 12), letter: "я")
+workloads += operations("en12", message(english, 12), letter: "a")
+workloads += operations("ru300", message(russian, 300), letter: "я")
+workloads += operations("en300", message(english, 300), letter: "a")
+workloads += operations("emoji300", message(emoji, 300), letter: "я")
+workloads += operations("ru4000", message(russian, 4_000), letter: "я")
+workloads += operations("en4000", message(english, 4_000), letter: "a")
+do { try count(workloads) } catch { stop("\(error)") }
