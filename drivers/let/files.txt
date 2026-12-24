@@ -1,0 +1,2 @@
+TelegramMessenger/telegram-macos/65ec7d661ef5ebec5705e0c959c0ce95ee0bb36b/packages
+TelegramMessenger/Loom/334ad9c3b059d1755b49f995683ab0aeffad152b/Devkit/desktop/fixtures

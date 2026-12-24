@@ -1,0 +1,7 @@
+moveBindingsIntoBranches|onlyBranch|localsRead
+emitPureBindings
+Kernel\.(run|execute)
+KCompiler\.
+VM\.interpret\(
+LoomRuntime\.eval\(
+LayoutEngine\.
