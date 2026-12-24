@@ -1,0 +1,80 @@
+LoomRuntime\.handle\(
+LoomLayoutSession\.layout\(
+LoomLayoutSession\.flush\(
+^LayoutEngine\.layout\(
+LoomLayoutSession\.settleVisibleRows
+LoomRuntime\.eval\(
+Kernel\.run\(
+Kernel\.slowStep
+KernelCompiler\.
+static VM\.
+^static VM\.formatBuiltin
+LoomRuntime\.set\(slot
+LoomRuntime\.updateProps
+LoomRuntime\.reconcile
+LoomRuntime\.instantiate|LoomRuntime\.build
+LoomRuntime\.realize
+LoomRuntime\.changedKeys|LazyEdit
+static Value\.==|Value\.isEqual|__derived_enum_equals
+Value\.hash|Hasher\.
+LoomShape
+LoomRecord\.
+mergeRecord|spread
+^Style\.|Style\.apply
+AttributeValue|resolveStyle
+static ColorRef\.
+LoomFormatters|LoomLocaleFormatters
+localized|LoomPlural|l10n
+String\.lowercased|lowercased\(
+String\.replacing|replacingOccurrences
+StringProtocol\.|NSString|_ObjectiveCBridgeable
+^String\.count\.getter|_characterStride|_opaqueCharacterStride
+_stringCompareInternal|_StringGuts
+Dictionary\.|_NativeDictionary
+Array\.append|_ArrayBuffer|reserveCapacity
+swift_allocObject|malloc|_int_malloc
+swift_release|swift_retain
+^free$|_int_free|cfree
+outlined copy of Value|outlined consume of Value|outlined destroy|outlined init
+swift_beginAccess|swift_endAccess
+Ruler\.measureText
+LoomRuntime\.updateElement
+accessibility|Accessibility
+LoomRuntimeLimits\.
+static VM\.cost
+static VM\.size
+static VM\.call\(
+static VM\.interpret|static VM\.run\(
+static VM\.contains|VMMembership|membership
+static VM\.extend
+static VM\.sorted
+static VM\.unique
+VMStack\.
+^static LoomText\.
+LoomAppearanceTracker
+LoomHeaderPins
+KArr\.gather
+Digest\.|scan\(_:_:\)
+LoomRuntime\.propagate|propPlan|LoomRuntime\.buildPropPlan
+LayoutEngine\.measure
+LayoutEngine\.place
+LoomRuntime\.init
+LoomRuntime\.run\(
+LoomRuntime\.applyChangedSlots
+LazyEdit\.
+changedKeys
+LoomRuntime\.applyLazyOps|LoomRuntime\.diff
+static VM\.merge|mergedRecord
+Value\.text\.getter
+static KMath\.
+joined|static VM\.join
+description\.getter|_int64ToString|_float64ToString|SwiftDtoa|swift_dtoa
+^sin$|^cos$|__sin|__cos|^pow
+String\.append|_StringGuts\.append|String\.\+|_StringGuts\.reserve
+LoomRecordLiteral
+String\.init|String\._from
+Kernel\.execute
+LoomPath|PathParser|SVGPath
+LoomRuntime\.kernelMissed
+LoomRuntime\.buildKernel
+LoomRuntime\.adoptKernel
