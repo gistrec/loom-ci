@@ -216,7 +216,68 @@ func casts(_ name: String, _ cast: @escaping (P2World, V2, V2) -> (Int32, Float)
     }
 }
 
+func randomGeometry(_ random: inout Random) -> P2Geometry {
+    func side() -> Float { Float.random(in: 0.05..<2, using: &random) }
+    let round: Float = Bool.random(using: &random) ? 0 : 0.1
+    switch Int.random(in: 0..<5, using: &random) {
+    case 0: return .circle(center: V2(side() - 1, side() - 1), radius: side())
+    case 1: return .capsule(V2(-side(), side()), V2(side(), -side()), radius: 0.2)
+    case 2: return .segment(V2(-side(), 0), V2(side(), 0))
+    case 3: return .box(halfWidth: side(), halfHeight: side(), center: .zero, angle: 0, radius: round)
+    default: return .polygon((0..<Int.random(in: 3..<12, using: &random)).map { _ in V2(side() - 1, side() - 1) }, radius: round)
+    }
+}
+
+func randomQueries(_ seed: Int, _ casts: Int, _ digest: inout Digest) {
+    var random = Random(state: UInt64(seed + 11))
+    func at() -> V2 {
+        let grid = Bool.random(using: &random)
+        let p = V2(Float.random(in: -12..<12, using: &random), Float.random(in: -12..<12, using: &random))
+        return grid ? V2((p.x * 2).rounded() / 2, (p.y * 2).rounded() / 2) : p
+    }
+    let world = P2World()
+    for i in 0..<60 {
+        let turned = Bool.random(using: &random)
+        let body = world.createBody(P2BodyDef(type: i % 3 == 0 ? .dynamic : i % 7 == 0 ? .kinematic : .static, position: at(), angle: turned ? Float.random(in: -3..<3, using: &random) : 0))
+        var def = P2ShapeDef()
+        def.sensor = i % 11 == 0
+        def.oneWay = i % 5 == 0
+        def.categoryBits = 1 << UInt32(i % 3)
+        def.maskBits = i % 13 == 0 ? 1 : .max
+        world.addShape(body, randomGeometry(&random), def)
+        if i % 4 == 0 { world.addShape(body, randomGeometry(&random), def) }
+    }
+    world.step(1.0 / 60)
+    for i in 0..<casts {
+        let from = at()
+        var by = at() * (i % 3 == 0 ? 0.01 : 1)
+        if i % 4 == 0 { by.x = 0 } else if i % 4 == 1 { by.y = 0 }
+        let mask: UInt32 = i % 6 == 0 ? 3 : .max
+        let half = i % 17 == 0 ? V2(0.4, 0) : i % 19 == 0 ? .zero : V2(Float.random(in: 0.01..<1, using: &random), 0.5)
+        let hit = world.castBox(halfSize: half, radius: i % 5 == 0 ? 0.1 : 0, from: from, translation: by, ignore: Int32(i % 70), category: 1, mask: mask, oneWay: i % 2 == 0, ignoringSeparatingInitialHits: i % 7 < 3)
+        digest.add(Int(hit?.body ?? -1))
+        if let hit {
+            add(hit.fraction, &digest)
+            add(hit.normal, &digest)
+            add(hit.velocity, &digest)
+            digest.add(hit.oneWay)
+        }
+        let shape = world.shapeCast(randomGeometry(&random), from: P2Transform(p: from, q: rotation(Float(i % 9))), translation: by, mask: mask)
+        digest.add(Int(shape?.body ?? -1))
+        add(shape?.fraction ?? -1, &digest)
+        digest.add(Int(world.queryPoint(from, mask: mask) ?? -1))
+        for body in world.region(from, from + by) { digest.add(Int(body)) }
+    }
+}
+
 try count([
+    Workload("random-queries", iterations: 40) {
+        { index in
+            var digest = Digest()
+            randomQueries(index, 1_500, &digest)
+            return digest.state
+        }
+    } digest: { $1.add($0) },
     game("gallery-tick", iterations: 120, live: false, { try file("art.loom") + file("platformer.loom") }, drive: hero),
     game("gallery-frame", iterations: 60, live: true, { try file("art.loom") + file("platformer.loom") }, drive: hero),
     game("crowd-tick", iterations: 60, live: false, { try file("art.loom") + file("crowd.loom") }, drive: crowd),
