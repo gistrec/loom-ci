@@ -177,8 +177,8 @@ struct Screen {
     }
 }
 
-func shareLink(_ count: Int) -> Screen {
-    Screen(name: "sharelink-tap-\(count)", file: "folder.sharelink.loom", watched: ["selectionOverrides", "button"], start: { runtime in
+func shareLink(_ count: Int, _ file: String = "folder.sharelink.loom", _ name: String = "sharelink-tap") -> Screen {
+    Screen(name: "\(name)-\(count)", file: file, watched: ["selectionOverrides", "button"], start: { runtime in
         runtime.set("folderName", .string("Friends"))
         runtime.set("includedIds", record(Dictionary(uniqueKeysWithValues: (0..<count).map { (id($0), Value.bool(true)) })))
         runtime.set("link", record(["title": .string("Friends"), "url": .string("https://t.me/addlist/abcdef"), "peers": list(count / 2) { .string(id($0 * 2)) }]))
@@ -216,8 +216,10 @@ func stream(_ count: Int) -> Screen {
     })
 }
 
-func stickers(_ name: String, _ change: @escaping (LoomRuntime, Int) -> Void) -> Screen {
-    Screen(name: name, file: "entertainment.stickers.loom", size: CGSize(width: 350, height: 520), watched: ["selected"], start: { $0.set("packs", stickerPacks(0)) }, change: change)
+func stickers(_ name: String, saved: Int, _ file: String = "entertainment.stickers.loom") -> Screen {
+    Screen(name: "\(name)-\(saved)", file: file, size: CGSize(width: 350, height: 520), watched: ["selected", "topSection"], start: { $0.set("packs", stickerPacks(0, saved: saved)) }, change: { runtime, index in
+        runtime.set("viewport", record(["offset": .int(400 * (index % 12)), "key": .string("h.pack.0_\(index % 12)")]))
+    })
 }
 
 func sticker(_ index: Int) -> Value {
@@ -228,8 +230,8 @@ let installedPacks = list(40) { pack in
     record(["packId": .string("0_\(pack)"), "title": .string(name(pack)), "shortName": .string("pack\(pack)"), "cover": record(["firstItem": .bool(true)]), "items": list(40) { sticker(pack * 40 + $0) }])
 }
 
-func stickerPacks(_ step: Int) -> Value {
-    record(["installed": installedPacks, "saved": list(100) { sticker(3_000 + step + $0) }, "recent": list(20) { sticker(5_000 + step + $0) }, "favLimit": .int(5), "favPremiumLimit": .int(200), "premiumBlocked": .bool(false)])
+func stickerPacks(_ step: Int, saved: Int) -> Value {
+    record(["installed": installedPacks, "saved": list(saved) { sticker(3_000 + step + $0) }, "recent": list(20) { sticker(5_000 + step + $0) }, "favLimit": .int(5), "favPremiumLimit": .int(200), "premiumBlocked": .bool(false)])
 }
 
 func languages(_ count: Int) -> Screen {
@@ -288,9 +290,8 @@ func roster(_ count: Int) -> Screen {
 }
 
 let screens = [
-    shareLink(100), shareLink(200), contacts(500), stream(200), languages(120), timezones(420), switcher(60), inactive(500), storage(300), roster(200),
-    stickers("stickers-tab") { runtime, index in runtime.set("selected", .string("pack.0_\(index % 12)")) },
-    stickers("stickers-favorite") { runtime, index in runtime.set("packs", stickerPacks(index + 1)) },
+    shareLink(100), shareLink(200), shareLink(100, "sharelink.hoisted.loom", "sharelink-hoisted"), shareLink(200, "sharelink.hoisted.loom", "sharelink-hoisted"),
+    stickers("stickers-scroll", saved: 5), stickers("stickers-scroll", saved: 10), stickers("stickers-sunk", saved: 5, "stickers.sunk.loom"), stickers("stickers-sunk", saved: 10, "stickers.sunk.loom"),
 ]
 try count(screens.compactMap { screen in
     let arguments = CommandLine.arguments
