@@ -88,16 +88,21 @@ final class Ruler: TextMeasurer {
     func imageSize(_ element: Element) -> CGSize { CGSize(width: 20, height: 20) }
 }
 
+/// A `let` in a view draws nothing, so a document with one more `let` has to give the same digest.
 func scan(_ element: Element, _ digest: inout Digest) {
-    digest.add(Int(element.node))
+    if element.kind == .bind {
+        for child in element.children { scan(child, &digest) }
+        return
+    }
     digest.add(Double(element.frame.minX)); digest.add(Double(element.frame.minY))
     digest.add(Double(element.frame.width)); digest.add(Double(element.frame.height))
     let style = element.style
     digest.add(style.text)
     digest.add(Double(style.opacity)); digest.add(Double(style.offsetY))
     digest.add(String(describing: style.background)); digest.add(String(describing: style.foreground))
-    digest.add(element.children.count)
+    digest.add("(")
     for child in element.children { scan(child, &digest) }
+    digest.add(")")
 }
 
 func parsed(_ path: String) throws -> [String: Value] {
@@ -145,9 +150,13 @@ final class Screen {
     let ruler = Ruler()
     let host = Host()
 
-    init(_ name: String, scenario: String = "", state extra: [String: Value] = [:], sources: [String: Value] = [:], respond: [String: ([Value]) -> Value] = [:], bare: Bool = false) throws {
+    init(_ name: String, scenario: String = "", state extra: [String: Value] = [:], sources: [String: Value] = [:], respond: [String: ([Value]) -> Value] = [:], bare: Bool = false, rewrite: (String, String)? = nil) throws {
         let path = name + ".loom"
-        let source = try text(path)
+        var source = try text(path)
+        if let (old, new) = rewrite {
+            precondition(source.contains(old), old)
+            source = source.replacing(old, with: new)
+        }
         let url = file(path).standardizedFileURL.resolvingSymlinksInPath()
         let base = url.deletingLastPathComponent()
         let registry = try CountDriver.libraries()
@@ -736,5 +745,48 @@ for (packs, size) in [(10, 30), (30, 40), (50, 50)] {
 for line in try text("sweep.txt").split(separator: "\n") {
     let parts = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
     workloads.append(open("doc-" + parts[0].split(separator: "/").last!) { try Screen(parts[0], scenario: parts[1]) })
+}
+
+// The same screens with the argument of the row component named by a `let` first, so that it is evaluated once.
+let giftOnce = ("GiftCard(g: profileGiftTile(g),", "let shownGift = profileGiftTile(g)\nGiftCard(g: shownGift,")
+let offerOnce = ("GiftCard(g: displayGift(g, true, false),", "let shownGift = displayGift(g, true, false)\nGiftCard(g: shownGift,")
+let mediaOnce = ("else { MediaRow(row: formattedRow(row)) }", "else {\nlet shownRow = formattedRow(row)\nMediaRow(row: shownRow)\n}")
+let mediaPath = "PeerMediaUI/Sources/PeerMediaUI/Loom/peermedia.list"
+func media(_ kind: String, _ count: Int) throws -> Value {
+    var r = fields(fields(fields(fields(try parsed(mediaPath + ".mock.json")["scenarios"])["paging"])["state"])["data"])
+    r["loading"] = false
+    r["kind"] = .string(kind)
+    r["rows"] = list(count) { index in
+        var row: [String: Value] = [:]
+        row["id"] = .string("m\(index)")
+        row["kind"] = .string(kind)
+        row["title"] = .string("Document \(index).pdf")
+        row["performer"] = "Artist"
+        row["author"] = "Alice"
+        row["duration"] = .int(60 + index)
+        row["postedAt"] = .int(1_790_000_000 - index * 40_000)
+        row["bytes"] = .int(200_000 + index * 91_337)
+        row["status"] = "remote"
+        row["thumb"] = "icon.peerMediaDownloadFileStart"
+        return .record(LoomRecord(row))
+    }
+    return .record(LoomRecord(r))
+}
+for (label, once) in [("today", false), ("once", true)] {
+    let gifts = { try Screen(inventoryPath, state: ["data": inventory(100), "width": 420, "height": 700], sources: ["gifts.inventory": inventory(100)], rewrite: once ? giftOnce : nil) }
+    let offers = { try Screen("StarsUI/Sources/StarsUI/Loom/stars.gifting", state: ["catalog": catalogue, "height": 700], sources: ["gifts.catalog": catalogue, "time.now": 1_790_000_000], rewrite: once ? offerOnce : nil) }
+    workloads.append(open("argument-gifts-" + label, gifts))
+    workloads.append(act("argument-gifts-scroll-" + label, gifts, scrolls(400)))
+    workloads.append(act("argument-gifts-album-" + label, gifts, emits("gifts.inventory", [inventory(9, 1), inventory(9, 2)])))
+    workloads.append(open("argument-offers-" + label, offers))
+    workloads.append(act("argument-offers-filter-" + label, offers, handle("filterSelected", [["resale"], ["mine"], ["all"]])))
+    for kind in ["file", "music", "voice"] {
+        let rows = { try Screen(mediaPath, scenario: "paging", state: ["width": 420, "height": 700], sources: ["media.shared": try media(kind, 100)], rewrite: once ? mediaOnce : nil) }
+        workloads.append(open("argument-\(kind)-" + label, rows))
+        workloads.append(act("argument-\(kind)-scroll-" + label, rows, scrolls(400)))
+    }
+}
+if CommandLine.arguments.dropFirst().first == "hash", let screen = guarded(inventoryScreen) {
+    for _ in 0..<3 { _ = screen.open(); print("KERNELS: \(LoomDocumentCache.statistics)") }
 }
 try count(workloads)
