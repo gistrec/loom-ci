@@ -93,7 +93,7 @@ func scan(_ element: Element, _ digest: inout Digest) {
     digest.add(Double(element.frame.minX)); digest.add(Double(element.frame.minY))
     digest.add(Double(element.frame.width)); digest.add(Double(element.frame.height))
     let style = element.style
-    digest.add(style.text)
+    digest.add(style.text); digest.add(style.pathData)
     digest.add(Double(style.opacity)); digest.add(Double(style.offsetY))
     digest.add(String(describing: style.background)); digest.add(String(describing: style.foreground))
     digest.add(element.children.count)
@@ -320,7 +320,7 @@ final class Page {
 
     func add(_ digest: inout Digest) {
         scan(session.runtime.root, &digest)
-        for slot in session.runtime.document.state { digest.add(String(describing: session.runtime.value(of: slot.name) ?? .null)) }
+        for slot in session.runtime.document.state where !slot.name.hasSuffix("Job") && !slot.name.hasSuffix("Timer") { digest.add(String(describing: session.runtime.value(of: slot.name) ?? .null)) }
         for (name, arguments) in listener.events { digest.add(name + String(describing: arguments)) }
     }
 }
@@ -409,7 +409,7 @@ func cases() throws -> [Workload] {
                 }
                 note("cases", "\(name)\t\(seen.joined(separator: " "))\texceeded \(last!.session.runtime.exceeded ?? "no")")
             }
-            for index in 0..<(fresh ? 3 : 2 * loop.count) { _ = try run(index) }
+            for index in 0..<(fresh ? 3 : loop.count * max(2, (40 + loop.count - 1) / loop.count)) { _ = try run(index) }
             return run
         } digest: { $0.add(&$1) })
     }

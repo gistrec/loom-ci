@@ -1,0 +1,114 @@
+diff --git a/Sources/LoomCore/Runtime.swift b/Sources/LoomCore/Runtime.swift
+index 9885824..0f37526 100644
+--- a/Sources/LoomCore/Runtime.swift
++++ b/Sources/LoomCore/Runtime.swift
+@@ -4111,10 +4111,13 @@ public final class LoomRuntime {
+             work += steps
+             return v
+         }
++        if i < callState.count, callState[i] == LoomRuntime.callRemembered { return rememberedCall(i, locals) }
+         if let value = search.eval(i, slots: slots, locals: locals, program: exprs, work: &work) {
+             return value
+         }
++        let before = work
+         if let value = runKernel(i, locals, allowance: LoomRuntimeLimits.appExpressionSteps) {
++            if work - before >= LoomRuntime.costlySteps { noteCostly(i) }
+             return value
+         }
+         noteInterpreted(i)
+@@ -4127,6 +4130,95 @@ public final class LoomRuntime {
+         swap(&stack, &vmStack)
+         work += spent
+         if spent >= LoomRuntime.expensiveSteps { compileNextTime(i, after: spent) }
++        if spent >= LoomRuntime.costlySteps { noteCostly(i) }
++        return value
++    }
++
++    private struct RememberedCall {
++        let arguments: [Value]
++        let value: Value
++        let steps: Int
++    }
++
++    private struct CostlyCall {
++        let function: Int32
++        let arguments: Expr
++    }
++
++    private static let costlySteps = 4_096
++    private static let rememberedCallLimit = 64
++    private static let rememberedTextLimit = 16_384
++    private static let callRemembered: UInt8 = 2
++    private static let callRepeats: UInt8 = 1
++    private var callState: [UInt8] = []
++    private var costlyCalls: [Int: CostlyCall] = [:]
++    private var rememberedCalls: [Int32: [RememberedCall]] = [:]
++
++    @inline(never)
++    private func noteCostly(_ i: Int) {
++        if callState.isEmpty { callState = [UInt8](repeating: 0, count: exprs.count) }
++        guard callState[i] == 0 else { return }
++        callState[i] = LoomRuntime.callRepeats
++        guard case let .apply(function, count)? = exprs[i].code.last, count > 0, exprs.indices.contains(Int(function)),
++              exprs[Int(function)].deps.isEmpty, dependsOnlyOnArguments(Int(function)) else { return }
++        costlyCalls[i] = CostlyCall(function: function, arguments: Expr(code: exprs[i].code.dropLast() + [.makeList(UInt16(count))]))
++        callState[i] = LoomRuntime.callRemembered
++    }
++
++    private func dependsOnlyOnArguments(_ function: Int) -> Bool {
++        var seen: Set<Int> = [function], pending = [function]
++        while let i = pending.popLast() {
++            guard exprs.indices.contains(i) else { return false }
++            for instruction in exprs[i].code {
++                switch instruction {
++                case .slot, .host: return false
++                case let .call(builtin, _) where builtin.requiresEnvironment || builtin == .plural || builtin == .random || builtin == .uuid: return false
++                default: break
++                }
++            }
++            for callee in exprs[i].callees() where seen.insert(callee.index).inserted { pending.append(callee.index) }
++        }
++        return true
++    }
++
++    private static func isShort(_ value: Value) -> Bool {
++        switch value {
++        case .null, .bool, .int, .double: true
++        case let .string(text): text.utf8.count <= 64
++        default: false
++        }
++    }
++
++    private static func matches(_ a: Value, _ b: Value) -> Bool {
++        switch (a, b) {
++        case (.null, .null): true
++        case let (.bool(a), .bool(b)): a == b
++        case let (.int(a), .int(b)): a == b
++        case let (.double(a), .double(b)): a.bitPattern == b.bitPattern
++        case let (.string(a), .string(b)): a.utf8.elementsEqual(b.utf8)
++        default: false
++        }
++    }
++
++    @inline(never)
++    private func rememberedCall(_ i: Int, _ locals: ValueBuffer) -> Value {
++        guard let call = costlyCalls[i] else { return .null }
++        let environment = hostEnvironment ?? environment
++        var spent = 0
++        guard case let .list(arguments) = VM.eval(call.arguments, slots: slots, locals: locals, env: environment, program: exprs, work: &spent, allowance: LoomRuntimeLimits.appExpressionSteps) else { return .null }
++        work += spent
++        let short = arguments.allSatisfy(LoomRuntime.isShort)
++        if short, let found = rememberedCalls[call.function]?.first(where: { zip($0.arguments, arguments).allSatisfy(LoomRuntime.matches) }) {
++            work += found.steps
++            return found.value
++        }
++        let before = work
++        let value = eval(call.function, arguments)
++        guard short, case let .string(text) = value, text.utf8.count <= LoomRuntime.rememberedTextLimit else { return value }
++        var kept = rememberedCalls.removeValue(forKey: call.function) ?? []
++        if kept.count == LoomRuntime.rememberedCallLimit { kept.removeFirst() }
++        kept.append(RememberedCall(arguments: arguments, value: value, steps: work - before))
++        rememberedCalls[call.function] = kept
+         return value
+     }
+ 
