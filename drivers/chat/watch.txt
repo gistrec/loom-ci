@@ -6,7 +6,6 @@ LoomLayoutSession\.settleVisibleRows
 LoomRuntime\.eval\(
 Kernel\.run\(
 Kernel\.slowStep
-Kernel\.runLoop|Kernel\.loop
 KernelCompiler\.
 static VM\.
 ^static VM\.formatBuiltin
@@ -16,12 +15,10 @@ LoomRuntime\.reconcile
 LoomRuntime\.instantiate|LoomRuntime\.build
 LoomRuntime\.realize
 LoomRuntime\.changedKeys|LazyEdit
-recordPatch
 static Value\.==|Value\.isEqual|__derived_enum_equals
 Value\.hash|Hasher\.
 LoomShape
 LoomRecord\.
-LoomRecord\.subscript
 mergeRecord|spread
 ^Style\.|Style\.apply
 AttributeValue|resolveStyle
@@ -43,4 +40,28 @@ swift_beginAccess|swift_endAccess
 Ruler\.measureText
 LoomRuntime\.updateElement
 accessibility|Accessibility
-Pages|LoomHeaderPins|LoomAppearanceTracker
+LoomRuntimeLimits\.
+static VM\.cost
+static VM\.size
+static VM\.call\(
+static VM\.interpret|static VM\.run\(
+static VM\.contains|VMMembership|membership
+static VM\.extend
+static VM\.sorted
+static VM\.unique
+VMStack\.
+^static LoomText\.
+LoomAppearanceTracker
+LoomHeaderPins
+KArr\.gather
+Digest\.|scan\(_:_:\)
+LoomRuntime\.propagate|propPlan|LoomRuntime\.buildPropPlan
+LayoutEngine\.measure
+LayoutEngine\.place
+LoomRuntime\.init
+LoomRuntime\.run\(
+LoomRuntime\.applyChangedSlots
+LazyEdit\.
+changedKeys
+LoomRuntime\.applyLazyOps|LoomRuntime\.diff
+static VM\.merge|mergedRecord
