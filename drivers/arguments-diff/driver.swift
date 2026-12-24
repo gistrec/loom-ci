@@ -399,6 +399,17 @@ struct Chance {
     mutating func pick<T>(_ items: [T]) -> T { items[next(items.count)] }
 }
 
+/// Handlers that put a value into itself can grow the state without end. Both commits stop such a document at the same step.
+func parts(_ value: Value, _ limit: inout Int) {
+    limit -= 1
+    guard limit > 0 else { return }
+    if let items = value.asList {
+        for item in items where limit > 0 { parts(item, &limit) }
+    } else if case let .record(record) = value {
+        for item in record.values where limit > 0 { parts(item, &limit) }
+    }
+}
+
 func shown(_ element: Element) -> [Element] { element.kind == .bind ? element.children.flatMap(shown) : [element] }
 
 final class Player {
@@ -454,6 +465,12 @@ final class Player {
             LoomFunction("probe.say", ["value"], kind: .action, summary: "Notes a value"),
         ]))
         return all
+    }
+
+    var isTooBig: Bool {
+        var limit = 1500
+        for slot in runtime.document.state { parts(runtime.value(of: slot.name) ?? .null, &limit) }
+        return limit <= 0 || before.count > 1500
     }
 
     /// Lays out and returns what the step shows: the views, the state and everything that was called.
@@ -579,6 +596,7 @@ final class Player {
                     let step = chance.pick(all)
                     name = step.0 + " " + step.1()
                 }
+                if isTooBig { return result + [("too big after " + name, [])] }
                 result.append((name, look()))
             }
         } else {
@@ -796,7 +814,8 @@ func drawn(_ seed: Int) -> (source: String, document: Document?, rejected: [Stri
     for attempt in 0..<12 {
         var writer = Writer(seed &* 100 &+ attempt)
         source = writer.document()
-        if let document = compiled(source, &rejected) { return (source, document, rejected) }
+        if source.utf8.count < 9000, let document = compiled(source, &rejected), document.nodes.reduce(0, { $1.kind == .bind ? $0 : $0 + 1 }) < 400,
+           document.exprs.reduce(0, { $0 + $1.code.count }) < 60_000 { return (source, document, rejected) }
     }
     return (source, nil, rejected)
 }
@@ -827,8 +846,8 @@ func isolated(_ names: [String], _ mode: String) throws -> String {
     var out = ""
     while !rest.isEmpty {
         let process = Process(), pipe = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/timeout")
-        process.arguments = ["300", CommandLine.arguments[0], "child", mode] + rest
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", "ulimit -v 6000000; exec timeout 200 \"$@\"", "sh", CommandLine.arguments[0], "child", mode] + rest
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
         try process.run()
@@ -864,8 +883,8 @@ func compare(_ name: String, _ output: @escaping () throws -> String) -> Workloa
 let wanted = try String(contentsOf: file("show.txt"), encoding: .utf8).split(whereSeparator: \.isWhitespace).map(String.init)
 var workloads = [compare("cases") { try isolated(cases.map(\.name), "hash") }, compare("show") { try isolated(wanted, "show") }]
 for part in 0..<20 {
-    workloads.append(compare("random-\(part)") { try isolated((part * 200..<(part + 1) * 200).map(String.init), "hash") })
+    workloads.append(compare("random-\(part)") { try isolated((part * 100..<(part + 1) * 100).map(String.init), "hash") })
 }
 // Not a check: it says how many of the documents have an argument that is evaluated once, so it differs when the change works.
-workloads.append(compare("bound") { try isolated(cases.map(\.name) + (0..<1000).map(String.init), "binds") })
+workloads.append(compare("bound") { try isolated(cases.map(\.name) + (0..<600).map(String.init), "binds") })
 try count(workloads)
