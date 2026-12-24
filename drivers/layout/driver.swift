@@ -447,14 +447,15 @@ final class Opened {
     func shown() -> [String] {
         var seen: [String] = []
         let window = CGRect(origin: .zero, size: size)
-        func walk(_ e: Element, _ origin: CGPoint) {
+        func walk(_ e: Element, _ origin: CGPoint, _ clip: CGRect) {
             guard !e.style.hidden else { return }
             let frame = CGRect(x: origin.x + e.frame.minX, y: origin.y + e.frame.minY, width: e.frame.width, height: e.frame.height)
-            if !e.kind.isTransparent, frame.intersects(window) { seen.append("\(e.node) \(frame.minX) \(frame.minY) \(frame.width) \(frame.height) \(e.style.text)") }
+            if !e.kind.isTransparent, e.children.isEmpty, frame.intersects(clip) { seen.append("\(e.node) \(frame.minX) \(frame.minY) \(frame.width) \(frame.height) \(e.style.text)") }
             let inner = CGPoint(x: frame.minX - e.scrollOffset.x, y: frame.minY - e.scrollOffset.y)
-            for child in e.children { walk(child, inner) }
+            let scrolls = e.kind == .scroll || e.kind == .hscroll
+            for child in e.children { walk(child, inner, scrolls ? clip.intersection(frame) : clip) }
         }
-        walk(page.session.runtime.root, .zero)
+        walk(page.session.runtime.root, .zero, window)
         return seen
     }
 
@@ -513,7 +514,7 @@ final class Opened {
     }
 }
 
-let operations = ["width", "scroll", "insert", "edit", "middle", "wait", "waitmiddle"]
+let operations: [String] = []
 
 func now() -> UInt64 {
     var time = timespec()
@@ -533,7 +534,7 @@ func look(_ mock: String) throws {
     }
     let named = fields(try parsed(mock)["scenarios"]).keys.sorted()
     let label = String(mock.split(separator: "/").last!.dropLast(".mock.json".count))
-    for scenario in named.isEmpty ? [""] : Array(named.prefix(2)) {
+    for scenario in named.isEmpty ? [""] : Array(named.prefix(4)) {
         for rows in [0, 60] {
             guard (try? Place(path: mock, scenario: scenario, rows: rows).open()) != nil else {
                 note("look", "\(label)\t\(scenario)\t\(rows)\tfailed")
@@ -564,15 +565,17 @@ func sized(_ name: String) throws -> Opened {
 func compare(_ first: Opened, _ one: (Int) -> Void, _ second: Opened, _ other: (Int) -> Void, _ label: [String]) {
     var different: [Int] = []
     var example = ""
+    var bars = 0
     for index in 0..<40 {
         one(index)
         other(index)
+        if first.largestScroll().map({ [$0.contentSize.height, $0.scrollOffset.y] }) != second.largestScroll().map({ [$0.contentSize.height, $0.scrollOffset.y] }) { bars += 1 }
         let usual = first.shown(), waiting = second.shown()
         guard usual != waiting else { continue }
         different.append(index)
         if example.isEmpty { example = "\(usual.count)/\(waiting.count) " + (zip(usual, waiting).first { $0 != $1 }.map { "\($0) <> \($1)" } ?? "") }
     }
-    note("compare", (label + [String(different.count), different.map(String.init).joined(separator: ","), String(example.replacing("\n", with: " ").replacing("\t", with: " ").prefix(200))]).joined(separator: "\t"))
+    note("compare", (label + [String(different.count), different.map(String.init).joined(separator: ","), String(example.replacing("\n", with: " ").replacing("\t", with: " ").prefix(200)), String(bars)]).joined(separator: "\t"))
 }
 
 func look(_ opened: Opened, _ label: String, _ scenario: String, _ rows: Int, _ name: String) throws {
