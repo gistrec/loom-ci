@@ -116,7 +116,10 @@ func info() throws -> String {
     let cut = try limits.map { try Stage(craft(box: true, cube: true), hiding: $0) }
     var different = [Int](repeating: 0, count: cut.count), inner = 0, area = 0
     func compare(_ a: Stage, _ b: Stage) -> Int {
-        stride(from: 0, to: a.driver.pixels.count, by: 4).reduce(0) { $0 + ((0..<4).contains { c in a.driver.pixels[$1 + c] != b.driver.pixels[$1 + c] } ? 1 : 0) }
+        let one = a.driver.pixels, two = b.driver.pixels
+        var count = 0
+        for i in stride(from: 0, to: one.count, by: 4) where one[i..<i + 4] != two[i..<i + 4] { count += 1 }
+        return count
     }
     for index in 0..<frames {
         for stage in [full, bare, none] + cut { stage.step(index) }
