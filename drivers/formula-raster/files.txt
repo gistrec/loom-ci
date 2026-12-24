@@ -1,0 +1,1 @@
+TelegramMessenger/telegram-macos/1324e44b8b24a4e89964a9692e7c33cc4d278524/packages/SwiftMath/Sources/SwiftMath/Resources/latinmodern-math.otf
