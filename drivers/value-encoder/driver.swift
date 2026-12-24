@@ -138,14 +138,12 @@ struct Everything: Encodable {
     var j: Float?, k: Double?, l: Bool?, m: String?, n: Value?, o: [Value]?, p: CGFloat?, q: Name?, r: Code?, s: [String]?, t: Choice?
 }
 
-class Base: Encodable, CustomDebugStringConvertible {
-    var debugDescription: String { "Base(\(id))" }
+class Base: Encodable {
     let id: Int
     init(_ id: Int) { self.id = id }
 }
 
 final class Derived: Base {
-    override var debugDescription: String { "Derived(\(id), \(name))" }
     let name: String
     enum Keys: String, CodingKey { case name }
     init(_ id: Int, _ name: String) { self.name = name; super.init(id) }
@@ -468,27 +466,35 @@ enum Kind: String, Encodable { case photo, video, file }
 
 func encoded<T: Encodable>(_ value: T) -> Value { (try? LoomValueEncoder.encode(value)) ?? .null }
 
-func encodes(_ name: String, _ run: @escaping () -> Value) -> Workload {
-    Workload(name, iterations: 3) { { _ in run() } } digest: { output, digest in
-        var text = ""
-        dump(output, &text)
-        digest.add(text)
-    }
+func write(_ value: Value, _ digest: inout Digest) {
+    var text = ""
+    dump(value, &text)
+    digest.add(text)
 }
 
-struct Shuffled: Encodable {
-    let order: [Int], count: Int
-    enum Key: String, CodingKey, CaseIterable { case delta, alpha, charlie, bravo }
-    func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: Key.self)
-        for index in order.prefix(count) { try container.encode(index, forKey: Key.allCases[index]) }
+func write(input value: Any, _ out: inout String) {
+    out += "\(type(of: value))"
+    switch value {
+    case let value as Value: dump(value, &out)
+    case let number as CGFloat: out += "\(Double(number).bitPattern)"
+    case let number as Double: out += "\(number.bitPattern)"
+    case let number as Float: out += "\(number.bitPattern)"
+    case let data as Data: out += "\(Array(data))"
+    case let date as Date: out += "\(date.timeIntervalSinceReferenceDate.bitPattern)"
+    default:
+        let mirror = Mirror(reflecting: value), children = Array(mirror.superclassMirror?.children ?? Mirror.Children([])) + Array(mirror.children)
+        guard !children.isEmpty else { return out += String(reflecting: value) }
+        out += "("
+        for child in children {
+            out += (child.label ?? "") + ":"
+            write(input: child.value, &out)
+            out += ","
+        }
+        out += ")"
     }
 }
-
-let permutations: [[Int]] = (0..<4).flatMap { a in (0..<4).flatMap { b in (0..<4).flatMap { c in (0..<4).compactMap { d in Set([a, b, c, d]).count == 4 ? [a, b, c, d] : nil } } } }
 
 func workloads() -> [Workload] {
-    var fresh = 0
     let folders = (0..<12).map(folder)
     let conversations = (0..<60).map(conversation), agents = (0..<8).map { Agent(id: $0, name: "Agent \($0)", listed: true, image: "peer:\($0)", avatar: nil) }
     let tasks = (0..<50).map { TaskRow(id: $0, title: "Task number \($0)", status: "done", seconds: $0 * 9) }
@@ -510,36 +516,32 @@ func workloads() -> [Workload] {
     let floats: [Float] = (0..<50).map { Float($0) }
     let values = (0..<50).map { Value.int($0) }, strings = (0..<50).map { "text \($0)" }
     return [
-        encodes("chat-20-rows") { .list((0..<20).map(chatRow)) },
-        encodes("assistant-sidebar") { .list([encoded(conversations), encoded(agents), encoded(tasks), encoded(hooks)]) },
-        encodes("folder-sidebar") { .list(folders.map(encoded)) },
-        encodes("player-tick") { playback.loomValue },
-        encodes("chat-screen-layout") { screen.loomValue },
-        encodes("attach-preview-10") { encoded(preview) },
-        encodes("dict-strings") { encoded(slugs) },
-        encodes("dict-int32") { encoded(levels) },
-        encodes("edge-empty") { .list([encoded([Int]()), encoded([String: Int]()), encoded(Optional<Int>.none), encoded("")]) },
-        encodes("edge-optional-strings") { encoded(texts) },
-        encodes("edge-optional-ints") { encoded(numbers) },
-        encodes("edge-optional-doubles") { encoded(doubles) },
-        encodes("edge-optional-bools") { encoded(flags) },
-        encodes("edge-optional-values") { encoded(maybeValues) },
-        encodes("edge-optional-floats") { encoded(maybeFloats) },
-        encodes("edge-floats") { encoded(floats) },
-        encodes("edge-changing-key-orders") { .list(permutations.map { encoded(Shuffled(order: $0, count: 4)) }) },
-        encodes("edge-new-key-each-time") {
-            fresh += 1
-            return encoded(["key \(fresh)": fresh])
-        },
-        encodes("edge-20-new-keys-each-time") {
-            fresh += 1
-            return encoded(Dictionary(uniqueKeysWithValues: (0..<20).map { ("key \(fresh) \($0)", $0) }))
-        },
-        encodes("edge-uint64") { encoded(wide) },
-        encodes("edge-uint8") { encoded(small) },
-        encodes("edge-enums") { encoded(kinds) },
-        encodes("edge-values") { encoded(values) },
-        encodes("edge-strings") { encoded(strings) },
+        Workload("chat rows", iterations: 3) { { _ in Value.list((0..<20).map(chatRow)) } } digest: { write($0, &$1) },
+        Workload("assistant sidebar", iterations: 3) { { _ in Value.list([encoded(conversations), encoded(agents), encoded(tasks), encoded(hooks)]) } } digest: { write($0, &$1) },
+        Workload("folder sidebar", iterations: 3) { { _ in Value.list(folders.map(encoded)) } } digest: { write($0, &$1) },
+        Workload("audio player state", iterations: 3) { { _ in playback.loomValue } } digest: { write($0, &$1) },
+        Workload("chat screen layout", iterations: 3) { { _ in screen.loomValue } } digest: { write($0, &$1) },
+        Workload("attachment preview", iterations: 3) { { _ in encoded(preview) } } digest: { write($0, &$1) },
+        Workload("dictionary of strings", iterations: 3) { { _ in encoded(slugs) } } digest: { write($0, &$1) },
+        Workload("dictionary of Int32", iterations: 3) { { _ in encoded(levels) } } digest: { write($0, &$1) },
+        Workload("optional strings", iterations: 3) { { _ in encoded(texts) } } digest: { write($0, &$1) },
+        Workload("optional integers", iterations: 3) { { _ in encoded(numbers) } } digest: { write($0, &$1) },
+        Workload("optional doubles", iterations: 3) { { _ in encoded(doubles) } } digest: { write($0, &$1) },
+        Workload("optional flags", iterations: 3) { { _ in encoded(flags) } } digest: { write($0, &$1) },
+        Workload("optional values", iterations: 3) { { _ in encoded(maybeValues) } } digest: { write($0, &$1) },
+        Workload("optional floats", iterations: 3) { { _ in encoded(maybeFloats) } } digest: { write($0, &$1) },
+        Workload("floats", iterations: 3) { { _ in encoded(floats) } } digest: { write($0, &$1) },
+        Workload("empty values", iterations: 3) { { _ in Value.list([encoded([Int]()), encoded([String: Int]()), encoded(Optional<Int>.none), encoded("")]) } } digest: { write($0, &$1) },
+        Workload("more key orders than are remembered", iterations: 3) { { _ in Value.list(permutations.map { encoded(Shuffled(order: $0, count: 4)) }) } } digest: { write($0, &$1) },
+        Workload("a new key in each dictionary", iterations: 3) { { index in Value.list((0..<40).map { encoded(["key \(index) \($0)": $0]) }) } } digest: { write($0, &$1) },
+        Workload("twenty new keys in each dictionary", iterations: 3) { { index in
+            Value.list((0..<40).map { part in encoded(Dictionary(uniqueKeysWithValues: (0..<20).map { ("key \(index) \(part) \($0)", $0) })) })
+        } } digest: { write($0, &$1) },
+        Workload("UInt64", iterations: 3) { { _ in encoded(wide) } } digest: { write($0, &$1) },
+        Workload("UInt8", iterations: 3) { { _ in encoded(small) } } digest: { write($0, &$1) },
+        Workload("enums", iterations: 3) { { _ in encoded(kinds) } } digest: { write($0, &$1) },
+        Workload("ready values", iterations: 3) { { _ in encoded(values) } } digest: { write($0, &$1) },
+        Workload("strings", iterations: 3) { { _ in encoded(strings) } } digest: { write($0, &$1) },
     ]
 }
 
@@ -553,7 +555,9 @@ try compare(workloads(), random: RandomInputs { seeded in
     }
     return (Tree(shape: source.below(5), id: source.below(1000), steps: steps), damaged)
 } describe: { input, digest in
-    digest.add(String(reflecting: input))
+    var text = ""
+    write(input: input, &text)
+    digest.add(text)
 } run: { input in
     try outcome(input)
 } digest: { output, digest in
