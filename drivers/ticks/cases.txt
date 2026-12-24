@@ -1,0 +1,11 @@
+tick-chat-speakers	chat.screen	speakers of a running voice chat	time.frame(30	20
+tick-chat-recording	chat.screen	recording a voice message	time.frame(60	20
+tick-recording-panel	chat.input.recording.panel	recording runs	time.frame(60	20
+tick-wallet-scramble	wallet.card	the intro scrambles the address while it fades in and settles to the plain address	time.frame(60,200	8
+tick-wallet-surface	wallet.card	the intro starts once	time.frame(60,,true	20
+tick-wallet-style	wallet.card	the last coloured sticker colours the card, once it has landed, from where it lies	time.frame(0,2	6
+tick-wallet-text	wallet.send	the rate pill keeps its content width while its middle slice plate stays wide enough not to cut during shrink	time.frame(0,0	4
+tick-recorder-shape	recorder.video	shape changes survive pause and cannot alter a submitted recording	time.frame(0,3	4
+tick-view-once	chat.view_once	voice keeps downward-rolling duration, fixed layout and a timed waveform reveal	time.frame(0,0	12
+tick-recording-shapes	chat.input.recording.overlay	dragging to a shape while paused keeps the preview and does not restart capture	time.frame(0,true	4
+tick-invite-links	invite.links	create row asks for a new link and the copy lands on the clipboard	time.now(1000	8
