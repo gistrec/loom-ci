@@ -1,0 +1,4 @@
+evaluateBind
+updateProps
+Codegen\.boundArguments
+Codegen\.componentReads
