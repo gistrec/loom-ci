@@ -1,0 +1,12 @@
+import "./calls.groupcall.roster.loom"
+
+state call = ["account": ["peerId": "me", "about": ""], "participants": [], "invited": [], "activeVideos": [], "isMuted": false]
+
+ScrollView {
+    let members = callRoster(call, nil, false, [], [:])
+    List(spacing: 0) {
+        for m in memberRows(members, nil) key m.key {
+            HStack { Text(m.title); Text(m.isSpeaking ? "speaking" : m.about) }.frame(height: 48)
+        }
+    }
+}
