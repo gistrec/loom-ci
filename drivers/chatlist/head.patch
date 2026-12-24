@@ -1,5 +1,5 @@
 diff --git a/Sources/LoomCore/Runtime.swift b/Sources/LoomCore/Runtime.swift
-index 9885824..0f37526 100644
+index 9885824..32659e1 100644
 --- a/Sources/LoomCore/Runtime.swift
 +++ b/Sources/LoomCore/Runtime.swift
 @@ -4111,10 +4111,13 @@ public final class LoomRuntime {
@@ -12,15 +12,15 @@ index 9885824..0f37526 100644
          }
 +        let before = work
          if let value = runKernel(i, locals, allowance: LoomRuntimeLimits.appExpressionSteps) {
-+            if work - before >= LoomRuntime.costlySteps { noteCostly(i) }
++            if work - before >= LoomRuntime.costlySteps { noteCostly(i, locals, value, work - before) }
              return value
          }
          noteInterpreted(i)
-@@ -4127,6 +4130,95 @@ public final class LoomRuntime {
+@@ -4127,9 +4130,130 @@ public final class LoomRuntime {
          swap(&stack, &vmStack)
          work += spent
          if spent >= LoomRuntime.expensiveSteps { compileNextTime(i, after: spent) }
-+        if spent >= LoomRuntime.costlySteps { noteCostly(i) }
++        if spent >= LoomRuntime.costlySteps { noteCostly(i, locals, value, spent) }
 +        return value
 +    }
 +
@@ -33,6 +33,7 @@ index 9885824..0f37526 100644
 +    private struct CostlyCall {
 +        let function: Int32
 +        let arguments: Expr
++        var misses = 0
 +    }
 +
 +    private static let costlySteps = 4_096
@@ -45,14 +46,42 @@ index 9885824..0f37526 100644
 +    private var rememberedCalls: [Int32: [RememberedCall]] = [:]
 +
 +    @inline(never)
-+    private func noteCostly(_ i: Int) {
++    private func noteCostly(_ i: Int, _ locals: ValueBuffer, _ value: Value, _ steps: Int) {
 +        if callState.isEmpty { callState = [UInt8](repeating: 0, count: exprs.count) }
 +        guard callState[i] == 0 else { return }
 +        callState[i] = LoomRuntime.callRepeats
-+        guard case let .apply(function, count)? = exprs[i].code.last, count > 0, exprs.indices.contains(Int(function)),
-+              exprs[Int(function)].deps.isEmpty, dependsOnlyOnArguments(Int(function)) else { return }
-+        costlyCalls[i] = CostlyCall(function: function, arguments: Expr(code: exprs[i].code.dropLast() + [.makeList(UInt16(count))]))
++        guard case .string = value, case let .apply(function, count)? = exprs[i].code.last, count > 0, exprs.indices.contains(Int(function)),
++              exprs[Int(function)].deps.isEmpty, alwaysCalls(exprs[i].code), dependsOnlyOnArguments(Int(function)) else { return }
++        let call = CostlyCall(function: function, arguments: Expr(code: exprs[i].code.dropLast() + [.makeList(UInt16(count))]))
++        guard let arguments = shortArguments(of: call, locals, limit: steps / 16) else { return }
++        costlyCalls[i] = call
 +        callState[i] = LoomRuntime.callRemembered
++        remember(call.function, arguments, value, steps)
++    }
++
++    private func shortArguments(of call: CostlyCall, _ locals: ValueBuffer, limit: Int) -> [Value]? {
++        var spent = 0
++        let environment = hostEnvironment ?? environment
++        guard case let .list(arguments) = VM.eval(call.arguments, slots: slots, locals: locals, env: environment, program: exprs, work: &spent, allowance: LoomRuntimeLimits.appExpressionSteps),
++              spent <= limit, arguments.allSatisfy(LoomRuntime.isShort) else { return nil }
++        return arguments
++    }
++
++    private func remember(_ function: Int32, _ arguments: [Value], _ value: Value, _ steps: Int) {
++        guard case let .string(text) = value, text.utf8.count <= LoomRuntime.rememberedTextLimit else { return }
++        var kept = rememberedCalls.removeValue(forKey: function) ?? []
++        if kept.count == LoomRuntime.rememberedCallLimit { kept.removeFirst() }
++        kept.append(RememberedCall(arguments: arguments, value: value, steps: steps))
++        rememberedCalls[function] = kept
++    }
++
++    private func alwaysCalls(_ code: [Instr]) -> Bool {
++        code.allSatisfy { instruction in
++            switch instruction {
++            case let .jump(target), let .jumpIfFalse(target), let .shortCircuit(_, target): Int(target) < code.count
++            default: true
++            }
++        }
 +    }
 +
 +    private func dependsOnlyOnArguments(_ function: Int) -> Bool {
@@ -92,23 +121,29 @@ index 9885824..0f37526 100644
 +
 +    @inline(never)
 +    private func rememberedCall(_ i: Int, _ locals: ValueBuffer) -> Value {
-+        guard let call = costlyCalls[i] else { return .null }
-+        let environment = hostEnvironment ?? environment
-+        var spent = 0
-+        guard case let .list(arguments) = VM.eval(call.arguments, slots: slots, locals: locals, env: environment, program: exprs, work: &spent, allowance: LoomRuntimeLimits.appExpressionSteps) else { return .null }
-+        work += spent
-+        let short = arguments.allSatisfy(LoomRuntime.isShort)
-+        if short, let found = rememberedCalls[call.function]?.first(where: { zip($0.arguments, arguments).allSatisfy(LoomRuntime.matches) }) {
++        guard var call = costlyCalls[i] else { return .null }
++        let arguments = shortArguments(of: call, locals, limit: LoomRuntime.costlySteps / 16)
++        if let arguments, let found = rememberedCalls[call.function]?.first(where: { zip($0.arguments, arguments).allSatisfy(LoomRuntime.matches) }) {
 +            work += found.steps
++            if call.misses > 0 {
++                call.misses = 0
++                costlyCalls[i] = call
++            }
 +            return found.value
 +        }
++        callState[i] = LoomRuntime.callRepeats
 +        let before = work
-+        let value = eval(call.function, arguments)
-+        guard short, case let .string(text) = value, text.utf8.count <= LoomRuntime.rememberedTextLimit else { return value }
-+        var kept = rememberedCalls.removeValue(forKey: call.function) ?? []
-+        if kept.count == LoomRuntime.rememberedCallLimit { kept.removeFirst() }
-+        kept.append(RememberedCall(arguments: arguments, value: value, steps: work - before))
-+        rememberedCalls[call.function] = kept
++        let value = eval(Int32(i), locals)
++        stats.evaluations -= 1
++        call.misses += 1
++        guard let arguments, call.misses < LoomRuntime.rememberedCallLimit else { return value }
++        costlyCalls[i] = call
++        callState[i] = LoomRuntime.callRemembered
++        remember(call.function, arguments, value, work - before)
          return value
      }
  
++
+     private lazy var callCancelAwaits: () -> Void = { [weak self] in
+         self?.cancelPendingAwaits()
+     }
