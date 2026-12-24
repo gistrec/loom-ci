@@ -52,6 +52,13 @@ if os.environ.get("NATIVE") == "true":  # PortablePOSIX of the staged engine use
 FLAGS = [*TESTS, "--disable-index-store"]  # SwiftPM finds the tests through the index store, so test builds keep it
 ERROR = re.compile(r"(?:^|\s)(?:fatal )?error:|undefined symbol|LNK\d+|unable to|Fatal error", re.I)
 NOISE = re.compile(r"command failed|nonzero exit code|^error: Build failed|^\| ")
+# Lines that show a fault of the machine and not of the code. The log also echoes compiler command lines and source lines, ECHO finds those.
+ECHO = re.compile(r"^\+ |^\s*\d*\s*\||\s-frontend\s|\s-cc1\s|\s-index-store-path\s|Command line:")
+LOCKED = re.compile(r"being used by another process|permission denied|unable to rename temporary|\.pcm\b.*(?:not found|out of date|modified since|malformed)", re.I)
+FULL = re.compile(r"no space left on device|not enough space|os error 112\b|out of memory|bad_alloc|bad allocation|cannot allocate memory|paging file is too small|not enough memory|insufficient system resources", re.I)
+CRASHED = re.compile(r"^Stack dump:|submit a bug report|failed due to (?:signal|exception)|unable to execute command|LLVM ERROR|error in backend|^\*\*\* Exception |exit code (?:-107\d{7}|322\d{7})\b", re.I)
+NETWORK = re.compile(r"could not resolve host|unable to access 'https?:|connection (?:timed out|was reset|reset|refused)|operation timed out|failed to (?:clone|fetch|connect)|RPC failed|early EOF|SSL_ERROR", re.I)
+FAULTS = []  # of the package that is checked now
 W = pathlib.Path(os.environ.get("W", "work"))
 ROOT = W / "t"
 OUT = pathlib.Path("out")
@@ -133,6 +140,40 @@ def engine():
         shutil.rmtree(folder / "native/target/release" / name, ignore_errors=True)
 
 
+def note(command, code, text, limit):
+    """Add the faults of the machine that a failed swift command shows to FAULTS, one line for each kind."""
+    if code == 124:
+        FAULTS.append(f"{command}: stopped after its time limit of {limit} s")
+    elif code < 0 or code >= 0x80000000:
+        FAULTS.append(f"{command}: crashed with exit code {code}")
+    if not code:
+        return
+    # What a test prints about its network or its own crash says nothing about the machine.
+    kinds = {"no space or memory": FULL}
+    if not command.startswith("swift test"):
+        kinds.update({"the compiler crashed": CRASHED, "network": NETWORK, "locked file": LOCKED})
+    for kind, pattern in kinds.items():
+        if line := first(pattern, text):
+            FAULTS.append(f"{command}: {kind}: {line[:300]}")
+
+
+def first(pattern, text):
+    return next((line.strip() for line in text.splitlines() if pattern.search(line) and not ECHO.search(line)), None)
+
+
+def build(package, log, *arguments):
+    """swift build, once more after a locked file. The lock is no fault if the repeat succeeds."""
+    known = len(FAULTS)
+    code, text = swift(package, log, "build", *arguments)
+    if not code or not first(LOCKED, text):
+        return code, text, []
+    seen = FAULTS[known:]
+    again, more = swift(package, log, "build", *arguments)
+    if not again:
+        FAULTS[known:] = [fault for fault in seen if ": locked file: " not in fault]
+    return again, more, errors(text)
+
+
 def swift(package, log, *arguments, limit=5400):
     command = ["swift", *arguments[:1], "--package-path", str(ROOT / "packages" / package), "--scratch-path", str(W / "b"), *arguments[1:]]
     print("+", *command, flush=True)
@@ -147,7 +188,9 @@ def swift(package, log, *arguments, limit=5400):
             subprocess.run(["taskkill", "/F", "/IM", "swift-build.exe", "/IM", "swift-test.exe", "/IM", "xctest.exe"], capture_output=True)
     with open(log, encoding="utf-8", errors="replace") as file:
         file.seek(start)
-        return code, ANSI.sub("", file.read())
+        text = ANSI.sub("", file.read())
+    note(" ".join(["swift", *arguments])[:200], code, text, limit)
+    return code, text
 
 
 def errors(text):
@@ -199,62 +242,97 @@ def outcomes(text, code):
     return parse_tests(re.sub(r" with \d+ test cases?(?= (?:passed|failed)\b)", "", text), code)
 
 
+def pattern(name):
+    """A --filter for one test, named Class.test, test(argument:) or either with the module in front."""
+    return r"(^|[./])" + "[./]".join(map(re.escape, re.split(r"[./]", name))) + "(/|$)"
+
+
+def run_tests(package, log, separate, names=()):
+    filters = [part for name in names for part in ("--filter", pattern(name))]
+    if not separate:
+        code, text = swift(package, log, "test", "--skip-build", *TESTS, *filters, limit=2400)
+        return outcomes(text, code), text
+    report = (OUT / f"{package}{'-again' if names else ''}.xml").resolve()
+    for old in (report, report.with_name(report.stem + "-swift-testing.xml")):
+        old.unlink(missing_ok=True)
+    code, text = swift(package, log, "test", "--skip-build", *TESTS, *filters, "--parallel", "--num-workers", "4", "--xunit-output", str(report), limit=3600)
+    return {**from_xml(report), "exit": code}, text
+
+
+def failed_twice(package, log, result):
+    """The failed tests that fail again. A test counts only if it ran again; a crash keeps the ones after it from running, so those get another start."""
+    left, found = [name for name in result["failed"] if name != "<process>"], []
+    while left:
+        names, left = left[:100], left[100:]  # the command line on Windows is limited
+        again, _ = run_tests(package, log, result["separate"], names)
+        ran = {name for state in ("passed", "failed", "skipped") for name in again[state]}
+        found += [name for name in names if name in again["failed"]]
+        if again["exit"] == 124:
+            break
+        if missed := [name for name in names if name not in ran]:
+            left += missed if len(missed) < len(names) else []
+    return sorted(found)
+
+
 def tests(package, log):
-    code, text = swift(package, log, "test", "--skip-build", *TESTS, limit=2400)
-    result = {**outcomes(text, code), "separate": False}
-    crashed = code and not re.search(r"Executed \d+ tests?", text) or "<process>" in result["failed"]
+    result, text = run_tests(package, log, False)
+    result["separate"] = False
+    crashed = result["exit"] and not re.search(r"Executed \d+ tests?", text) or "<process>" in result["failed"]
     if crashed:
-        report = (OUT / f"{package}.xml").resolve()
-        again, more = swift(package, log, "test", "--skip-build", *TESTS, "--parallel", "--num-workers", "4", "--xunit-output", str(report), limit=3600)
-        cases = from_xml(report)
+        cases, more = run_tests(package, log, True)
         if cases["passed"] or cases["failed"]:
-            result = {**cases, "exit": again, "separate": True}
-            text = more
+            result, text = {**cases, "separate": True}, more
     if result["failed"]:
         result["messages"] = errors(text)
+    result["failed_twice"] = failed_twice(package, log, result)
     return result
 
 
 def check(package):
+    FAULTS.clear()
     began, log = time.time(), OUT / f"{package}.log"
     recorded = json.loads((ROOT / "tools/lint-linux.baseline.json").read_text(encoding="utf-8"))["modules"].get(package, [])
-    result = {"package": package, "commit": os.environ.get("COMMIT"), "recorded": recorded, "manifest": True, "whole": False, "tests_compile": False, "errors": [], "failed_targets": {}}
-    code = subprocess.run(["swift", "package", "--package-path", str(ROOT / "packages" / package), "--scratch-path", str(W / "b"), "describe", "--type", "json"],
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
-    if code.returncode:
-        log.write_text(code.stderr, encoding="utf-8")
-        return {**result, "manifest": False, "errors": errors(code.stderr), "seconds": round(time.time() - began)}
-    targets = json.loads(code.stdout[code.stdout.index("{"):])["targets"]
+    result = {"package": package, "commit": os.environ.get("COMMIT"), "recorded": recorded, "manifest": True, "whole": False, "tests_compile": False, "errors": [], "failed_targets": {}, "faults": FAULTS}
+    describe = ["swift", "package", "--package-path", str(ROOT / "packages" / package), "--scratch-path", str(W / "b"), "describe", "--type", "json"]
+    try:
+        done = subprocess.run(describe, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=1800)
+        code, text, problems = done.returncode, done.stdout, done.stderr
+    except subprocess.TimeoutExpired:
+        code, text, problems = 124, "", "error: swift package describe did not end"
+    note("swift package describe", code, problems, 1800)
+    if code:
+        log.write_text(problems, encoding="utf-8")
+        return {**result, "manifest": False, "errors": errors(problems), "seconds": round(time.time() - began)}
+    targets = json.loads(text[text.index("{"):])["targets"]
     names = {target["name"]: target["type"] for target in targets}
     test_names = [name for name, kind in names.items() if kind == "test"]
     result["targets"] = sorted(set(names) - set(test_names))
     result["test_targets"] = test_names
     result["not_in_graph"] = sorted(set(recorded) - set(names))
     whole = ["--build-tests", *TESTS] if test_names else FLAGS
-    code, text = swift(package, log, "build", *whole)
-    if code and re.search(r"\.pcm-|index.store|being used by another process|permission denied", text, re.I):
-        result["again"] = errors(text)
-        code, text = swift(package, log, "build", *whole)
+    code, text, again = build(package, log, *whole)
+    if again:
+        result["again"] = again
     if not code:
         result["whole"] = result["tests_compile"] = True
     else:
         result["errors"] = errors(text)
         if test_names:
-            code, text = swift(package, log, "build", *FLAGS)
+            code, text, _ = build(package, log, *FLAGS)
             result["whole"] = not code
             if code:
                 result["errors"] = errors(text)
         for name in [*result["targets"], *test_names]:
             if name in result["targets"] and result["whole"] or names[name] in ("plugin", "macro"):
                 continue
-            code, text = swift(package, log, "build", "--target", name, *FLAGS)
+            code, text, _ = build(package, log, "--target", name, *FLAGS)
             if code:
                 result["failed_targets"][name] = errors(text)[:5]
         reached = needs(targets)
         lost = {name for name, group in reached.items() if group & set(result["failed_targets"])}
         if test_names and set(test_names) - lost and lost:
             drop(package, lost)
-            code, text = swift(package, log, "build", "--build-tests", *TESTS)
+            code, text, _ = build(package, log, "--build-tests", *TESTS)
             result["partial"] = not code
             result["left_out"] = sorted(lost)
             if code:
@@ -277,6 +355,8 @@ def check_all():
         print(row(result), flush=True)
         for line in result["errors"][:6]:
             print("   ", line, flush=True)
+        for line in result["faults"]:
+            print("    fault of the machine:", line, flush=True)
         for name in result.get("tests", {}).get("failed", [])[:20]:
             print("    failed", name, flush=True)
 
