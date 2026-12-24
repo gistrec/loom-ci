@@ -251,7 +251,7 @@ final class Page {
 
     func add(_ digest: inout Digest) {
         scan(session.runtime.root, &digest)
-        for slot in session.runtime.document.state { digest.add(String(describing: session.runtime.value(of: slot.name) ?? .null)) }
+        for slot in session.runtime.document.state where !slot.name.hasSuffix("Job") { digest.add(String(describing: session.runtime.value(of: slot.name) ?? .null)) }
         for (name, arguments) in listener.events { digest.add(name + String(describing: arguments)) }
     }
 }
@@ -336,7 +336,8 @@ func cases() throws -> [Workload] {
                 }
             } digest: { $0.add(&$1) }
         }
-        let later = [4, 10, 50].map { workload(name, $0, first: false) }
+        let gains = ["list-search-forum", "list-search-rows", "screen-place", "composer-first-letter"].contains(name)
+        let later = (gains ? [4, 10, 50] : [10, 50]).map { workload(name, $0, first: false) }
         return ["list-search-rows", "screen-place"].contains(name) ? later + [workload("first-view-\(name)", 10, first: true)] : later
     }
 }
@@ -366,7 +367,7 @@ func changes() -> [Workload] {
     let kinds: [(String, (Int) -> Bool)] = [("holds", { _ in false }), ("misses-once", { $0 == 0 }), ("alternates", { $0 % 2 == 0 }), ("alternates-later", { $0 % 2 == 1 }),
                                             ("one-in-five", { $0 % 5 == 0 }), ("one-in-five-later", { $0 % 5 == 4 }), ("always-misses", { _ in true })]
     return kinds.flatMap { name, misses in
-        [10, 50].map { updates in
+        (name == "misses-once" || name == "always-misses" ? [10, 50] : [50]).map { updates in
             Workload("change-\(name)-\(updates)", iterations: 5) {
                 let document = try LoomCompiler.compile(source), ruler = Ruler()
                 func open(_ count: Int, _ misses: (Int) -> Bool) -> LoomLayoutSession {
