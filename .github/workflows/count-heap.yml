@@ -4,7 +4,7 @@ run-name: count-heap
 on:
   push:
     branches: [count-memory]
-    paths: [drivers/memory/**, count_heap.py]
+    paths: [drivers/memory/**, drivers/models/**, count_heap.py]
 
 permissions:
   contents: read
@@ -23,7 +23,7 @@ jobs:
       BASE_SHA: 1ffbb95a8565f19e6f551b7df3fcadfee1217c75
       HEAD_SHA: 1ffbb95a8565f19e6f551b7df3fcadfee1217c75
       FILTER: .
-      DRIVER: memory
+      DRIVER: models
       IMAGE: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262

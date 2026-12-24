@@ -10,7 +10,7 @@ import sys
 
 SHA = re.compile(r"[0-9a-f]{40}")
 SOURCES = ("TelegramMessenger/Loom", "gistrec/Loom")
-DATA = re.compile(r"((?:TelegramMessenger|gistrec)/[\w.-]+)/([0-9a-f]{40})/([\w./+-]+)")
+DATA = re.compile(r"((?:TelegramMessenger|gistrec|KhronosGroup)/[\w.-]+)/([0-9a-f]{40})/([\w./+-]+)")
 TARGET = "CountDriver"
 HERE = pathlib.Path(__file__).resolve().parent
 WORK = HERE / "work"

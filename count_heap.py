@@ -8,7 +8,7 @@ import subprocess
 
 import count
 
-SCENARIOS = ["settings", "four", "decoded", "mossling"]
+SCENARIOS = {"memory": ["settings", "four", "decoded", "mossling"], "models": ["character", "models", "models-cleared"]}[os.environ["DRIVER"]]
 
 
 def main():

@@ -1,0 +1,5 @@
+TelegramMessenger/telegram-macos/4c5b2955a6dff256b9226fd5b7f4cc04fe4b6e8d/tools/loom-lab/demos/games/character.loom
+KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/CesiumMan/glTF-Binary/CesiumMan.glb
+KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/BrainStem/glTF-Binary/BrainStem.glb
+KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/DamagedHelmet/glTF-Binary/DamagedHelmet.glb
+KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/Fox/glTF-Binary/Fox.glb
