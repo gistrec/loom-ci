@@ -151,6 +151,7 @@ struct Screen {
                 registry.implement(name) { _ in answer }
             }
         }
+        for action in ["ui.menu", "ui.toast"] { registry.implementAction(action) { _, _ in } }
         state = fields(mocked["state"]).merging(extra) { $1 }
         size = CGSize(width: mocked["width"]?.asDouble ?? 420, height: mocked["height"]?.asDouble ?? 720)
         libraries = registry
@@ -209,7 +210,7 @@ let terms = { () throws -> Screen in
 let stories = { () throws -> Screen in
     let items: [Value] = (0..<60).map { ["id": .string("s\($0)"), "storyId": .int($0), "art": "", "timestamp": .int(1_790_000_000 - $0 * 90_000), "own": true, "seenCount": .int(1_234 + $0 * 731)] }
     let data: Value = ["isMy": true, "standalone": true, "transparent": false, "items": .list(items)]
-    return try Screen("stories.media.grid", sources: ["stories.mediaGrid": data])
+    return try Screen("stories.media.grid", state: ["data": data], sources: ["stories.mediaGrid": data])
 }
 func similar(_ offset: Int) -> Value {
     ["channels": .list((0..<30).map { ["id": .string("\(100 + $0)"), "title": .string("Mountain Weather \($0)"), "subscribers": .int(12_400 + $0 * 977 + offset), "verificationIcon": false] })]
@@ -231,8 +232,14 @@ try count([
     update("wallet-menu", "rightButton", [[]], wallet),
     open("wallet-home", wallet),
     open("stories-grid", stories),
-    open("similar-channels") { try Screen("channel.similar", sources: ["peers.recommendedChannels": similar(0)]) },
+    open("similar-channels") { try Screen("channel.similar", state: ["data": similar(0)], sources: ["peers.recommendedChannels": similar(0)]) },
     update("folder-badges", "folders", [[tabs(0), true, true, "text"], [tabs(1), true, true, "text"]], folders),
-    open("invite-links") { try Screen("invite.links") },
-    open("poll-results") { try Screen("poll.results") },
+    open("invite-links") {
+        let data = fields(fields(try parsed("invite.links.mock.json")["libraries"])["peers.inviteLinks"])["value"] ?? .null
+        return try Screen("invite.links", state: ["data": data, "now": 1_765_800_000])
+    },
+    open("poll-results") {
+        let data = fields(fields(try parsed("poll.results.mock.json")["libraries"])["messages.pollVoters"])["value"] ?? .null
+        return try Screen("poll.results", state: ["data": data])
+    },
 ])
