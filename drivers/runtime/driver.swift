@@ -232,7 +232,66 @@ func republish(_ slot: String) -> (LoomRuntime, Int) -> Void {
     { runtime, _ in runtime.set(slot, again(runtime.value(of: slot)!)) }
 }
 
+func member(_ value: Value, _ field: String) -> Value {
+    guard case let .record(record) = value else { return .null }
+    return record[field] ?? .null
+}
+
+func editing(_ value: Value, _ path: [String], _ edit: ([Value]) -> [Value]) -> Value {
+    guard let field = path.first else { return .list(edit(value.asList ?? [])) }
+    return with(value, [field: editing(member(value, field), Array(path.dropFirst()), edit)])
+}
+
+func with(_ value: Value, _ changes: [String: Value]) -> Value {
+    guard case var .record(record) = value else { fatalError("not a record") }
+    for (field, value) in changes { record[field] = value }
+    return .record(record)
+}
+
+func rowChange(_ slot: String, _ path: [String] = [], rows: Int = 1, _ change: @escaping (Value, Int) -> Value) -> (LoomRuntime, Int) -> Void {
+    { runtime, step in
+        runtime.set(slot, editing(again(runtime.value(of: slot)!), path) { items in
+            var items = items
+            let window = min(items.count, 6)
+            for offset in 0..<min(rows, window) { items[(step + offset) % window] = change(items[(step + offset) % window], step) }
+            return items
+        })
+    }
+}
+
+func snapshots(_ name: String, _ slot: String, rows: Int = 1, _ change: @escaping (Value, Int) -> Value) -> Workload {
+    Workload("rows-" + name + "-\(rows)", iterations: 20) {
+        let stage = try Stage(try Scenario.named(name))
+        func step(_ index: Int) {
+            var items = stage.session.runtime.value(of: slot)!.asList!
+            let bottom = name.hasPrefix("chat-")
+            for offset in 0..<rows {
+                let position = (index + offset) % max(5, rows)
+                let at = bottom ? items.count - 1 - position : position
+                items[at] = change(again(items[at]), index)
+            }
+            stage.session.runtime.set(slot, .list(items))
+            _ = stage.session.layout(in: stage.size)
+        }
+        for index in 0..<20 { step(index) }
+        return { index in step(index + 20); return stage }
+    } digest: { scan($0.session.runtime.root, &$1) }
+}
+
 try count([
+    updating("chatlist-badge", chats, rowChange("rows", ["rest"]) { with($0, ["badge": .string("\($1)")]) }),
+    updating("chatlist-text", chats, rowChange("rows", ["rest"]) { with($0, ["text": .list([.record(["text": .string("Message \($1)")])]), "date": .string("10:\($1)")]) }),
+    updating("chatlist-all-dates", chats, rowChange("rows", ["rest"], rows: 6) { with($0, ["date": .string("10:\($1)")]) }),
+    updating("peer-row-height", peer, rowChange("rows") { with($0, ["height": .int(120 + $1 % 2)]) }),
+    updating("recipe-reaction", chat) { runtime, step in
+        var items = runtime.value(of: "messages")!.asList!
+        let at = items.count - 1 - step % 4
+        items[at] = with(again(items[at]), ["reactions": .list([.string("+\(step)")])])
+        runtime.set("messages", .list(items))
+    },
+    snapshots("chatlist-live", "chats") { with($0, ["unread": .int($1 + 1)]) },
+    snapshots("chatlist-live", "chats", rows: 20) { with($0, ["unread": .int($1 + 1)]) },
+    snapshots("chat-fling-live", "messages") { with($0, ["reactions": .list([.record(["id": .int($1), "emoji": .string("a"), "count": .int($1)])])]) },
     opening("settings", settings), opening("chatlist", chats), opening("history", history), opening("peer", peer),
     opening("chat-recipe", chat), opening("profile-recipe", profile), opening("media-recipe", media),
     updating("settings-republish", settings, republish("data")),
