@@ -233,6 +233,7 @@ final class Page {
         case let .handle(name, arguments): session.runtime.handle(name, arguments)
         case let .set(values): for (name, value) in values { session.runtime.set(name, value) }
         case let .source(name, value): for emit in sources.emitters[name] ?? [] { emit(value) }
+        case .layout: layout()
         }
     }
 
@@ -255,6 +256,7 @@ enum Step {
     case handle(String, [Value])
     case set([(String, Value)])
     case source(String, Value)
+    case layout
 
     init(_ value: Value) {
         let record = fields(value)
@@ -262,6 +264,8 @@ enum Step {
             self = .handle(name, list(record["args"]))
         } else if let name = record["source"]?.asString {
             self = .source(name, record["value"] ?? .null)
+        } else if record["layout"] != nil {
+            self = .layout
         } else {
             self = .set(fields(record["set"]).sorted { $0.key < $1.key })
         }
@@ -272,6 +276,7 @@ enum Step {
         case let .handle(name, _): name
         case let .set(values): "set " + values.map(\.0).joined(separator: ",")
         case let .source(name, _): "source " + name
+        case .layout: "layout"
         }
     }
 }
