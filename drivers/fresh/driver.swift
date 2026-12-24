@@ -150,6 +150,7 @@ try count([
     frame("craft-hide04", craft(box: true, cube: true), hiding: -0.4),
     frame("craft-nobox", craft(box: false, cube: true)),
     frame("craft-nocube", craft(box: true, cube: false)),
+    frame("craft-unlit", craft(box: true, cube: true).replacingOccurrences(of: "metalness: 0.05))", with: "metalness: 0.05)).material(.unlit)")),
     frame("water-docs", pond(water, lamps: false)),
     frame("water-lamps", pond(water, lamps: true)),
     frame("water-dry", pond(".lambert(\"#06121c\")", lamps: false))

@@ -1,10 +1,10 @@
 PanelBrush3D
+PanelBrush3D\.color\(
+PanelBrush3D\.place\(
+PanelBrush3D\.blend\(
 PanelBend3D\.
-PanelBend3D\.mesh
-RasterGlyphTriangle3D\.water\(
-RasterWater3D\.reflection
+PanelPicture3D\.sample
+RasterLight3D\.
+static RasterLane3D\.lay<
 static RasterLane3D\.blend\(
-static RasterLane3D\.fill\(
-static RasterLane3D\.cover
-SceneDriver3D\.sync\(
-SceneDriver3D\.draw\(
+(FixedWidthInteger|BinaryInteger|UInt8)\S*\.init|_convert
