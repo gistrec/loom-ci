@@ -48,7 +48,7 @@ jobs:
       - name: Install system packages
         run: |
           apt-get update -qq
-          apt-get install -y -qq curl python3 valgrind xauth xvfb mesa-vulkan-drivers fonts-noto-color-emoji pkg-config \
+          apt-get install -y -qq curl g++ make python3 valgrind xauth xvfb mesa-vulkan-drivers fonts-noto-color-emoji pkg-config \
             libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev
       - run: python3 count_desktop.py fetch
       - id: base
