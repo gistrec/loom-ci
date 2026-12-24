@@ -65,6 +65,8 @@ func libraries() throws -> LoomLibraries {
 final class Ruler: TextMeasurer {
     var calls = 0
     var last: [ObjectIdentifier: Int] = [:]
+    var widths: [String: Int] = [:]
+    var kept: [Element] = []
     var records = false
 
     private func advance(_ text: Substring, _ size: CGFloat) -> CGFloat {
@@ -77,6 +79,8 @@ final class Ruler: TextMeasurer {
         if records {
             calls += 1
             last[ObjectIdentifier(element), default: 0] += 1
+            widths["\(ObjectIdentifier(element).hashValue) \(maxWidth) \(element.style.text)", default: 0] += 1
+            kept.append(element)
         }
         let style = element.style
         let text = style.text
@@ -429,6 +433,31 @@ final class Opened {
         return best.count == 0 ? nil : best.run
     }
 
+    func largestScroll() -> Element? {
+        var scroll: Element?
+        func walk(_ e: Element) {
+            if e.kind == .scroll, e.maxScrollOffset > scroll?.maxScrollOffset ?? 0 { scroll = e }
+            for child in e.children { walk(child) }
+        }
+        walk(page.session.runtime.root)
+        return scroll
+    }
+
+    /// What a person sees: every element inside the window, in the coordinates of the window.
+    func shown() -> [String] {
+        var seen: [String] = []
+        let window = CGRect(origin: .zero, size: size)
+        func walk(_ e: Element, _ origin: CGPoint) {
+            guard !e.style.hidden else { return }
+            let frame = CGRect(x: origin.x + e.frame.minX, y: origin.y + e.frame.minY, width: e.frame.width, height: e.frame.height)
+            if !e.kind.isTransparent, frame.intersects(window) { seen.append("\(e.node) \(frame.minX) \(frame.minY) \(frame.width) \(frame.height) \(e.style.text)") }
+            let inner = CGPoint(x: frame.minX - e.scrollOffset.x, y: frame.minY - e.scrollOffset.y)
+            for child in e.children { walk(child, inner) }
+        }
+        walk(page.session.runtime.root, .zero)
+        return seen
+    }
+
     func operation(_ name: String) -> ((Int) -> Void)? {
         let page = page, size = size
         switch name {
@@ -437,18 +466,33 @@ final class Opened {
             let place = index % 20
             page.layout(CGSize(width: size.width - 3 * CGFloat(place < 10 ? place + 1 : 19 - place), height: size.height))
         }
+        case "middle", "wait", "waitmiddle":
+            guard page.session.runtime.lazyForEaches.contains(where: { $0.rowCount > 0 }) else { return nil }
+            if name != "wait" {
+                guard let scroll = largestScroll(), scroll.maxScrollOffset > 50 else { return nil }
+                let goal = scroll.maxScrollOffset * 0.4
+                while scroll.scrollOffset.y < goal - 1 {
+                    let before = scroll.scrollOffset.y
+                    scroll.scrollOffset.y = min(goal, before + 300)
+                    page.layout(size)
+                    if scroll.scrollOffset.y <= before { break }
+                }
+            }
+            let engine = page.session.engine, waits = name != "middle"
+            return { index in
+                let place = index % 20
+                engine.visibleReflowOnly = waits
+                page.layout(CGSize(width: size.width - 3 * CGFloat(place < 10 ? place + 1 : 19 - place), height: size.height))
+                guard waits, index % 10 == 9 else { return }
+                engine.visibleReflowOnly = false
+                if engine.takeDeferredResize() { page.layout(CGSize(width: size.width - 3 * CGFloat(place < 10 ? place + 1 : 19 - place), height: size.height)) }
+            }
         case "height": return { index in
             let place = index % 20
             page.layout(CGSize(width: size.width, height: size.height - 3 * CGFloat(place < 10 ? place + 1 : 19 - place)))
         }
         case "scroll":
-            var scroll: Element?
-            func walk(_ e: Element) {
-                if e.kind == .scroll, e.maxScrollOffset > scroll?.maxScrollOffset ?? 0 { scroll = e }
-                for child in e.children { walk(child) }
-            }
-            walk(page.session.runtime.root)
-            guard let scroll, scroll.maxScrollOffset > 50 else { return nil }
+            guard let scroll = largestScroll(), scroll.maxScrollOffset > 50 else { return nil }
             let step = min(300, scroll.maxScrollOffset / 10)
             return { index in
                 let place = index % 20
@@ -469,7 +513,7 @@ final class Opened {
     }
 }
 
-let operations = ["again", "width", "height", "scroll", "insert", "edit"]
+let operations = ["width", "scroll", "insert", "edit", "middle", "wait", "waitmiddle"]
 
 func now() -> UInt64 {
     var time = timespec()
@@ -478,38 +522,83 @@ func now() -> UInt64 {
 }
 
 func look(_ mock: String) throws {
+    if mock.hasPrefix("case:") {
+        let name = String(mock.dropFirst(5))
+        for operation in operations { try look(try sized(name), name, "case", 0, operation) }
+        for (usual, waiting) in [("width", "wait"), ("middle", "waitmiddle")] {
+            let first = try sized(name), second = try sized(name)
+            if let one = first.operation(usual), let other = second.operation(waiting) { compare(first, one, second, other, [name, "case", "0", waiting]) }
+        }
+        return
+    }
     let named = fields(try parsed(mock)["scenarios"]).keys.sorted()
-    let label = mock.split(separator: "/").last!.dropLast(".mock.json".count)
-    for scenario in named.isEmpty ? [""] : Array(named.prefix(8)) {
+    let label = String(mock.split(separator: "/").last!.dropLast(".mock.json".count))
+    for scenario in named.isEmpty ? [""] : Array(named.prefix(2)) {
         for rows in [0, 60] {
-            guard let opened = try? Place(path: mock, scenario: scenario, rows: rows).open() else {
+            guard (try? Place(path: mock, scenario: scenario, rows: rows).open()) != nil else {
                 note("look", "\(label)\t\(scenario)\t\(rows)\tfailed")
                 continue
             }
-            let page = opened.page, ruler = page.ruler, engine = page.session.engine
             for name in operations {
-                guard let run = opened.operation(name) else { continue }
-                for index in 0..<20 { run(index) }
-                var best = UInt64.max
-                for _ in 0..<4 {
-                    let before = now()
-                    for index in 0..<20 { run(index) }
-                    best = min(best, now() - before)
-                }
-                ruler.records = true
-                (ruler.calls, ruler.last) = (0, [:])
-                let measured = engine.measureCount, placed = engine.placeCount
-                var most = 0
-                for index in 0..<20 {
-                    ruler.last = [:]
-                    run(index)
-                    most = max(most, ruler.last.values.max() ?? 0)
-                }
-                ruler.records = false
-                let columns = [Int(best / 20), page.elements, engine.measureCount - measured, engine.placeCount - placed, ruler.calls, most].map(String.init)
-                note("look", ([String(label), scenario, String(rows), name] + columns + [page.session.runtime.exceeded ?? "no"]).joined(separator: "\t"))
+                guard let opened = try? Place(path: mock, scenario: scenario, rows: rows).open() else { continue }
+                try look(opened, label, scenario, rows, name)
+            }
+            for (usual, waiting) in [("width", "wait"), ("middle", "waitmiddle")] {
+                guard let first = try? Place(path: mock, scenario: scenario, rows: rows).open(), let second = try? Place(path: mock, scenario: scenario, rows: rows).open(),
+                      let one = first.operation(usual), let other = second.operation(waiting) else { continue }
+                compare(first, one, second, other, [label, scenario, String(rows), waiting])
             }
         }
+    }
+}
+
+func sized(_ name: String) throws -> Opened {
+    let record = fields(list(try document("cases.json", "cases")).first { fields($0)["name"]?.asString == name }!)
+    let answers = fields(record["libraries"]), size = size(record)
+    let page = try Page(Compiled(record["document"]!.asString!), state: fields(record["state"]), answers: answers, size: size)
+    for step in list(record["setup"]).map(Step.init) { page.perform(step); page.layout() }
+    return Opened(page: page, answers: answers.mapValues(answer), size: size)
+}
+
+/// The window step by step with every row laid out and with the rows outside it left for later.
+func compare(_ first: Opened, _ one: (Int) -> Void, _ second: Opened, _ other: (Int) -> Void, _ label: [String]) {
+    var different: [Int] = []
+    var example = ""
+    for index in 0..<40 {
+        one(index)
+        other(index)
+        let usual = first.shown(), waiting = second.shown()
+        guard usual != waiting else { continue }
+        different.append(index)
+        if example.isEmpty { example = "\(usual.count)/\(waiting.count) " + (zip(usual, waiting).first { $0 != $1 }.map { "\($0) <> \($1)" } ?? "") }
+    }
+    note("compare", (label + [String(different.count), different.map(String.init).joined(separator: ","), String(example.replacing("\n", with: " ").replacing("\t", with: " ").prefix(200))]).joined(separator: "\t"))
+}
+
+func look(_ opened: Opened, _ label: String, _ scenario: String, _ rows: Int, _ name: String) throws {
+    let page = opened.page, ruler = page.ruler, engine = page.session.engine
+    do {
+        guard let run = opened.operation(name) else { return }
+        for index in 0..<20 { run(index) }
+        var best = UInt64.max
+        for _ in 0..<4 {
+            let before = now()
+            for index in 0..<20 { run(index) }
+            best = min(best, now() - before)
+        }
+        ruler.records = true
+        (ruler.calls, ruler.last) = (0, [:])
+        let measured = engine.measureCount, placed = engine.placeCount
+        var most = 0, repeated = 0
+        for index in 0..<20 {
+            (ruler.last, ruler.widths, ruler.kept) = ([:], [:], [])
+            run(index)
+            repeated += ruler.widths.values.reduce(0) { $0 + $1 - 1 }
+            most = max(most, ruler.last.values.max() ?? 0)
+        }
+        ruler.records = false
+        let columns = [Int(best / 20), page.elements, engine.measureCount - measured, engine.placeCount - placed, ruler.calls, most, repeated].map(String.init)
+        note("look", ([String(label), scenario, String(rows), name] + columns + [page.session.runtime.exceeded ?? "no"]).joined(separator: "\t"))
     }
 }
 
@@ -519,7 +608,7 @@ func mocks() -> [String] {
 }
 
 func survey() throws {
-    let all = mocks()
+    let all = mocks() + list(try document("cases.json", "cases")).compactMap { fields($0)["name"]?.asString }.map { "case:" + $0 }
     let lock = NSLock()
     nonisolated(unsafe) var next = 0
     DispatchQueue.concurrentPerform(iterations: 4) { _ in
@@ -544,8 +633,7 @@ func survey() throws {
 func chosen(_ line: String) -> Workload {
     let parts = line.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
     return Workload(parts.joined(separator: "~"), iterations: 20) {
-        let mock = mocks().first { $0.hasSuffix("/" + parts[0] + ".mock.json") }!
-        let opened = try Place(path: mock, scenario: parts[1], rows: Int(parts[2])!).open()
+        let opened = parts[1] == "case" ? try sized(parts[0]) : try Place(path: mocks().first { $0.hasSuffix("/" + parts[0] + ".mock.json") }!, scenario: parts[1], rows: Int(parts[2])!).open()
         let run = opened.operation(parts[3])!
         for index in 0..<60 { run(index) }
         return { index in
