@@ -1,34 +1,3 @@
-phone type phoneNumber
-countries open
-countries event open~FR
-countries scroll page
-language push data
-root push data
-root-search open
-root-search type search
-sessions push data
-blocked scroll page
-proxies open
-proxies push proxy.servers
-peers open
-peers event togglePeer~1
-peers type any
-share open
-share scroll page
-share tap peer:300
-group-members open
-group-members scroll page
-group-members tap 21014
-storage-revealed tap category.photos
-storage-chats scroll page
-storage-chats push chats
-media-grid open
-media-grid scroll page
-media scroll page
-shortcuts-picker type command_search
-settings.shortcuts tap toggle_camera
-folder open
-folder push data
-settings.privacy push data
-settings.username type name
-settings.selectcolor open
+chats select latin
+chats select cyrillic
+chats select ascii

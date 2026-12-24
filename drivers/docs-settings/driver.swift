@@ -399,6 +399,7 @@ func medium(_ index: Int, _ kind: String) -> Value {
 }
 
 let big: [Doc] = [
+    Doc(id: "chats", folder: data, file: "storage.chats", scenario: "editing", state: ["chats": chats("latin", selected: 0)]),
     Doc(id: "phone", folder: auth, file: "auth.phone", state: ["data": phoneData, "country": countries[2], "dialing": ["code": "971", "patterns": ["XX XXX XXXX"], "prefixes": []]],
         queries: ["5", "50", "501", "501 2", "501 23", "501 234"], prepare: { $0.handle("change", [.string("data")]) }),
     Doc(id: "phone-code", folder: auth, file: "auth.phone", state: ["data": phoneData], queries: ["+", "+4", "+44", "+4", "+7", "+77"], prepare: { $0.handle("change", [.string("data")]) }),
