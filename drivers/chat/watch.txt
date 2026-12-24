@@ -1,0 +1,46 @@
+LoomRuntime\.handle\(
+LoomLayoutSession\.layout\(
+LoomLayoutSession\.flush\(
+^LayoutEngine\.layout\(
+LoomLayoutSession\.settleVisibleRows
+LoomRuntime\.eval\(
+Kernel\.run\(
+Kernel\.slowStep
+Kernel\.runLoop|Kernel\.loop
+KernelCompiler\.
+static VM\.
+^static VM\.formatBuiltin
+LoomRuntime\.set\(slot
+LoomRuntime\.updateProps
+LoomRuntime\.reconcile
+LoomRuntime\.instantiate|LoomRuntime\.build
+LoomRuntime\.realize
+LoomRuntime\.changedKeys|LazyEdit
+recordPatch
+static Value\.==|Value\.isEqual|__derived_enum_equals
+Value\.hash|Hasher\.
+LoomShape
+LoomRecord\.
+LoomRecord\.subscript
+mergeRecord|spread
+^Style\.|Style\.apply
+AttributeValue|resolveStyle
+static ColorRef\.
+LoomFormatters|LoomLocaleFormatters
+localized|LoomPlural|l10n
+String\.lowercased|lowercased\(
+String\.replacing|replacingOccurrences
+StringProtocol\.|NSString|_ObjectiveCBridgeable
+^String\.count\.getter|_characterStride|_opaqueCharacterStride
+_stringCompareInternal|_StringGuts
+Dictionary\.|_NativeDictionary
+Array\.append|_ArrayBuffer|reserveCapacity
+swift_allocObject|malloc|_int_malloc
+swift_release|swift_retain
+^free$|_int_free|cfree
+outlined copy of Value|outlined consume of Value|outlined destroy|outlined init
+swift_beginAccess|swift_endAccess
+Ruler\.measureText
+LoomRuntime\.updateElement
+accessibility|Accessibility
+Pages|LoomHeaderPins|LoomAppearanceTracker
