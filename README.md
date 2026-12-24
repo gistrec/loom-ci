@@ -66,3 +66,18 @@ Optional files beside the driver:
 
 - `files.txt`: one `owner/repo/SHA/path` per line. The file or folder lands in the working folder of the driver under its last name.
 - `watch.txt`: one regular expression per line over function names. The report gives the cost of each group.
+
+## Counting whole LoomDesktop frames
+
+`count-desktop.yml` packages LoomDesktop from two Loom commits with upstream's `package.sh`, plays scenes of LoomLayoutBench in Xvfb under Callgrind and compares the instructions of one frame. The commits may be in upstream or in my fork.
+
+```sh
+gh workflow run count-desktop.yml -R gistrec/loom-ci --ref count-desktop -f id=NAME -f base=SHA -f head=SHA \
+  -f scenes=chat-rich-text,emoji-search-morph
+gh run download RUN -R gistrec/loom-ci -n result-count-desktop -D result
+```
+
+- `desktop_frames.c` starts the count before frame 0 and stops it after the last one, so the start, the 30 warm-up frames and the end of the bench are left out. It also gives Rust's hash maps a fixed seed.
+- `report.md` has the main thread, the whole process and the top functions of the main thread. The whole process includes Mesa's software renderer.
+- Each side of a scene is played twice. The run fails when the main thread differs by more than 1 % between two runs of one build.
+- Packages and the Rust dependencies are cached.

@@ -115,11 +115,11 @@ def plain_names(names):
     text = "\n".join(re.sub(r"\.llvm\.\d+$", "", name) for name in names) + "\n"
     for command in (["swift", "demangle", "--simplified"], ["c++filt"]):
         text = count.run(command, stdin=text)
-    return dict(zip(names, (re.sub(r"::h[0-9a-f]{16}$", "", name) for name in text.splitlines()), strict=True))
+    return dict(zip(names, (re.sub(r"::h[0-9a-f]{16}$|\[[0-9a-f]{12,16}\]", "", name) for name in text.splitlines()), strict=True))
 
 
 def renamed(profile, names):
-    """The hashes in the names of Rust functions change with each build. Functions with one plain name are added up."""
+    """The hashes in the names of Rust functions change with the version of a crate. Functions with one plain name are added up."""
     _, alone, calls = profile
     merged, between = {}, {}
     for name, cost in alone.items():
@@ -154,7 +154,8 @@ def compare(runs, frames):
     entry["repeatable"] = entry["noise"] <= LIMIT
     for kind in ("self", "inclusive"):
         base, head = costs["base"][kind], costs["head"][kind]
-        top = {name for side in (base, head) for name in sorted(side, key=side.get, reverse=True)[:TOP]}
+        callers = {name for side in runs for name, cost in costs[side][kind].items() if kind == "inclusive" and cost > 0.98 * runs[side][0][0][0]}
+        top = {name for side in (base, head) for name in sorted(side.keys() - callers, key=side.get, reverse=True)[:TOP]}
         entry[kind] = [{"function": name, "base": round(base.get(name, 0) / frames), "head": round(head.get(name, 0) / frames),
                         "recursive": kind == "inclusive" and any(count.recursive(name, costs[side]["calls"]) for side in costs)}
                        for name in sorted(top, key=lambda name: max(base.get(name, 0), head.get(name, 0)), reverse=True)]
@@ -194,7 +195,7 @@ def report(result):
         lines.append(f"| {scene} | {millions(base['main'])} | {millions(head['main'])} | {entry['main_percent']:+.2f} % | {entry['noise']:.2f} %{'' if entry['repeatable'] else ' TOO HIGH'} "
                      f"| {millions(base['process'])} | {millions(head['process'])} | {entry['process_percent']:+.2f} % | {max(base['process_spread'], head['process_spread']):.2f} % |")
     for scene, entry in result["scenes"].items():
-        for kind, title in (("self", "own instructions"), ("inclusive", "with the functions they call")):
+        for kind, title in (("self", "own instructions"), ("inclusive", "with the functions they call, without those above 98 %")):
             lines += ["", f"### {scene}: top functions of the main thread, {title}", "", "| Base | Share | Head | Function |", "|---:|---:|---:|---|"]
             for row in entry[kind]:
                 name = row["function"].replace("|", "\\|")
