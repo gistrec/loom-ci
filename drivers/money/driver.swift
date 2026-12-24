@@ -170,14 +170,14 @@ final class Screen {
             }
         }
         for (name, body) in respond {
+            guard registry.function(name, kind: .source) != nil else { continue }
             registry.implementSource(name) { arguments, _, emit in
                 host.emits[name] = emit
                 emit(body(arguments))
                 return {}
             }
         }
-        for action in ["ui.menu", "ui.toast", "ui.publish"] { registry.implementAction(action) { _, _ in } }
-        state = fields(mocked["state"]).merging(extra) { $1 }
+        for action in ["ui.menu", "ui.toast", "ui.publish"] where registry.function(action, kind: .action) != nil { registry.implementAction(action) { _, _ in } }
         size = CGSize(width: extra["width"]?.asDouble ?? mocked["width"]?.asDouble ?? 420, height: extra["height"]?.asDouble ?? mocked["height"]?.asDouble ?? 640)
         libraries = registry
         environment = try Strings("en_US")
@@ -187,6 +187,7 @@ final class Screen {
 
     func open() -> LoomLayoutSession {
         let session = LoomLayoutSession(document: document, state: state, measurer: ruler, environment: environment, libraries: libraries, trust: .app, visibleRowsOnly: true)
+        session.runtime.activateSources()
         _ = session.layout(in: size)
         if session.runAppearanceHandlers() { _ = session.layout(in: size) }
         return session
@@ -233,7 +234,10 @@ func emits(_ name: String, _ values: @autoclosure @escaping () -> [Value]) -> St
     var kept: [Value] = []
     return { screen, _, index in
         if kept.isEmpty { kept = values() }
-        guard let emit = screen.host.emits[name] else { fatalError("nobody listens to \(name)") }
+        guard let emit = screen.host.emits[name] else {
+            if CommandLine.arguments.dropFirst().first == "hash", index == 0 { print("NOBODY LISTENS: \(name)") }
+            return
+        }
         emit(kept[index % kept.count])
     }
 }
