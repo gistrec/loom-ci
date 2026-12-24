@@ -430,11 +430,12 @@ struct Survey {
                     kernels[tier] += 1
                     digests[tier].add(index)
                 }
-                guard let symbol = document.symbols?.exprs[Int32(index)], symbol.kind == .function else { continue }
+            }
+            for (function, uses) in Survey.shared(document.exprs) {
+                guard let symbol = document.symbols?.exprs[function] else { continue }
                 functions += 1
-                guard case .frame? = expression.code.first else { continue }
-                framed += 1
-                if Survey.storesInBranch(expression.code) { moved.append(symbol.name + (symbol.site?.file == url.path ? "" : "*")) }
+                framed += uses
+                moved.append(symbol.name + ":\(uses)" + (symbol.site?.file == url.path ? "" : "*"))
             }
             row = [document.exprs.count, instructions, document.encoded().count, functions, framed, kernels[0], kernels[1]].map(String.init) + digests.map { String($0.state, radix: 16) } + [moved.joined(separator: "+")]
         } catch {
@@ -442,16 +443,36 @@ struct Survey {
         }
     }
 
-    static func storesInBranch(_ code: [Instr]) -> Bool {
-        var end = 0
-        for (index, instruction) in code.enumerated() {
-            switch instruction {
-            case let .jumpIfFalse(target), let .shortCircuit(_, target), let .jump(target): end = max(end, Int(target))
-            case .store where index < end: return true
-            default: break
+    static func shared(_ exprs: [Expr]) -> [(Int32, Int)] {
+        var uses: [Int32: Int] = [:], bodies = Set<Int32>()
+        for expression in exprs {
+            for instruction in expression.code {
+                if case let .apply(f, 0) = instruction { uses[f, default: 0] += 1 }
+                if case let .each(_, f, _) = instruction { bodies.insert(f) }
             }
         }
-        return false
+        for body in bodies { for case let .apply(f, 0) in exprs[Int(body)].code { uses[f, default: 0] += 1 } }
+        var known: [Int32: (height: Int, iterates: Bool)?] = [:]
+        func work(_ f: Int32) -> (height: Int, iterates: Bool)? {
+            if let found = known[f] { return found }
+            known[f] = .some(nil)
+            var height = 0, iterates = false
+            for instruction in exprs[Int(f)].code {
+                let callee: Int32
+                switch instruction {
+                case .host, .call(.random, _), .call(.uuid, _), .call(.imageSize, _), .call(.symbolAvailable, _): return nil
+                case let .apply(g, _): callee = g
+                case let .each(_, g, _): callee = g; iterates = true
+                default: continue
+                }
+                guard let inner = work(callee), inner.height < 12 else { return nil }
+                height = max(height, inner.height + 1)
+                iterates = iterates || inner.iterates
+            }
+            known[f] = (height, iterates)
+            return (height, iterates)
+        }
+        return uses.filter { $0.value > 1 && work($0.key)?.iterates == true }.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
     }
 
     static func names() throws -> [String] {
