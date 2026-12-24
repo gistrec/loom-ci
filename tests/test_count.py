@@ -24,7 +24,7 @@ fn=(2)
 cfn=(3) item
 calls=2 0
 * 110
-cfn=(2)
+cfn=(4) read'2
 calls=1 0
 +0 20
 

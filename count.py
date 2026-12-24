@@ -60,7 +60,7 @@ def parse_callgrind(lines):
     def name(text):
         number, _, rest = text.partition(")")
         if rest:
-            names[number] = rest.strip()
+            names[number] = re.sub(r"'\d+$", "", rest.strip())
         return names[number]
 
     for line in lines:
@@ -262,7 +262,7 @@ def measure():
         alone, whole, calls = costs["base"]
         order = [function for function in sorted(whole, key=whole.get, reverse=True) if not WRAPPERS.match(function)][:TOP]
         entry["top"] = [{"function": function, "inclusive": round(whole[function] / iterations), "self": round(alone.get(function, 0) / iterations),
-                         "head_inclusive": round(costs["head"][1].get(function, 0) / iterations), "recursive": recursive(function, calls)} for function in order]
+                         "head_inclusive": round(costs["head"][1][function] / iterations) if function in costs["head"][1] else None, "recursive": recursive(function, calls)} for function in order]
         entry["watched"] = []
         plain = {side: dict(zip(costs[side][1], demangled(costs[side][1]))) for side in shas} if watched else {}
         for pattern in watched:
@@ -308,7 +308,7 @@ def report(result):
             mark = "≤ " if row["recursive"] else ""
             share = min(row["inclusive"] / total * 100, 100) if row["recursive"] else row["inclusive"] / total * 100
             function = row["function"].replace("|", "\\|")
-            lines.append(f"| {mark}{share:.1f} % | {row['self'] / total * 100:.1f} % | {row['head_inclusive']:,} | `{function[:220]}` |")
+            lines.append(f"| {mark}{share:.1f} % | {row['self'] / total * 100:.1f} % | {'gone' if row['head_inclusive'] is None else format(row['head_inclusive'], ',')} | `{function[:220]}` |")
         if entry["watched"]:
             lines += ["", "| Watched | Share of base | Base | Head | Functions found |", "|---|---:|---:|---:|---:|"]
         for row in entry["watched"]:
