@@ -66,3 +66,9 @@ Optional files beside the driver:
 
 - `files.txt`: one `owner/repo/SHA/path` per line. The file or folder lands in the working folder of the driver under its last name.
 - `watch.txt`: one regular expression per line over function names. The report gives the cost of each group.
+
+## Comparing one function
+
+`compare.yml` proves the speed-up of one function of Loom or of a telegram-macos package. The job `compare` counts the workloads of a driver on the base and the head, then gives the same random inputs to the base, the head and a mutant and counts the results and errors that differ. The jobs `mac` and `linux` run the chosen tests on the base and on the head.
+
+The driver is a folder in `drivers/` as above, and its Swift file calls `compare` from `drivers/Compare.swift`. `drivers/example` is one.

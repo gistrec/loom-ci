@@ -1,0 +1,110 @@
+name: compare
+run-name: ${{ inputs.id || 'compare' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        required: true
+      repo:
+        type: choice
+        required: true
+        options: [gistrec/Loom, gistrec/telegram-macos]
+      upstream:
+        type: choice
+        required: true
+        options: [TelegramMessenger/Loom, TelegramMessenger/telegram-macos]
+      base:
+        required: true
+      head:
+        required: true
+      mutant:
+        description: A commit that is wrong on purpose. The random inputs have to show it
+        required: true
+      package:
+        description: Folder in packages/ of telegram-macos, empty for Loom
+        default: ""
+      tests:
+        description: Regular expression over the tests that run on the base and on the head
+        required: true
+      driver:
+        description: Folder in drivers/
+        required: true
+      seeds:
+        description: Two numbers
+        required: true
+      inputs:
+        description: How many random inputs each seed gives
+        required: true
+  # A workflow outside the default branch can only be started by hand once it has run. This push does that and runs no job.
+  push:
+    branches: [compare]
+    paths: [.github/workflows/compare.yml]
+
+permissions:
+  contents: read
+
+env:
+  REPO: ${{ inputs.repo }}
+  UPSTREAM: ${{ inputs.upstream }}
+  BASE_SHA: ${{ inputs.base }}
+  HEAD_SHA: ${{ inputs.head }}
+  MUTANT_SHA: ${{ inputs.mutant }}
+  PACKAGE: ${{ inputs.package }}
+  TESTS: ${{ inputs.tests }}
+  DRIVER: ${{ inputs.driver }}
+  SEEDS: ${{ inputs.seeds }}
+  INPUTS: ${{ inputs.inputs }}
+  FILTER: .
+
+jobs:
+  compare:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: apt-get update -qq && apt-get install -y -qq python3 valgrind
+      - run: python3 -u compare.py prepare
+      - run: python3 -u compare.py build
+      - run: python3 -u compare.py measure
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: result-compare
+          path: out/
+
+  mac:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: xcode-27
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 -u compare.py tests
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: result-mac
+          path: out/
+
+  linux:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: command -v python3 || (apt-get update -qq && apt-get install -y -qq python3)
+      - run: python3 -u compare.py tests
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: result-linux
+          path: out/
