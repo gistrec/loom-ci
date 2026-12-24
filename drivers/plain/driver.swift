@@ -429,7 +429,10 @@ func changes() -> [Workload] {
                 _ = open(30) { _ in true }
                 for _ in 0..<2 { _ = open(updates, misses) }
                 return { _ in open(updates, misses) }
-            } digest: { session, digest in session.runtime.root.forEachDescendant { digest.add($0.style.text) } }
+            } digest: { session, digest in
+                digest.add(session.runtime.root.style.text)
+                session.runtime.root.forEachDescendant { digest.add($0.style.text) }
+            }
         }
     }
 }
