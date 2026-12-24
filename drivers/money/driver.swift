@@ -181,8 +181,14 @@ final class Screen {
         size = CGSize(width: extra["width"]?.asDouble ?? mocked["width"]?.asDouble ?? 420, height: extra["height"]?.asDouble ?? mocked["height"]?.asDouble ?? 640)
         libraries = registry
         environment = try Strings("en_US")
-        document = try LoomCompiler.compile(source, prelude: try LoomCompiler.PreparedPrelude(try preludeText()), libraries: registry,
+        let compiled = try LoomCompiler.compile(source, prelude: try LoomCompiler.PreparedPrelude(try preludeText()), libraries: registry,
                                             resources: LoomSVG.fileResolver(base: base), modules: LoomScreenBuild.moduleFiles(root: base), sourceID: url.path)
+        var start = fields(mocked["state"]).merging(extra) { $1 }
+        for source in compiled.sources where sources[compiled.functions[Int(source.function)]] != nil || respond[compiled.functions[Int(source.function)]] != nil {
+            start[compiled.state[Int(source.slot)].name] = nil
+        }
+        document = compiled
+        state = start
     }
 
     func open() -> LoomLayoutSession {
