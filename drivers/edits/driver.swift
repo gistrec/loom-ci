@@ -138,16 +138,6 @@ let identity = Workload("identity", iterations: 11) {
     }
 }
 
-var workloads = [identity]
-workloads += operations("empty", "", letter: "я")
-workloads += operations("ru12", message(russian, 12), letter: "я")
-workloads += operations("en12", message(english, 12), letter: "a")
-workloads += operations("ru300", message(russian, 300), letter: "я")
-workloads += operations("en300", message(english, 300), letter: "a")
-workloads += operations("emoji300", message(emoji, 300), letter: "я")
-workloads += operations("ru4000", message(russian, 4_000), letter: "я")
-workloads += operations("en4000", message(english, 4_000), letter: "a")
-
 while let low = mmap(nil, 64 << 20, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0), low != MAP_FAILED, UInt(bitPattern: low) < 1 << 32 {}
 let done = DispatchSemaphore(value: 0)
 let thread = Thread {
@@ -157,6 +147,15 @@ let thread = Thread {
     free(place)
     _ = text.utf16.index(text.startIndex, offsetBy: 200)
     guard text.utf16.count == utf16Length(text) else { fatalError("wrong length \(text.utf16.count)") }
+    var workloads = [identity]
+    workloads += operations("empty", "", letter: "я")
+    workloads += operations("ru12", message(russian, 12), letter: "я")
+    workloads += operations("en12", message(english, 12), letter: "a")
+    workloads += operations("ru300", message(russian, 300), letter: "я")
+    workloads += operations("en300", message(english, 300), letter: "a")
+    workloads += operations("emoji300", message(emoji, 300), letter: "я")
+    workloads += operations("ru4000", message(russian, 4_000), letter: "я")
+    workloads += operations("en4000", message(english, 4_000), letter: "a")
     do { try count(workloads) } catch { fatalError("\(error)") }
     done.signal()
 }
