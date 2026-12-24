@@ -1,0 +1,66 @@
+static LoomText\.substring
+static VM\.characterIndex
+static LoomRegex\.
+^static LoomBase64\.|base64
+localDayStart
+LoomFormatters\.formatDate
+LoomLocaleFormatters\.formatTemplate|LoomLocaleFormatters\.formatPattern
+LoomLocaleFormatters\.currencyName
+LoomLocaleFormatters\.compactNumber
+LoomLocaleFormatters\.shortTime
+LoomLocaleFormatters\.formatUnits|LoomLocaleFormatters\.unitsDigits
+LoomLocaleFormatters\.parts
+^static LoomUnicode\.
+static ColorRef\.
+^String\.count\.getter|_characterStride|_opaqueCharacterStride
+NSString|NSRegularExpression|_ObjectiveCBridgeable
+DateFormatter
+^Calendar\.|_CalendarGregorian|_CalendarICU
+^TimeZone\.|TimeZoneCache|_TimeZone
+^Locale\.|LocaleCache|_LocaleICU
+LoomLayoutSession\.layout|LayoutEngine
+^StringProtocol\.trimmingCharacters
+Ruler\.measureText
+static VM\.formatBuiltin
+Calendar\.startOfDay
+Calendar\.date\(from
+Calendar\.component\(
+TimeZone\.secondsFromGMT
+^static LoomUnicode\.withoutSkinTone
+^static LoomUnicode\.normalizedEmoji
+^static LoomUnicode\.withSkinTone
+^static LoomUnicode\.glyphCount
+^static LoomUnicode\.fromCodepoints
+^static LoomSpans\.parse
+^static LoomMarkdown\.
+^static Kernel\.build|KCompiler
+LoomRecord\.init|LoomShape\.of
+mergeRecord
+static VM\.field\(
+static VM\.equal|Value\.==|static Value\.==
+static VM\.each
+static VM\.call\(
+Kernel\.(run|execute)
+static VM\.interpret
+ListProjection
+sortedItems
+LazyEdit
+LoomRuntime\.reconcile
+LoomRuntime\.reconcileLazy
+LoomRuntime\.updateProps|LoomRuntime\.evaluateProps
+LoomRuntime\.applyProp
+LoomRuntime\.instantiate
+LoomRuntime\.evaluateBind
+LoomRuntime\.handle
+buildStaticStyle|buildPropPlan|buildTree
+LoomText\.
+LoomLocaleFormatters\.
+LoomFormatters\.
+LoomStandardLibrary\.
+Unicode\.Scalar\.Properties|_swift_stdlib_get
+swift_retain|swift_release
+malloc|^_int_free|^free
+Hasher|SipHash
+LoomVector|LoomSVG
+LoomJSON
+LoomRuntimeLimits\.
