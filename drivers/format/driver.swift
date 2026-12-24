@@ -53,7 +53,7 @@ let counts = (0..<100).map { index -> Int in
 
 func call(_ name: String, _ expression: String, environment: @escaping () -> LoomEnvironment, inputs: [Value]) -> Workload {
     Workload(name, iterations: 20) {
-        let document = try LoomCompiler.compile("state values = []\nstate out = []\non run(list) { out = map(list, v => \(expression)) }\nText(\"\")")
+        let document = try LoomCompiler.compile("import format\nstate out = []\non run(list) { out = map(list, v => \(expression)) }\nText(\"\")")
         let runtime = LoomRuntime(document: document, environment: environment())
         let lists = [Value.list(inputs), Value.list(inputs.reversed())]
         return { index -> Value in
