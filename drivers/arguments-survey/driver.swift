@@ -85,6 +85,8 @@ final class Ruler: TextMeasurer {
     func imageSize(_ element: Element) -> CGSize { CGSize(width: 20, height: 20) }
 }
 
+let actions: [WritableKeyPath<Style, Int32?>] = [\.onAccessibilityAction, \.onAccessibilityAdjust, \.onAccessibilityPress, \.onAppear, \.onChange, \.onDisappear, \.onDoubleTap, \.onDrag, \.onDrop, \.onDropHover, \.onFlight, \.onFocus, \.onHover, \.onLink, \.onLongPress, \.onLook, \.onMagnify, \.onMenu, \.onMove, \.onPage, \.onPress, \.onRemove, \.onReveal, \.onRotate, \.onScroll, \.onScrub, \.onSwipe, \.onTap, \.onTextAction, \.onZoom, \.onZoomOut]
+
 func scan(_ element: Element, _ digest: inout Digest) {
     if element.kind == .bind {
         for child in element.children { scan(child, &digest) }
@@ -94,7 +96,7 @@ func scan(_ element: Element, _ digest: inout Digest) {
     digest.add(Double(element.frame.width)); digest.add(Double(element.frame.height))
     var style = element.style.snapshot
     digest.add(style.text)
-    if style.onTap != nil { style.onTap = 0 }
+    for action in actions where style[keyPath: action] != nil { style[keyPath: action] = 0 }
     digest.add(style.hashValue)
     for child in element.children { scan(child, &digest) }
     digest.add(0xE0 as UInt8)
