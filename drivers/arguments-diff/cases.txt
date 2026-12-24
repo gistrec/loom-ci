@@ -1,0 +1,305 @@
+### write-then-read
+component Row(d) { HStack { Text(d.name) Text(str(d.size)) Text(str(d.list)) }.onTap { n = n + 4; emit("got", d.size, d.name); other = d.size; emit("again", d.list) } }
+Row(d: info(n))
+### write-through-let
+component Row(d) {
+    let half = d.size / 2
+    HStack { Text(d.name) Text(str(d.size + half)) Text(str(d.list)) }.onTap { let step = 4; n = n + step; other = d.size * 10 + half; emit("got", half, d.size, step) }
+}
+VStack { for item in items { Text(str(item)) } Row(d: info(n)) }
+### write-late
+component Row(d) { HStack { Text(d.name) Text(str(d.size)) Text(str(d.list)) }.onTap { after(1) { emit("late", d.size); n = 1; emit("later", d.name) } n = n + 2; withAnimation(0.2) { flag.toggle(); other = d.on } } }
+Row(d: info(n))
+### write-in-loop
+component Row(d) { HStack { Text(d.name) Text(str(d.size)) Text(str(d.list)) }.onTap { for q, at in items { n = n + q; emit("q", q, at, d.size) } if d.size > 4 { emit("big", d.size) } else { n = 9; emit("small", d.size) } } }
+Row(d: info(n))
+### write-in-function
+func finish(d) { n = n + 1; emit("finish", d.size); bump(d.size); emit("finished", d.size) }
+component Row(d) { HStack { Text(d.name) Text(str(d.size)) Text(str(d.list)) }.onTap { finish(d) } }
+Row(d: info(n))
+### rows
+component Row(d) { HStack { Text(d.title) Text(str(d.v)) Text(str(d.mark)) }.onTap { rows[0].v = d.v + 5; emit("row", d.title, d.v, d.id) } }
+VStack { for it, i in slice(rows, 0, 6) key it.id { Row(d: titled(it)).padding(i) } }
+### lazy-rows
+component Row(d) { HStack { Text(d.title) Text(str(d.v)) Text(str(d.mark)) }.frame(height: 40).id("row-" + str(d.id)).onTap { n = d.id; emit("row", d.title, d.v) } }
+ScrollView { List(spacing: 0) { for it in rows key it.id { Row(d: titled(it)) } } }
+### lazy-grid
+component Cell(d) { VStack { Text(d.title) Text(str(d.v)) Text(str(d.mark)) }.frame(height: 90).onTap { n = d.id; emit("cell", d.title) } }
+ScrollView { LazyGrid(columns: 2, spacing: 4, rowSpacing: 6) { for it in rows key it.id { Cell(d: titled(it)).transition("fade") } } }
+### sticky
+component Head(d) { Text(d.title + str(d.v)).padding(d.v).frame(height: 30).sticky() }
+component Row(d) { HStack { Text(d.title) Text(str(d.v)) Text(str(d.mark)) }.frame(height: 60) }
+ScrollView { List(spacing: 0) { for it in rows key it.id { if it.head { Head(d: titled(it)) } else { Row(d: titled(it)) } } } }
+### section-grid
+component Head(d) { Text(d.title + str(d.v)).padding(d.v).section().sticky() }
+component Cell(d) { VStack { Text(d.title) Text(str(d.v)) Text(str(d.mark)) }.frame(height: 90) }
+ScrollView { LazyGrid(columns: 3) { for it in rows key it.id { if it.head { Head(d: titled(it)) } else { Cell(d: titled(it)) } } } }
+### nested
+component Inner(e, f) { HStack { Text(e.name) Text(str(e.size)) Text(f.name) Text(str(f.size)) Text(str(f.list)) }.onTap { n = n + 1; emit("inner", e.size, f.size) } }
+component Outer(d) { VStack { Text(d.name) Inner(e: d, f: info(d.size)) Inner(e: info(d.size + 1), f: d) } }
+Outer(d: info(n))
+### same-name
+component Inner(d) { HStack { Text(d.name) Text(str(d.size)) Text(str(d.list)) }.onTap { n = n + 1; emit("inner", d.size) } }
+component Outer(d) { VStack { Inner(d: info(d.size)) Text(d.name) Text(str(d.size)) }.onTap { n = 2; emit("outer", d.size) } }
+Outer(d: info(n))
+### slots
+component Card(d) { VStack { slot head(d.size) { Text("none") } Text(d.name) Text(str(d.size)) content } }
+VStack { let k = n * 2
+Card(d: info(k)) { slot head(size) { Text("head " + str(size) + str(k)).onTap { n = n + 1; emit("head", size, k) } } let m = k + 1
+Text(str(m)).onTap { emit("m", m, k); n = 7; emit("m", m, k) } } }
+### children-in-loop
+component Card(d) { VStack { Text(d.name) Text(str(d.size)) Text(str(d.list)) for x in d.list { Text(str(x)) } content } }
+VStack { for it, at in items { Card(d: info(it)) { Text(str(it) + "/" + str(at)).onTap { emit("child", it, at, n) } for z in items { Text(str(z + it + at)).onTap { emit("deep", z, it, at) } } } } }
+### slot-in-slot
+component Shell(d) { VStack { Text(d.name) Text(str(d.size)) Text(str(d.list)) content } }
+component Card(d) { Shell(d: info(d.size + 1)) { Text(d.name) Text(str(d.size)) content } }
+Card(d: info(n)) { let u = n + 1
+Text(str(u)).onTap { n = u; emit("u", u) } }
+### defaults
+component Card(d, e = info(d.size), f = map(d.list, x => x + d.size), g = mix(e.size, f)) { VStack { Text(d.name) Text(str(d.size)) Text(e.name) Text(str(e.size)) Text(str(f)) Text(str(g)) Text(str(count(f))) }.onTap { n = n + 1; emit("card", d.size, e.size, f, g) } }
+VStack { Card(d: info(n)) Card(d: info(n), e: info(2)) Card(d: info(n), g: 5) }
+### default-lambda-in-loop
+component Card(d, f = map(items, x => [x, d.size])) { VStack { for q in items { Text(str(filter(f, y => y[0] == q))) Text(str(f)) Text(d.name + str(d.size)) } } }
+VStack { for w in items { Card(d: info(w)) } }
+### record-fields
+component Show(r) { VStack { Text(str(r.a)).opacity(r.b) Text(str(r.sum)) Text(r.name) Text(str(r.c)) }.accessibility(r.name) }
+VStack { Show(r: wrap(rec)) Show(r: wrap([...rec, "a": n])) }
+### record-in-list
+component Show(r) { VStack { Text(str(r.v)) Text(r.title) Text(str(r.mark)) }.onTap { rows[1].v = r.v + 1; emit("v", r.v) } }
+VStack { Show(r: titled(rows[1])) for it in slice(rows, 0, 3) { Show(r: titled(it)) } }
+### hidden-reads
+component Row(d, show) { VStack { Text(d.name) Text(str(d.size)) if show { Text(str(d.list)).onTap { flag = false; emit("hide", d.on) } Text(str(d.rec)) } } }
+Row(d: info(n), show: flag)
+### only-hidden
+component Row(d, show) { VStack { Text("top") if show { Text(d.name) Text(str(d.size)) Text(str(d.list)) } } }
+Row(d: info(n), show: flag)
+### short-circuit
+component Row(d) { VStack { if flag && d.size > 2 { Text(d.name) } Text(str(flag || d.size)) Text(str(n == nil ? "none" : d.name)) Text(str(d.size)) } }
+Row(d: info(n))
+### nil-argument
+component Row(d) { VStack { Text(str(d.name ?? "none")) Text(str(d.size)) if d != nil { Text(str(d.list)) } } }
+Row(d: flag ? info(n) : nil)
+### transition-at-call
+component Row(d) { HStack { Text(d.name) Text(str(d.size)) Text(str(d.list)) } }
+VStack { if flag { Row(d: info(n)).transition("fade") } Text("end").onTap { withAnimation(0.3) { flag.toggle() } } }
+### transition-inside
+component Row(d) { HStack { Text(d.name) Text(str(d.size)) Text(str(d.list)) }.transition(d.size > 4 ? "fade" : "pop").animation(duration: d.size) }
+VStack { if flag { Row(d: info(n)) } Text("end").onTap { withAnimation(0.3) { flag.toggle(); n = n + 1 } } }
+### transition-two-views
+component Two(d) { Text(d.name).transition("fade") Text(str(d.size) + str(d.list)).transition("pop") }
+VStack(spacing: 7) { if flag { Two(d: info(n)) } Text("end").onTap { withAnimation(0.3) { flag.toggle() } } }
+### keyed-exit
+component Row(d) { HStack { Text(d.name) Text(str(d.size)) Text(str(d.list)) }.transition("grow|shrink") }
+VStack { for it in items key it { Row(d: info(it)) } Text("less").onTap { withAnimation(0.2) { items = [2] } } Text("more").onTap { withAnimation(0.2) { items = [5, 2, 1] } } }
+### matched
+component Pic(d) { Rect().frame(width: d.size * 10, height: d.size * 5).matchedGeometry("m-" + d.name) }
+VStack { if flag { Pic(d: info(n)) } else { HStack { Pic(d: info(n)) } } Text("end").onTap { withAnimation(0.3) { flag.toggle() } } }
+### identifiers
+import scroll
+component Row(d) { HStack { Text(d.title) Text(str(d.v)) Text(str(d.mark)) }.frame(height: 50).id("r-" + str(d.id)) }
+on jump(x) { scroll.to("r-11", "top", false); n = x }
+ScrollView { List { for it in rows key it.id { Row(d: titled(it)) } } }
+### id-override
+component Row(d) { HStack { Text(d.name) Text(str(d.size)) }.id("own-" + d.name).accessibility(d.name, role: "button", value: str(d.size)) }
+VStack { Row(d: info(n)) Row(d: info(n + 1)).id("call-" + str(n)) Row(d: info(2)).accessibility("mine").opacity(0.5) }
+### modifiers-at-call
+component Row(d) { HStack { Text(d.name) Text(str(d.size)) Text(str(d.list)) }.padding(d.size).opacity(d.size / 10).border("accent", d.size) }
+VStack { Row(d: info(n)).padding(3) Row(d: info(n)).opacity(0.5).border("card", 1).onTap { n = n + 1; emit("call", n) } }
+### tap-at-call
+component Inner(e) { HStack { Text(e.name) Text(str(e.size)) Text(str(e.list)) } }
+component Outer(d) { Inner(e: info(d.size)).onTap { n = 9; emit("outer", d.size) }.id("o" + d.name) }
+Outer(d: info(n))
+### two-way
+component Field(text, d) { VStack { TextField("p", text: text).onChange { emit("typed", newValue, d.size) } Text(d.name) Text(str(d.size)) } }
+component Switch(value, d) { HStack { Toggle(isOn: value).onChange { n = n + 1; emit("switched", newValue, d.size) } Text(d.name + str(d.size)) Text(str(d.list)) } }
+VStack { Field(text: $typed, d: info(count(typed))) Switch(value: $on, d: info(on ? 4 : 5)) Text(typed) }
+### field-routing
+component Search(hint, d) { VStack { Text(d.name) TextField(hint, text: $typed) Text(str(d.size)) Text(str(d.list)) } }
+Search(hint: "h", d: info(n)).onChange { emit("routed", newValue); n = 5 }.id("field")
+### slider
+component Level(value, d) { VStack { Slider(value: value, min: 0, max: 1) Text(d.name) Text(str(d.size)) Text(str(d.list)) } }
+Level(value: $amount, d: info(amount * 10))
+### plain-toggle
+component Item(d) { HStack { Text(d.name) Toggle(value: d.on).onChange { flag = newValue; emit("now", d.on, d.size) } Text(str(d.size)) } }
+Item(d: info(n))
+### views-in-row
+component Two(d) { Text(d.name) Text(str(d.size)) Text(str(d.list)) }
+VStack(spacing: 5) { HStack(spacing: 9) { Two(d: info(n)) Spacer() Two(d: info(2)) } ZStack { Two(d: info(n)) } Two(d: info(n)).padding(2) }
+### views-in-list
+component Two(d) { Text(d.title).frame(height: 30) Text(str(d.v) + str(d.mark)).frame(height: 20) }
+ScrollView { List(spacing: 3) { for it in rows key it.id { Two(d: titled(it)) } } }
+### growing
+component Bar(d) { HStack { Text(d.name).grow() Text(str(d.size)) Text(str(d.list)) }.fillWidth().grow() }
+component Gap(d) { Spacer().frame(height: d.size * d.size).opacity(d.size) }
+VStack { Bar(d: info(n)) Gap(d: info(n)) HStack { Gap(d: info(n)) Text("end") } }.frame(height: 300)
+### uuid
+func named(k) = ["id": uuid(k), "size": load(k)]
+func namedBelow(k) = [...named(k), "name": "x"]
+component Row(d) { VStack { Text(str(count(d.id))) Text(str(d.id == d.id)) Text(str(d.size)) if d.id == d.id { Text("same") } else { Text("different") } } }
+VStack { Row(d: named(n)) Row(d: namedBelow(n)) }
+### random
+func thrown(k) = ["value": random(k), "size": load(k)]
+component Row(d) { VStack { Text(str(d.value)) Text(str(d.value == d.value)) Text(str(d.size)) } }
+Row(d: thrown(n))
+### host
+component Row(d) { VStack { Text(str(d)) Text(str(d)).opacity(d == "x" ? 0 : 1) Text(str(d) + str(d)) } }
+Row(d: probe.next(n))
+### host-in-function
+component Row(d) { VStack { Text(str(d)) Text(str(d)) Text(str(d)) } }
+Row(d: ticking(n))
+### host-two-levels
+component Row(d) { VStack { Text(str(d)) Text(str(d)) Text(str(d)) } }
+VStack { Row(d: tickingBelow(n)) }
+### host-three-levels
+component Row(d) { VStack { Text(str(d.size)) Text(str(d.name)) Text(str(d.name)) } }
+Row(d: tickingDeep(n))
+### host-in-lambda
+func each(list) = map(list, x => str(x) + tickingBelow(x))
+component Row(d) { VStack { Text(str(d)) Text(str(d)) Text(str(count(d))) } }
+VStack { Row(d: each(items)) Row(d: map(items, x => tickingBelow(x))) Row(d: mix(load(n), probe.next(1))) }
+### host-in-branch
+func maybe(k) = k > 100 ? ticking(k) : str(load(k))
+component Row(d) { VStack { Text(str(d)) Text(str(d)) Text(str(d)) } }
+Row(d: maybe(n))
+### host-mutual
+func even(k) = k <= 0 ? probe.next(0) : odd(k - 1)
+func odd(k) = k <= 0 ? 0 : even(k - 1)
+component Row(d) { VStack { Text(str(d)) Text(str(d)) Text(str(d)) } }
+VStack { Row(d: even(n)) Row(d: odd(n)) }
+### higher-order
+func apply(list, body: fn) = map(list, x => body(x))
+component Row(d) { VStack { Text(str(d)) Text(str(d)) Text(str(count(d))) }.onTap { items.append(9); emit("d", d) } }
+VStack { Row(d: apply(items, x => load(x) + n)) Row(d: apply(items, x => tickingBelow(x))) }
+### steps untrusted
+component Row(d) { VStack { Text(str(d ?? "none")) Text(str(d) + str(d) + str(d) + str(d)) Text(str(d == nil)) } }
+VStack { Row(d: heavy(n * 60)) Row(d: heavy(n * 20)) Row(d: heavy(n * 900)) }
+### steps-trusted
+component Row(d) { VStack { Text(str(d ?? "none")) Text(str(d) + str(d) + str(d) + str(d)) Text(str(d == nil)) } }
+VStack { Row(d: heavy(n * 900)) Row(d: heavy(n * 5000)) }
+### recursion
+component Row(d) { VStack { Text(str(d)) Text(str(load(d))) Text(str(load(d) + load(d + 1))) } }
+VStack { Row(d: load(n * 5)) Row(d: load(n * 10)) Row(d: load(31)) }
+### on-change-of
+component Row(d) { VStack { Text(d.name) Text(str(d.size)) }.onChange(of: d.size) { emit("size", newValue, oldValue, d.size, d.name); other = newValue } }
+VStack { Row(d: info(n)) Text("up").onTap { n = n + 1; flag.toggle() } }
+### on-change-of-record
+component Row(d) { VStack { Text(d.name) Text(str(d.sum)) }.onChange(of: d) { emit("whole", newValue, oldValue) }.onChange(of: d.name) { emit("name", newValue) } }
+Row(d: wrap(rec))
+### appear
+component Row(d) { VStack { Text(d.name) Text(str(d.size)) Text(str(d.list)) }.onAppear { emit("appear", d.size); other = d.size + 1 }.onDisappear { emit("gone", d.size, d.name) } }
+VStack { if flag { Row(d: info(n)) } Text("end").onTap { n = n + 1; flag.toggle() } }
+### gestures
+component Row(d) { VStack { Text(d.name) Text(str(d.size)) }.onMenu { n = n + 1; emit("menu", d.size, x, y) }.onHover { emit("hover", d.name) }.onLongPress { n = 1; emit("long", d.size) }.onDrag { emit("drag", d.size) } }
+Row(d: info(n))
+### language quiet
+component Row(d) { VStack { Text(str(d)) Text(str(d) + str(other)).accessibility(str(d)) Text(str(d)).opacity(other) } }
+VStack { Row(d: spoken(n)) Row(d: formatNumber(load(n) * 1234.5)) Row(d: str(load(n)) + l10n("title")) }
+### formats quiet
+func money(k) = [str(load(k)), formatNumber(k * 1234.5), formatDate(1790000000 + k * 86400, "medium"), formatFileSize(k * 5000), plural(k, "one", "many")]
+component Row(d) { VStack { Text(str(d)) Text(str(d[1])) Text(str(d[2])) Text(str(d[3]) + str(other)) Text(str(d[4])) } }
+Row(d: money(n))
+### measured quiet
+func box(k) = ["size": text.measure("abc" + str(load(k)), 13), "name": str(k)]
+component Row(d) { VStack { Rect().frame(width: d.size[0], height: d.size[1]) Text(d.name) Text(str(d.size)).padding(other) } }
+VStack { Row(d: box(n)) Row(d: text.measure("abcd" + str(load(n)), 13)) }
+### replaced-library count:text.number
+func parsed(k) = str(load(k)) + "=" + str(text.number(str(k)))
+component Row(d) { VStack { Text(str(d)) Text(str(d)) Text(str(d)) } }
+VStack { Row(d: parsed(n)) Row(d: text.number(str(load(n)))) }
+### replaced-measure count:text.measure
+func box(k) = [load(k), text.measure(str(k), 13)]
+component Row(d) { VStack { Text(str(d)) Text(str(d)) Text(str(d)) } }
+Row(d: box(n))
+### list-in-argument
+component Tags(d) { HStack { for x, i in d.list { Text(str(x) + d.name).onTap { n = n + 1; emit("x", x, i, d.size, d.name) } } Text(str(d.size)) Text(str(count(filter(d.list, x => x != d.size)))) } }
+VStack { for w in items { Tags(d: info(w)) } }
+### rebound-list
+component Tags(list) { HStack { for x in list key x { Text(str(x)).onTap { items.append(count(list)); emit("t", x, list) } } Text(str(count(list))) Text(str(list)) } }
+Tags(list: map(items, x => load(x) + n))
+### segments
+component Tabs2(d) { VStack { Segments(titles: map(d.list, x => str(x)), selected: d.size).onChange { n = newValue; emit("tab", newValue, d.size) } Text(d.name) Text(str(d.size)) } }
+Tabs2(d: info(n))
+### scroll-bound
+state y = 0
+component Head(d) { VStack { Text(d.name) Text(str(d.size)) }.frame(height: max(20, 100 - d.size)).opacity(1 - d.size / 100) }
+VStack { Head(d: info(min(30, y / 10))) ScrollView(offset: $y) { VStack { for it in slice(rows, 0, 40) { Text(it.t).frame(height: 40) } } }.frame(height: 200) }
+### mask
+component Cut(d) { Rect().frame(width: 50, height: d.size * 5).mask { Text(d.name + str(d.size)) } }
+VStack { Cut(d: info(n)) Cut(d: info(n)).mask { Text(str(n)) } }
+### button
+component Go(d) { Button(d.name) { n = n + 1; emit("go", d.size) }.disabled(d.size > 6).id("b" + str(d.size)) }
+VStack { Go(d: info(n)) Go(d: info(n)).disabled(false) }
+### shadowed
+component Row(d) { VStack { Text(d.name) let d = d.size
+Text(str(d)) Text(str(d + 1)).onTap { n = n + 1; emit("d", d) } } }
+Row(d: info(n))
+### state-in-argument-of-row
+component Row(d, at) { HStack { Text(d.name) Text(str(d.size)) Text(str(at)) }.onTap { items = [3]; emit("row", d.size, at) } }
+VStack { for it, at in items key it { let w = it + n
+Row(d: info(w + at), at: at) if at > 0 { Row(d: info(it), at: w) } } }
+### unused-component-result
+component None(d) { if d.size > 100 { Text(d.name) } }
+VStack { None(d: info(n)) Text("only") HStack { None(d: info(n)) None(d: info(2)) } }
+### new-host-no-argument host
+VStack { Text(l10n("title")) Text(str(probe.next(1))) Text(formatNumber(1234.5) + str(other)) for it in slice(rows, 0, 6) key it.id { Text(it.t + l10n("row")).transition("fade") } }
+### new-host-argument host
+component Row(d) { HStack { Text(d.title) Text(d.title + str(d.v)) Text(str(d.mark)) }.transition("fade") }
+func named(r) = [...titled(r), "title": l10n(r.t) + formatNumber(load(4) * 1000.5)]
+ScrollView { List { for it in rows key it.id { Row(d: named(it)) } } }
+### unread-heavy-field
+func rich(k) = ["name": "n" + str(k), "size": k * 2, "heavy": heavy(k * 5000)]
+component Row(d) { VStack { Text(d.name) Text(str(d.size)) Text(d.name + str(d.size)).opacity(d.size) } }
+Row(d: rich(n))
+### unread-heavy-field-small untrusted
+func rich(k) = ["name": "n" + str(k), "size": k * 2, "heavy": heavy(k * 200)]
+component Row(d) { VStack { Text(d.name) Text(str(d.size)) Text(d.name + str(d.size)).opacity(d.size) } }
+Row(d: rich(n))
+### unread-heavy-after-lets untrusted
+func rich(k) {
+    let size = k * 2
+    let deep = heavy(k * 200)
+    return ["name": "n" + str(k), "size": size, "heavy": deep]
+}
+component Row(d) { VStack { Text(d.name) Text(str(d.size)) Text(d.name + str(d.size)).opacity(d.size) } }
+Row(d: rich(n))
+### unread-large-field
+func rich(k) = ["name": "n" + str(k), "size": k * 2, "a": range(k * 200000), "b": range(k * 200000)]
+component Row(d) { VStack { Text(d.name) Text(str(d.size)) Text(d.name + str(d.size)).opacity(d.size) } }
+Row(d: rich(n))
+### one-of-two-branches untrusted
+func rich(k) = k > 3 ? ["name": "big", "size": heavy(k * 300)] : ["name": "small", "size": k]
+component Row(d) { VStack { Text(d.name) Text(d.name).opacity(0.5) Text(str(d.name)) } }
+Row(d: rich(n))
+### deep-calls
+func down(k, d) = k <= 0 ? d : down(k - 1, d)
+component Row(d) { VStack { Text(str(d)) Text(str(down(20, d))) Text(str(down(25, down(3, d)))) } }
+VStack { Row(d: down(28, n)) Row(d: down(31, n)) Row(d: down(33, n)) }
+### await
+component Row(d) { VStack { Text(d.name) Text(str(d.size)) Text(str(d.list)) }.onTap { let before = d.size; n = n + 1; let back = await probe.ask(d.size); emit("back", back, before, d.size); n = n + 1; let again = await probe.ask(d.name); emit("again", again, d.size); other = d.size } }
+VStack { for it in items key it { Row(d: info(n + it)) } Text(str(other)) }
+### exclusive
+component Row(d) { VStack { Text(d.name) Text(str(d.size)) Text(str(d.list)) }.onTap(exclusive: true) { flag.toggle(); let back = await probe.ask(d.on); emit("back", back, d.on, d.size) } }
+Row(d: info(n))
+### every
+state job = nil
+component Row(d) { VStack { Text(d.name) Text(str(d.size)) Text(str(d.list)) }.onTap { job.cancel(); job = every(2) { n = n + 1; emit("tick", d.size) }; debounce("k", 1) { emit("still", d.size, d.name) } } }
+Row(d: info(n))
+### inline-for
+component Row(d) { VStack { inline for i in [0, 1, 2] { Text(d.name + str(i)).onTap { n = n + i; emit("i", i, d.size) } } Text(str(d.size)) } }
+VStack { inline for w in [1, 2] { Row(d: info(n + w)) } }
+### typed
+type Info { size: int?, name: string }
+enum Tab { all, unread }
+func typed(k: int?) -> Info = ["size": load(k), "name": "n" + str(k)]
+component Row(d: Info, tab: Tab = .all) { VStack { Text(d.name) Text(str(d.size)) if tab == Tab.all { Text("all" + d.name) } }.onTap { n = 2; emit("d", d.size, tab) } }
+VStack { Row(d: typed(n)) Row(d: typed(n), tab: .unread) }
+### fits
+component Bar(d) { HStack { Text(d.name + d.name + d.name) Text(str(d.size)) Text(str(d.list)) } }
+VStack { ViewThatFits { Bar(d: info(n * 1000000)) Text("short") } Pager(selection: $n) { Bar(d: info(1)) Bar(d: info(2)) } }.fillWidth()
+### many-parameters
+component Row(a, b, c, d, e, f) { VStack { Text(str(a) + str(b)) Text(str(a) + str(c)) Text(str(b) + str(d)) Text(str(c) + str(e)) Text(str(d) + str(f)) Text(str(e) + str(f)) for q in items { Text(str(map(items, x => x + q + f + a))) } }.onTap { emit("all", a, b, c, d, e, f); n = n + 1; emit("all", a, b, c, d, e, f) } }
+VStack { for p in items { Row(a: load(n) + p, b: load(n + 1), c: map(items, x => load(x) + p), d: load(p + 3), e: load(p) * 2, f: load(n) * p) } }
+### keyed-items
+component Bars(d) { VStack { for x, i in d.list key x.id { Text(x.t).id(str(x.id)).transition("fade").onTap { emit("x", x.id, i, count(d.list)) } } Text(str(count(d.list))) Text(d.name) } }
+func shownRows(k) = ["list": filter(rows, r => r.id % 2 == k % 2 && r.id < 14), "name": "k" + str(load(k))]
+Bars(d: shownRows(n))
