@@ -1,7 +1,9 @@
 import pathlib
 import re
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import compare
@@ -33,13 +35,29 @@ class CompareTests(unittest.TestCase):
     def test_every_listed_test_is_in_one_chunk(self):
         lines = [f"ATests.Case{n}/test{m}" for n in range(300) for m in range(20)] + ["ATests.free()", "BTests.One/testA"]
         listing = "Building for debugging...\n" + "\n".join(lines) + "\n"
-        found = compare.chunks(listing, ".")
+        found = compare.chunks(compare.picked(listing, "."))
         self.assertGreater(len(found), 1)
         for line in lines:
             self.assertEqual(sum(re.search(pattern, line) is not None for pattern in found), 1, line)
         self.assertLess(max(sum(len(line) + 1 for line in lines if re.search(pattern, line)) for pattern in found), 100_000)
-        self.assertEqual(compare.chunks(listing, r"BTests\."), [r"^(BTests\.One)(/|$)"])
-        self.assertEqual(compare.chunks(listing, r"CTests\."), [])
+        self.assertEqual(compare.chunks(compare.picked(listing, r"BTests\.")), [r"^(BTests\.One)(/|$)"])
+        self.assertEqual(compare.chunks(compare.picked(listing, r"CTests\.")), [])
+
+    def test_a_test_that_a_crash_kept_from_running_is_named(self):
+        with tempfile.TemporaryDirectory() as box:
+            box = pathlib.Path(box)
+            tree = compare.Tree(box, box, "gistrec/Loom", ".", "")
+            listing = "ATests.One/testA\nATests.One/testB\nATests.One/testC\nATests.free()\n"
+
+            def play(command, stdout=None, **options):
+                if "--filter" in command:
+                    stdout.write("◇ Test run started.\n◇ Test free() started.\n✔ Test free() passed after 0.1 seconds.\nTest Case 'One.testA' started\nTest Case 'One.testA' passed\nTest Case 'One.testB' started\nFatal error\n")
+                    stdout.flush()
+                return mock.Mock(returncode=1 if "--filter" in command else 0)
+
+            with mock.patch.object(compare.subprocess, "run", play), mock.patch.object(compare.check, "run", lambda *a, **o: mock.Mock(stdout=listing)):
+                found = tree.test("base")
+        self.assertEqual((found["passed"], found["failed"], found["not_run"]), (["One.testA", "free()"], ["One.testB"], ["One.testC"]))
 
 
 if __name__ == "__main__":
