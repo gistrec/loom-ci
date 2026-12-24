@@ -21,7 +21,7 @@ def side(label, text, generated=None, **states):
 
 
 def suite(**targets):
-    return {"build_exit": 0, "targets": {name: {"exit": 0, "passed": [], "failed": [], "skipped": [], "not_run": [], "listed": sum(len(names) for names in result.values() if isinstance(names, list)), **result}
+    return {"build_exit": 0, "declared": list(targets), "targets": {name: {"exit": 0, "passed": [], "failed": [], "skipped": [], "not_run": [], "listed": sum(len(names) for names in result.values() if isinstance(names, list)), **result}
                                          for name, result in targets.items()}}
 
 
@@ -103,6 +103,29 @@ class SuiteTests(PartCase):
         self.assertEqual(cp.target_result(listed, text, 0)["not_run"], ["S.testB", "1 Swift Testing tests"])
         self.assertEqual(cp.target_result(listed, text + "◇ Test one() started.\n✔ Test one() passed after 0.1 seconds.\n", 0)["not_run"], ["S.testB"])
 
+    def test_the_start_of_a_run_is_not_a_test(self):
+        text = "\x1b[34m◇ Test run started.\x1b[0m\n◇ Test a() started.\n✔ Test a() passed after 0.1 seconds.\n✔ Test run with 1 test passed after 0.1 seconds.\n"
+        result = cp.target_result({"xctest": set(), "swift_testing": 1}, text, 0)
+        self.assertEqual((result["passed"], result["failed"], result["not_run"]), (["a()"], [], []))
+
+    def test_objective_c_tests_are_read_from_the_source(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (pathlib.Path(folder) / "A.mm").write_text("@interface Case : XCTestCase\n@end\n@interface Helper : NSObject\n@end\n@implementation Case {\n}\n- (void)setUp {\n}\n- (void)testA {\n}\n"
+                                                       "- (void)test:(int)x {\n}\n@end\n@implementation Helper\n- (void)testB {\n}\n@end\n")
+            self.assertEqual(cp.objective_c_tests(pathlib.Path(folder)), {"Case.testA"})
+
+    def test_a_target_whose_tests_are_not_found(self):
+        found = suite(T={"passed": ["S.a"]})
+        self.judge(found, {**found, "declared": ["T", "New"]})
+        self.assertEqual(self.codes(), ["empty_test_target"])
+        self.part.data["errors"].clear()
+        self.judge({**found, "declared": ["T", "New"]}, {**found, "declared": ["T", "New"]})
+        self.assertEqual((self.codes(), self.codes("upstream")), ([], ["empty_test_target"]))
+
+    def test_build_errors_without_warnings(self):
+        text = "a.swift:1:2: error: broken\nb.swift:1:2: warning: use archived:error: instead\nerror: no such module 'X'\nld: Undefined symbols:\n"
+        self.assertEqual(cp.build_errors(text), ["a.swift:1:2: error: broken", "error: no such module 'X'", "ld: Undefined symbols:"])
+
     def judge(self, base, head):
         cp.mac_verdict(self.part, base, head)
 
@@ -167,7 +190,7 @@ class LinuxTests(PartCase):
         self.judge(linked={"exit": 0, "ran": False, "errors": ["x"]})
         self.judge(suite_={"build_exit": 1, "targets": {}, "build_errors": ["error: y"]})
         self.judge(suite_=suite(DemoTests={"failed": ["S.a"], "not_run": ["S.b"]}))
-        self.judge(suite_=suite())
+        self.judge(suite_={**suite(), "declared": ["DemoTests"]})
         self.assertEqual(self.codes(), ["build", "empty_test_target", "failed", "link", "no_tests", "not_run"])
 
     def test_manifest_as_on_the_mac(self):

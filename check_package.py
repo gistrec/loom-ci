@@ -342,13 +342,38 @@ def split_list(text):
 
 def target_result(listed, text, code):
     """The outcomes of one test target, with the listed tests that never finished."""
+    # check.py takes the line "Test run started." for a test named run that never ends.
+    text = re.sub(r"^.*\bTest run started\.\s*$", "", check.ANSI.sub("", text), flags=re.M)
     outcome = check.parse_tests(text, code)
     missing = sorted(listed["xctest"] - {name for key in ("passed", "failed", "skipped") for name in outcome[key]})
     # Two suites may have a test with the same name, and the output names no suite. So these are counted.
-    finished = sum(bool(match) and match[2] != "started" for match in map(check.SWIFT_TESTING.search, check.ANSI.sub("", text).splitlines()))
+    finished = sum(bool(match) and match[2] != "started" for match in map(check.SWIFT_TESTING.search, text.splitlines()))
     if finished < listed["swift_testing"]:
         missing.append(f"{listed['swift_testing'] - finished} Swift Testing tests")
     return {**outcome, "not_run": missing, "listed": len(listed["xctest"]) + listed["swift_testing"]}
+
+
+def objective_c_tests(folder):
+    """The XCTest methods of a test target in Objective-C, which `swift test list` leaves out."""
+    found = set()
+    for path in sorted([*folder.rglob("*.m"), *folder.rglob("*.mm")]):
+        text = path.read_text(errors="replace")
+        cases = set(re.findall(r"@interface\s+(\w+)\s*:\s*XCTestCase", text))
+        for name, body in re.findall(r"@implementation\s+(\w+)(.*?)^@end", text, re.S | re.M):
+            if name in cases:
+                found |= {f"{name}.{test}" for test in re.findall(r"^-\s*\(void\)\s*(test\w*)\s*\{", body, re.M)}
+    return found
+
+
+def objective_c_command(place, environment, names):
+    """`swift test` can't select these tests, so xctest itself runs their classes."""
+    folder = pathlib.Path(check.run(["swift", "build", "--show-bin-path", *place], env=environment).stdout.strip())
+    bundles = sorted(folder.glob("*.xctest"))
+    if len(bundles) != 1:
+        raise SystemExit(f"check: {len(bundles)} test bundles in {folder}")
+    platform_folder = check.run(["xcrun", "--sdk", "macosx", "--show-sdk-platform-path"]).stdout.strip()
+    libraries = {"DYLD_FRAMEWORK_PATH": platform_folder + "/Developer/Library/Frameworks", "DYLD_LIBRARY_PATH": platform_folder + "/Developer/usr/lib"}
+    return [check.run(["xcrun", "--find", "xctest"]).stdout.strip(), "-XCTest", ",".join(sorted({name.split(".")[0] for name in names})), str(bundles[0])], {**environment, **libraries}
 
 
 def run_suite(tree, label, build_flags=(), environment=None):
@@ -369,11 +394,22 @@ def run_suite(tree, label, build_flags=(), environment=None):
     (tree.out / f"{label}-list.log").write_text(listing.stdout + listing.stderr)
     if listing.returncode:
         raise SystemExit(f"check: swift test list on the {label} exited {listing.returncode}\n{listing.stderr[-1500:]}")
-    for name, listed in sorted(split_list(listing.stdout).items()):
+    targets = split_list(listing.stdout)
+    suite["declared"] = []
+    for target in dumped(tree.package, environment)["targets"]:
+        if target["type"] == "test":
+            suite["declared"].append(target["name"])
+            names = objective_c_tests(tree.package / (target.get("path") or f"Tests/{target['name']}")) if sys.platform == "darwin" else set()
+            if names and target["name"] not in targets:
+                targets[target["name"]] = {"xctest": names, "swift_testing": 0, "objective_c": True}
+    for name, listed in sorted(targets.items()):
         log = tree.out / f"{label}-{name}.log"
+        command, variables = ["swift", "test", "--skip-build", *place, "--filter", f"^{name}\\."], environment
+        if listed.get("objective_c"):
+            command, variables = objective_c_command(place, environment, listed["xctest"])
         with open(log, "w") as stream:
             try:
-                code = subprocess.run(["swift", "test", "--skip-build", *place, "--filter", f"^{name}\\."], cwd=tree.root, env=environment, stdout=stream, stderr=subprocess.STDOUT, timeout=TEST_SECONDS).returncode
+                code = subprocess.run(command, cwd=tree.root, env=variables, stdout=stream, stderr=subprocess.STDOUT, timeout=TEST_SECONDS).returncode
             except subprocess.TimeoutExpired:
                 code = 124
         result = suite["targets"][name] = target_result(listed, log.read_text(errors="replace"), code)
@@ -382,7 +418,7 @@ def run_suite(tree, label, build_flags=(), environment=None):
 
 
 def build_errors(text):
-    lines = [line.strip() for line in check.ANSI.sub("", text).splitlines() if re.search(r"\berror:|undefined (?:reference|symbol)|Undefined symbols", line)]
+    lines = [line.strip() for line in check.ANSI.sub("", text).splitlines() if re.search(r"(?:^|\s)(?:fatal )?error: |undefined (?:reference|symbol)|Undefined symbols", line) and " warning: " not in line]
     return list(dict.fromkeys(lines))[:40]
 
 
@@ -403,6 +439,9 @@ def mac_verdict(part, base, head):
         part.error("build", f"the head does not build on the Mac: {'; '.join(head['build_errors'][:5])}")
     if base["build_exit"] or head["build_exit"]:
         return
+    empty = {suite: set(record["declared"]) - record["targets"].keys() for suite, record in (("base", base), ("head", head))}
+    for name in sorted(empty["head"]):
+        (part.upstream if name in empty["base"] else part.error)("empty_test_target", f"{name} is in the manifest and none of its tests was found")
     before, after = outcomes(base), outcomes(head)
     if "passed" not in after.values():
         part.error("no_tests", "no test passed on the Mac")
@@ -525,9 +564,8 @@ def linux_verdict(part, expected, manifest, suite, linked):
         part.error("link", f"a program with every module of the package does not link or run: {'; '.join(linked['errors'][:5])}")
     if suite["build_exit"]:
         return
-    declared = {target["name"] for target in manifest["targets"] if target["type"] == "test"}
-    for name in sorted(declared - suite["targets"].keys()):
-        part.error("empty_test_target", f"{name} is in the Linux manifest and has no test")
+    for name in sorted(set(suite["declared"]) - suite["targets"].keys()):
+        part.error("empty_test_target", f"{name} is in the Linux manifest and none of its tests was found")
     found = outcomes(suite)
     if "passed" not in found.values():
         part.error("no_tests", "no test passed on Linux")
