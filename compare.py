@@ -166,12 +166,21 @@ def measure():
     print(text)
 
 
-def chunks(listing, pattern):
-    """Filters that together pick every listed test whose target the pattern picks. SwiftPM hands the names of all picked tests to one command, and Linux refuses an argument over 128 KB."""
+def picked(listing, pattern):
+    """The tests of `swift test list` that the pattern picks."""
+    return [line for line in listing.splitlines() if re.match(r"\w+\.", line) and re.search(pattern, line)]
+
+
+def reported(line):
+    """The name that the log of a run gives to a listed test."""
+    path = line.split(".", 1)[1]
+    return path.rsplit("/", 1)[-1] if path.endswith(")") else path.replace("/", ".")
+
+
+def chunks(lines):
+    """Filters that together pick these tests. SwiftPM hands the names of all picked tests to one command, and Linux refuses an argument over 128 KB."""
     groups, size = [], CHUNK
-    for line in listing.splitlines():
-        if not re.match(r"\w+\.", line) or not re.search(pattern, line):
-            continue
+    for line in lines:
         name = line.split("/")[0]
         if size + len(line) > CHUNK and (not groups or name not in groups[-1]):
             groups.append({})
@@ -198,20 +207,24 @@ class Tree(check.Checkout):
         with open(self.out / f"{label}.log", "w+", errors="replace") as log:
             built = subprocess.run(["swift", "build", "--build-tests", *place], cwd=self.root, env=environment, stdout=log, stderr=subprocess.STDOUT).returncode
             if built:
-                return {"exit": built, "compiled": False, "passed": [], "failed": [], "skipped": []}
+                return {"exit": built, "compiled": False, "passed": [], "failed": [], "skipped": [], "not_run": []}
             listing = check.run(["swift", "test", "list", "--skip-build", *place], cwd=self.root, env=environment).stdout
             (self.out / f"{label}-list.log").write_text(listing)
-            for pattern in chunks(listing, self.pattern):
+            wanted = picked(listing, self.pattern)
+            for pattern in chunks(wanted):
                 start = log.seek(0, os.SEEK_END)
                 done = subprocess.run(["swift", "test", "--skip-build", *place, "--filter", pattern], cwd=self.root, env=environment, stdout=log, stderr=subprocess.STDOUT).returncode
                 log.seek(start)
-                part = check.parse_tests(log.read(), done)
+                # check.py takes this line of Swift Testing for a test with the name run that never ends.
+                part = check.parse_tests(re.sub(r"(?m)^.*\bTest run started\.?.*$", "", log.read()), done)
                 for key, found in names.items():
                     found.update(part[key])
                 code = code or done
         names["skipped"] -= names["failed"]
         names["passed"] -= names["failed"] | names["skipped"]
-        return {"exit": code, "compiled": True, **{key: sorted(found) for key, found in names.items()}}
+        # After a crash the rest of a part never runs.
+        missing = {reported(line) for line in wanted} - set().union(*names.values())
+        return {"exit": code, "compiled": True, **{key: sorted(found) for key, found in names.items()}, "not_run": sorted(missing)}
 
 
 def tests():
@@ -235,7 +248,7 @@ def tests():
         if tree.git("rev-parse", "HEAD").strip() != result[side]:
             raise SystemExit(f"compare: the {side} did not resolve to itself")
         found = result["sides"][side] = tree.test(side)
-        print(f"{side}: compiled {found['compiled']}, passed {len(found['passed'])}, failed {found['failed']}, skipped {len(found['skipped'])}", flush=True)
+        print(f"{side}: compiled {found['compiled']}, passed {len(found['passed'])}, failed {found['failed']}, skipped {len(found['skipped'])}, not run {found['not_run']}", flush=True)
         (out / "result.json").write_text(json.dumps(result, indent=1) + "\n")
         if not found["compiled"] or not found["passed"]:
             print((out / f"{side}.log").read_text(errors="replace")[-8000:])
