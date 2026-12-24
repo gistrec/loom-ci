@@ -370,6 +370,15 @@ func documents() throws -> [Workload] {
                 let used = every.indices.filter { name != "chat.screen" || holds.contains($0) || $0 % 4 == 0 }
                 for index in used { _ = try every[index].open(compiled, 10) }
                 let chosen = used.filter { only?.contains($0) ?? true }.map { every[$0] }
+                if hashing, only == nil {
+                    for index in used {
+                        for rounds in [1, 30] {
+                            let hits = LoomDocumentCache.statistics.hits
+                            let page = try every[index].open(compiled, rounds)
+                            note("leaves", "\(name)\t\(index)\t\(rounds)\t\(LoomDocumentCache.statistics.hits - hits - page.session.runtime.adoptedKernels)\t\(page.session.runtime.adoptedKernels)")
+                        }
+                    }
+                }
                 if hashing {
                     for view in chosen {
                         let first = try view.open(compiled, 5).scanned().state, second = try view.open(compiled, 5).scanned().state
@@ -382,6 +391,38 @@ func documents() throws -> [Workload] {
     }
 }
 
+func changes() -> [Workload] {
+    let source = """
+    state items = []
+    state k = 1
+    Text(str(sum(map(items, x => x.v * k + x.w * 2 - 1))))
+    """
+    let numbers = Value.list((0..<40).map { ["v": .int($0), "w": .double(Double($0) / 2)] })
+    let texts = Value.list((0..<40).map { ["v": .string(String($0)), "w": .double(Double($0) / 2)] })
+    let kinds: [(String, (Int) -> Bool)] = [("holds", { _ in false }), ("misses-once", { $0 == 0 }), ("alternates", { $0 % 2 == 0 }), ("alternates-later", { $0 % 2 == 1 }),
+                                            ("one-in-five", { $0 % 5 == 0 }), ("one-in-five-later", { $0 % 5 == 4 }), ("always-misses", { _ in true })]
+    return kinds.flatMap { name, misses in
+        [10, 50].map { updates in
+            Workload("change-\(name)-\(updates)", iterations: 5) {
+                let document = try LoomCompiler.compile(source), ruler = Ruler()
+                func open(_ count: Int, _ misses: (Int) -> Bool) -> LoomLayoutSession {
+                    let session = LoomLayoutSession(document: document, state: ["items": misses(0) ? texts : numbers], measurer: ruler, trust: .app)
+                    _ = session.layout(in: CGSize(width: 300, height: 300))
+                    for index in 1..<count {
+                        session.runtime.set("items", misses(index) ? texts : numbers)
+                        session.runtime.set("k", .int(index % 7))
+                        _ = session.layout(in: CGSize(width: 300, height: 300))
+                    }
+                    return session
+                }
+                _ = open(30) { _ in true }
+                for _ in 0..<2 { _ = open(updates, misses) }
+                return { _ in open(updates, misses) }
+            } digest: { session, digest in session.runtime.root.forEachDescendant { digest.add($0.style.text) } }
+        }
+    }
+}
+
 setenv("TZ", "Europe/Moscow", 1)
 
-try count(cases() + documents())
+try count(cases() + documents() + changes())
