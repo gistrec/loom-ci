@@ -64,7 +64,8 @@ class Part:
             yield self
             self.data["finished"] = True
         except (Exception, SystemExit) as error:
-            self.error("stopped", f"{type(error).__name__}: {error}"[:2000])
+            text = f"{type(error).__name__}: {error}"
+            self.error("stopped", text if len(text) <= 2000 else f"{text[:300]} … {text[-1700:]}")
             raise
         finally:
             self.write()
