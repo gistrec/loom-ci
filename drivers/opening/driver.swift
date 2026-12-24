@@ -527,7 +527,7 @@ try count(docs.flatMap { doc in
         let chat = try Chat()
         for _ in 0..<2 { chat.type(chat.open().0) }
         return { _ in chat.open() }
-    } digest: Chat.add,
+    } digest: { Chat.add($0, &$1) },
     Workload("chat-open-and-letter", iterations: 4) {
         let chat = try Chat()
         for _ in 0..<2 { chat.type(chat.open().0) }
@@ -536,7 +536,7 @@ try count(docs.flatMap { doc in
             chat.type(opened.0)
             return opened
         }
-    } digest: Chat.add,
+    } digest: { Chat.add($0, &$1) },
     Workload("chat-letter-in-a-new-view", iterations: 4) {
         let chat = try Chat()
         chat.type(chat.open().0)
@@ -545,7 +545,7 @@ try count(docs.flatMap { doc in
             chat.type(opened[index].0)
             return opened[index]
         }
-    } digest: Chat.add,
+    } digest: { Chat.add($0, &$1) },
     Workload("chat-letter-in-the-first-view", iterations: 1) {
         let chat = try Chat()
         let opened = (0..<2).map { _ in chat.open() }
@@ -553,5 +553,5 @@ try count(docs.flatMap { doc in
             chat.type(opened[index].0)
             return opened[index]
         }
-    } digest: Chat.add,
+    } digest: { Chat.add($0, &$1) },
 ])
