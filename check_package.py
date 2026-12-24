@@ -36,6 +36,8 @@ JOBS = ("engine", "native", "lint", "linux", "mac")
 SYSTEMS = ("linux",)
 CHECKED = ("regular", "executable")
 TEST_SECONDS = 2400
+BUILD_SECONDS = 5400
+TIMED_OUT = 124
 COMPLETE = ("passed", "mac")
 WHERE = pathlib.Path(__file__).resolve().parent
 
@@ -255,8 +257,6 @@ def lint_verdict(part, package, base, head):
 
     before, after = package_state(base["report"], package), package_state(head["report"], package)
     part.data["package_state"] = {"base": before, "head": after}
-    if before["complete"]:
-        part.error("already_complete", f"{package} compiles whole on the base")
     if not after["complete"]:
         waiting = sorted(name for name, state in after["modules"].items() if state not in COMPLETE)
         part.error("incomplete", f"{package} does not compile whole on the head: {', '.join(waiting) or 'no module compiles'}")
@@ -376,15 +376,31 @@ def objective_c_command(place, environment, names):
     return [check.run(["xcrun", "--find", "xctest"]).stdout.strip(), "-XCTest", ",".join(sorted({name.split(".")[0] for name in names})), str(bundles[0])], {**environment, **libraries}
 
 
-def run_suite(tree, label, build_flags=(), environment=None):
-    """Build a package with its tests and run every test target in a process of its own."""
+def timed(command, log, seconds, **options):
+    """The exit code of a command that writes to a log, TIMED_OUT when it took too long."""
+    with open(log, "w") as stream:
+        try:
+            return subprocess.run(command, stdout=stream, stderr=subprocess.STDOUT, timeout=seconds, **options).returncode
+        except subprocess.TimeoutExpired:
+            return TIMED_OUT
+
+
+def steady(first, second):
+    """What went wrong in both runs of a test target. A test that went wrong once is unsteady and counts as passed."""
+    wrong = {key: sorted(set(first[key]) & {*second["failed"], *second["not_run"]}) for key in ("failed", "not_run")}
+    unsteady = sorted({*first["failed"], *first["not_run"]} - {*wrong["failed"], *wrong["not_run"]})
+    passed = sorted({*first["passed"], *(name for name in unsteady if name in second["passed"])})
+    return {**first, **wrong, "passed": passed, "unsteady": unsteady, "exits": [first["exit"], second["exit"]]}
+
+
+def run_suite(tree, label, build_flags=(), environment=None, repeat=False):
+    """Build a package with its tests and run every test target in a process of its own. With `repeat`, a target that goes wrong runs twice."""
     scratch = pathlib.Path(f"build-{label}").resolve()
     place = ["--package-path", str(tree.package), "--scratch-path", str(scratch), *build_flags]
     environment = {**os.environ, **(environment or {})}
     log = tree.out / f"{label}-build.log"
     began = time.time()
-    with open(log, "w") as stream:
-        code = subprocess.run(["swift", "build", "--build-tests", *place], cwd=tree.root, env=environment, stdout=stream, stderr=subprocess.STDOUT).returncode
+    code = timed(["swift", "build", "--build-tests", *place], log, BUILD_SECONDS, cwd=tree.root, env=environment)
     print(f"check: {label} build exited {code} after {time.time() - began:.0f} s", flush=True)
     suite = {"build_exit": code, "targets": {}}
     if code:
@@ -407,12 +423,13 @@ def run_suite(tree, label, build_flags=(), environment=None):
         command, variables = ["swift", "test", "--skip-build", *place, "--filter", f"^{name}\\."], environment
         if listed.get("objective_c"):
             command, variables = objective_c_command(place, environment, listed["xctest"])
-        with open(log, "w") as stream:
-            try:
-                code = subprocess.run(command, cwd=tree.root, env=variables, stdout=stream, stderr=subprocess.STDOUT, timeout=TEST_SECONDS).returncode
-            except subprocess.TimeoutExpired:
-                code = 124
-        result = suite["targets"][name] = target_result(listed, log.read_text(errors="replace"), code)
+        code = timed(command, log, TEST_SECONDS, cwd=tree.root, env=variables)
+        result = target_result(listed, log.read_text(errors="replace"), code)
+        if repeat and (result["failed"] or result["not_run"]):
+            again = tree.out / f"{label}-{name}-again.log"
+            code = timed(command, again, TEST_SECONDS, cwd=tree.root, env=variables)
+            result = steady(result, target_result(listed, again.read_text(errors="replace"), code))
+        suite["targets"][name] = result
         print(f"check: {label} {name}: exit {code}, " + ", ".join(f"{len(result[key])} {key}" for key in ("passed", "failed", "skipped", "not_run")), flush=True)
     return suite
 
@@ -481,7 +498,8 @@ def mac(part, tree):
     suites = {}
     for label in ("base", "head"):
         prepare_mac(tree, label)
-        suites[label] = part.data[label + "_suite"] = run_suite(tree, label, native.build_flags(tree.root))
+        exists = label == "head" or (tree.package / "Package.swift").is_file()
+        suites[label] = part.data[label + "_suite"] = run_suite(tree, label, native.build_flags(tree.root)) if exists else {"build_exit": 0, "declared": [], "targets": {}}
         part.write()
     part.data["telegram_ios"] = check.run(["git", "rev-parse", "HEAD"], cwd=tree.root / native.IOS).stdout.strip()
     part.data["swift"] = check.run(["swift", "--version"]).stdout.strip().splitlines()[0]
@@ -503,15 +521,19 @@ def code_targets(manifest):
     return {target["name"] for target in manifest["targets"] if target["type"] in CHECKED and "Tests" not in pathlib.PurePath(target.get("path") or "").parts}
 
 
+def test_targets(manifest):
+    return {target["name"] for target in manifest["targets"] if target["type"] == "test"}
+
+
 def expected_targets(tree, environment):
-    """Every module the package has on the Mac, without the ones the base allows to be Mac only."""
+    """The modules the package has on the Mac, without the ones the base allows to be Mac only, and its test targets there."""
     with tempfile.TemporaryDirectory() as scratch:
         place = pathlib.Path(scratch) / tree.values["package"]
         place.mkdir()
         (place / "Package.swift").write_text(as_on_mac((tree.package / "Package.swift").read_text()))
-        names = code_targets(dumped(place, environment))
+        manifest = dumped(place, environment)
     allowed = json.loads(tree.git("show", f"{tree.values['base']}:{ALLOW}", check_exit=False) or "{}").get("mac_only", {})
-    return {name for name in names if f"{tree.values['package']}/{name}" not in allowed}
+    return {name for name in code_targets(manifest) if f"{tree.values['package']}/{name}" not in allowed}, test_targets(manifest)
 
 
 PROBE = """// swift-tools-version:5.9
@@ -523,19 +545,18 @@ let package = Package(name: "LinkProbe", dependencies: [.package(name: "%(packag
 """
 
 
-def link_everything(tree, targets, environment):
+def link_everything(tree, label, targets, environment):
     """An executable with every library module of the package, because a library alone is never linked."""
     manifest = tree.package / "Package.swift"
     original = manifest.read_text()
-    folder = pathlib.Path("probe").resolve()
+    folder = pathlib.Path(f"probe-{label}").resolve()
     (folder / "Sources").mkdir(parents=True, exist_ok=True)
     (folder / "Sources/main.swift").write_text('print("linked")\n')
     (folder / "Package.swift").write_text(PROBE % {"package": tree.values["package"], "folder": tree.package})
-    log = tree.out / "link.log"
+    log = tree.out / f"{label}-link.log"
     try:
         manifest.write_text(original + f"\npackage.products.append(.library(name: \"LoomCIEverything\", targets: {json.dumps(sorted(targets))}))\n")
-        with open(log, "w") as stream:
-            code = subprocess.run(["swift", "run", "--package-path", str(folder), "LinkProbe"], cwd=tree.root, env=environment, stdout=stream, stderr=subprocess.STDOUT).returncode
+        code = timed(["swift", "run", "--package-path", str(folder), "LinkProbe"], log, BUILD_SECONDS, cwd=tree.root, env=environment)
     finally:
         manifest.write_text(original)
     text = log.read_text(errors="replace")
@@ -545,33 +566,150 @@ def link_everything(tree, targets, environment):
 
 def native_engine(folder):
     """The Rust library that a program with Postbox or TelegramCore links."""
-    check.run(["bash", str(WHERE / "rust.sh")], cwd=folder)
     built = folder / "native/target/release"
+    if not list(built.glob("libclient_native.*")):
+        check.run(["bash", str(WHERE / "rust.sh")], cwd=folder)
     if not list(built.glob("libclient_native.*")):
         raise SystemExit("check: the engine has no Rust library")
     return built
 
 
-def linux_verdict(part, expected, manifest, suite, linked):
-    targets = code_targets(manifest)
-    missing = sorted(expected - targets)
-    part.data["targets"] = {"expected": sorted(expected), "on_linux": sorted(targets), "missing": missing}
-    for name in missing:
+# A source line of a compiler message, for example "/…/source/packages/Demo/Sources/A.swift:3:8: error: …".
+PLACED = re.compile(r"(?:^|/source/)(packages/[^:]+):\d+:\d+: (?:fatal )?error: ")
+# SwiftPM about a manifest, for example "error: 'demo': product 'X' required by package 'demo' target 'Demo' not found".
+MANIFEST = re.compile(r"\bproduct '|\btarget '|\bdependency '|\bSource files for target\b|\binvalid custom path\b|\bpublic headers\b", re.I)
+UNDEFINED = re.compile(r"undefined (?:reference|symbol)", re.I)
+# Faults of the machine, the network or the compiler itself. They say nothing about a package.
+MACHINE = re.compile(r"No space left|out of memory|Could not resolve|Connection (?:reset|refused|timed out)|timed out|unable to access|[Ff]ailed to clone|[Ff]ailed downloading|"
+                     r"due to signal|Stack dump|\bKilled\b|Resource temporarily unavailable|Too many open files|SwiftPM crashed")
+
+
+def machine_faults(text):
+    """Lines about the machine. Lines with source code are left out, because code may have the same words."""
+    return [line.strip() for line in check.ANSI.sub("", text).splitlines() if MACHINE.search(line) and not PLACED.search(line) and not re.match(r"\s*(?:\d+\s*)?\|", line)][:10]
+
+
+def cause(line, package, changed):
+    """Why an error line is a fault of the package or of something the head changes, or None."""
+    names = {package.lower(), *(path.split("/")[1].lower() for path in changed if path.startswith("packages/"))}
+    placed = PLACED.search(line)
+    if placed:
+        return "compile_error" if placed[1].startswith(f"packages/{package}/") or placed[1] in changed else None
+    if MANIFEST.search(line) and any(f"'{name}'" in line.lower() for name in names):
+        return "manifest_error"
+    return "undefined_symbol" if UNDEFINED.search(line) else None
+
+
+def passed_tests(suite):
+    return {name for name, outcome in outcomes(suite).items() if outcome == "passed"} if suite else set()
+
+
+def base_proof(package, changed, base, head):
+    """Whether the package does not build or test whole on the base, for a reason that lies in the code.
+
+    `proven` has such a reason. `partial` builds whole and passes, but the head runs more tests; the verdict compares them with the Mac.
+    `whole` leaves nothing to port. `unclear` failed for a reason that may be the machine's, which proves nothing.
+    """
+    reasons, suite, linked = [], base["suite"], base["link"]
+
+    def reason(code, text):
+        reasons.append({"code": code, "text": text})
+
+    if not base["exists"]:
+        reason("no_package", f"packages/{package} does not exist on the base")
+    for kind, code in (("targets", "no_linux_target"), ("test_targets", "no_linux_tests")):
+        for name in sorted(set(base[kind]["missing"]) & set(head[kind]["on_linux"])):
+            reason(code, f"{name} is in the Mac manifest of the base and SwiftPM leaves it out on Linux")
+    broken = bool(base["stopped_at"] or suite and suite["build_exit"] or linked and (linked["exit"] or not linked["ran"]))
+    for line in base["first_errors"]:
+        code = cause(line, package, changed)
+        if code and broken:
+            reason(code, line)
+    now = passed_tests(head["suite"])
+    tests_broken = False
+    if suite and not suite["build_exit"]:
+        for name in sorted(set(suite["declared"]) - suite["targets"].keys()):
+            if head["suite"] and head["suite"]["targets"].get(name, {}).get("passed"):
+                reason("no_linux_tests", f"{name} has no test on Linux on the base")
+        for name, outcome in sorted(outcomes(suite).items()):
+            if outcome in ("failed", "not_run"):
+                tests_broken = True
+                if name in now:
+                    reason("test_" + outcome, f"{name} {'fails' if outcome == 'failed' else 'never finishes'} twice on the base and passes on the head")
+    new = sorted(now - passed_tests(suite))
+    timeouts = [name for name, target in (suite or {"targets": {}})["targets"].items() if TIMED_OUT in target.get("exits", [target["exit"]])]
+    unclear = [*base["machine_faults"], *(f"{name} took longer than {TEST_SECONDS} s" for name in timeouts)]
+    if TIMED_OUT in (suite and suite["build_exit"], linked and linked["exit"]):
+        unclear.append(f"a build took longer than {BUILD_SECONDS} s")
+    if unclear or (broken or tests_broken) and not reasons:
+        state = "unclear"
+    elif reasons:
+        state = "proven"
+    else:
+        state = "partial" if new else "whole"
+    return {"state": state, "reasons": reasons[:40], "first_errors": base["first_errors"], "machine_faults": unclear, "new_tests": new}
+
+
+def linux_verdict(part, package, changed, base, head):
+    """The head must be whole. The base must not be, for a reason in the code."""
+    for name in head["targets"]["missing"]:
         part.error("no_linux_target", f"SwiftPM has no target {name} on Linux, so it is neither built nor linked there")
-    if suite["build_exit"]:
+    suite, linked = head["suite"], head["link"]
+    if head["stopped_at"]:
+        part.error("build", f"SwiftPM can't read the {head['stopped_at']} of the head on Linux: {'; '.join(head['first_errors'][:5])}")
+    elif suite["build_exit"]:
         part.error("build", f"the package does not build on Linux: {'; '.join(suite['build_errors'][:5])}")
-    if linked["exit"] or not linked["ran"]:
+    if linked and (linked["exit"] or not linked["ran"]):
         part.error("link", f"a program with every module of the package does not link or run: {'; '.join(linked['errors'][:5])}")
-    if suite["build_exit"]:
-        return
-    for name in sorted(set(suite["declared"]) - suite["targets"].keys()):
-        part.error("empty_test_target", f"{name} is in the Linux manifest and none of its tests was found")
-    found = outcomes(suite)
-    if "passed" not in found.values():
-        part.error("no_tests", "no test passed on Linux")
-    for name, now in sorted(found.items()):
-        if now in ("failed", "not_run"):
-            part.error(now, f"{name} {'failed' if now == 'failed' else 'is listed and never finished'} on Linux")
+    if suite and not suite["build_exit"]:
+        for name in sorted(set(suite["declared"]) - suite["targets"].keys()):
+            part.error("empty_test_target", f"{name} is in the Linux manifest and none of its tests was found")
+        found = outcomes(suite)
+        if "passed" not in found.values():
+            part.error("no_tests", "no test passed on Linux")
+        for name, now in sorted(found.items()):
+            if now in ("failed", "not_run"):
+                part.error(now, f"{name} {'failed' if now == 'failed' else 'is listed and never finished'} on Linux")
+    proof = part.data["base_proof"] = base_proof(package, changed, base, head)
+    if proof["state"] == "whole":
+        part.error("already_complete", f"{package} builds, links and passes the same tests on Linux on the base")
+    elif proof["state"] == "unclear":
+        part.error("base_unclear", f"the base failed for a reason that may not lie in the code: {'; '.join([*proof['machine_faults'], *proof['first_errors']][:5]) or 'no error was found in the logs'}")
+
+
+def linux_side(tree, label, engine_folder, environment):
+    """Build, link and test one commit with SwiftPM. A step that fails is a result here, not an exception."""
+    nothing = {"expected": [], "on_linux": [], "missing": []}
+    side = {"exists": (tree.package / "Package.swift").is_file(), "stopped_at": None, "targets": nothing, "test_targets": nothing, "uses_engine": False, "suite": None, "link": None,
+            "first_errors": [], "machine_faults": []}
+    if not side["exists"]:
+        return side
+    scratch = pathlib.Path(f"build-{label}").resolve()
+    manifests = ["swift", "package", "--package-path", str(tree.package), "--scratch-path", str(scratch)]
+    for step, command in (("manifest", ["dump-package"]), ("dependencies", ["show-dependencies", "--format", "json"])):
+        done = check.run([*manifests, *command], env=environment, check=False)
+        if done.returncode:
+            text = done.stdout + done.stderr
+            (tree.out / f"{label}-{step}.log").write_text(text)
+            return {**side, "stopped_at": step, "first_errors": build_errors(text), "machine_faults": machine_faults(text)}
+        if step == "manifest":
+            manifest = json.loads(done.stdout)
+            for key, there, here in zip(("targets", "test_targets"), expected_targets(tree, environment), (code_targets(manifest), test_targets(manifest))):
+                side[key] = {"expected": sorted(there), "on_linux": sorted(here), "missing": sorted(there - here)}
+        else:
+            side["uses_engine"] = str(engine_folder) in done.stdout
+    if side["uses_engine"]:
+        library = native_engine(engine_folder)
+        environment = {**environment, "LD_LIBRARY_PATH": ":".join(filter(None, [str(library), environment.get("LD_LIBRARY_PATH")]))}
+    suite = side["suite"] = run_suite(tree, label, environment=environment, repeat=label == "base")
+    linked = side["link"] = link_everything(tree, label, {target["name"] for target in manifest["targets"] if target["type"] == "regular"}, environment)
+    side["first_errors"] = list(dict.fromkeys([*suite.get("build_errors", []), *linked["errors"]]))[:40]
+    for name, broken in (("build", suite["build_exit"]), ("link", linked["errors"])):
+        if broken:
+            side["machine_faults"] += machine_faults((tree.out / f"{label}-{name}.log").read_text(errors="replace"))
+    for folder in (scratch, pathlib.Path(f"probe-{label}")):
+        shutil.rmtree(folder, ignore_errors=True)
+    return side
 
 
 def linux(part, tree):
@@ -580,23 +718,20 @@ def linux(part, tree):
     part.data.update(tree.clone())
     engine_folder = unpack_engine()
     environment = {**os.environ, "TELEGRAM_ENGINE": str(engine_folder)}
-    tree.checkout("head")
-    # Nothing here builds tgcalls for Linux. Without its sources the package leaves out what links it, and the verdict names those modules.
-    part.data["absent"] = tree.submodules(without=("submodules/tgcalls",))
-    part.data["telegram_ios"] = tree.ios()
-    tree.damage()
     part.data["swift"] = check.run(["swift", "--version"]).stdout.strip().splitlines()[0]
-    manifest = dumped(tree.package, environment)
-    dependencies = check.run(["swift", "package", "--package-path", str(tree.package), "--scratch-path", str(pathlib.Path("build-linux").resolve()), "show-dependencies", "--format", "json"], env=environment).stdout
-    part.data["uses_engine"] = str(engine_folder) in dependencies
-    if part.data["uses_engine"]:
-        library = native_engine(engine_folder)
-        environment["LD_LIBRARY_PATH"] = ":".join(filter(None, [str(library), environment.get("LD_LIBRARY_PATH")]))
-    suite = part.data["head_suite"] = run_suite(tree, "linux", environment=environment)
-    part.write()
-    libraries = {target["name"] for target in manifest["targets"] if target["type"] == "regular"}
-    linked = part.data["link"] = link_everything(tree, libraries, environment)
-    linux_verdict(part, expected_targets(tree, environment), manifest, suite, linked)
+    part.data["absent"] = {}
+    for label in ("base", "head"):
+        tree.checkout(label)
+        # Nothing here builds tgcalls for Linux. Without its sources the package leaves out what links it, and the verdict names those modules.
+        part.data["absent"][label] = tree.submodules(without=("submodules/tgcalls",))
+        if label == "base" or tree.git("rev-parse", f"{tree.values['base']}:{native.IOS}") != tree.git("rev-parse", f"HEAD:{native.IOS}"):
+            part.data["telegram_ios"] = tree.ios()
+        if label == "head":
+            tree.damage()
+        part.data[label + "_linux"] = linux_side(tree, label, engine_folder, environment)
+        part.write()
+    changed = tree.git("diff", "--name-only", tree.values["base"], tree.values["head"]).splitlines()
+    linux_verdict(part, tree.values["package"], changed, part.data["base_linux"], part.data["head_linux"])
 
 
 # --- verdict
@@ -628,7 +763,16 @@ def combine(values, needs, parts, run):
             target += [{"job": job, **row} for row in rows]
         if conclusion != ("failure" if any(found) else "success"):
             refuse("conclusion", f"the job is {conclusion} with {len(found[0])} errors and {len(found[1])} upstream errors")
-    return {"verdict": "fail" if errors else "upstream" if upstream else "pass", **values, **run, "errors": errors, "upstream": upstream, "jobs": {job: parts.get(job) for job in JOBS}}
+    proof = dict((parts.get("linux") or {}).get("base_proof") or {"state": "none"})
+    on_mac = passed_tests((parts.get("mac") or {}).get("base_suite"))
+    if proof["state"] == "partial":
+        proof["ported_tests"] = sorted(on_mac & set(proof["new_tests"]))
+        if not proof["ported_tests"]:
+            errors.append({"job": "linux", "code": "already_complete", "text": "the base builds whole on Linux, and no new test there is one that the Mac ran before"})
+    elif proof["state"] == "none" and not errors:
+        errors.append({"job": "linux", "code": "no_proof", "text": "the job says nothing about the base"})
+    proof["mac_tests_not_on_linux"] = sorted(on_mac - passed_tests(((parts.get("linux") or {}).get("head_linux") or {}).get("suite")))
+    return {"verdict": "fail" if errors else "upstream" if upstream else "pass", **values, **run, "proof": proof, "errors": errors, "upstream": upstream, "jobs": {job: parts.get(job) for job in JOBS}}
 
 
 def verdict(values, out):

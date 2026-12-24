@@ -69,9 +69,9 @@ class LintTests(PartCase):
     def test_other_layout_of_the_same_list(self):
         self.assertTrue(cp.drift(self.NEW, json.dumps(json.loads(self.NEW))))
 
-    def test_complete_base_and_incomplete_head(self):
+    def test_a_package_that_the_lint_calls_complete_already_may_still_lack_its_build(self):
         self.judge(base=side("base", self.OLD, Demo={"A": "passed"}, Other={"X": "passed"}), head=side("head", self.NEW, Demo={"A": "passed", "B": "skipped"}, Other={"X": "passed"}))
-        self.assertEqual(self.codes(), ["already_complete", "incomplete"])
+        self.assertEqual(self.codes(), ["incomplete"])
 
     def test_a_package_that_is_gone_or_only_for_the_mac_is_not_complete(self):
         for modules in ({}, {"Demo": {"A": "mac"}}):
@@ -171,27 +171,77 @@ class SuiteTests(PartCase):
         self.assertEqual(self.codes(), ["no_tests"])
 
 
+def linux(tests=None, missing=(), missing_tests=(), errors=(), **changes):
+    """One commit on Linux: the package Demo with its modules and test targets."""
+    tests = tests if tests is not None else suite(DemoTests={"passed": ["S.a"], "skipped": ["S.b"]})
+    return {"exists": True, "stopped_at": None, "targets": {"expected": ["Demo", *missing], "on_linux": ["Demo"], "missing": list(missing)},
+            "test_targets": {"expected": ["DemoTests", *missing_tests], "on_linux": ["DemoTests"], "missing": list(missing_tests)}, "suite": tests,
+            "link": {"exit": 0, "ran": True, "errors": []}, "first_errors": list(errors), "machine_faults": [], **changes}
+
+
+def broken(*errors, **changes):
+    return linux({"build_exit": 1, "targets": {}, "build_errors": list(errors)}, errors=errors, **changes)
+
+
+WHOLE = {**linux(), "targets": {"expected": ["Demo", "DemoUI"], "on_linux": ["Demo", "DemoUI"], "missing": []}, "test_targets": {"expected": ["DemoTests", "UITests"], "on_linux": ["DemoTests", "UITests"], "missing": []}}
+OWN = "/w/source/packages/Demo/Sources/Demo/A.swift:3:8: error: no such module 'AppKit'"
+
+
 class LinuxTests(PartCase):
-    MANIFEST = {"targets": [{"name": "Demo", "type": "regular"}, {"name": "DemoTests", "type": "test"}, {"name": "Fixture", "type": "regular", "path": "Tests/Fixture"}]}
-    LINKED = {"exit": 0, "ran": True, "errors": []}
+    def judge(self, base=None, head=WHOLE, changed=("packages/Demo/Package.swift", "packages/Helper/Sources/B.swift")):
+        self.part.data["errors"].clear()
+        cp.linux_verdict(self.part, "Demo", changed, base or broken(OWN), head)
+        return self.part.data["base_proof"]["state"], sorted({row["code"] for row in self.part.data["base_proof"]["reasons"]}), self.codes()
 
-    def judge(self, expected=("Demo",), suite_=None, linked=None):
-        cp.linux_verdict(self.part, set(expected), self.MANIFEST, suite_ or suite(DemoTests={"passed": ["S.a"], "skipped": ["S.b"]}), linked or self.LINKED)
+    def test_faults_of_the_code_prove_the_base(self):
+        manifest = "error: 'demo': product 'Gone' required by package 'demo' target 'Demo' not found in package 'Other'"
+        for error, code in ((OWN, "compile_error"), ("/w/source/packages/Helper/Sources/B.swift:1:1: error: x", "compile_error"), (manifest, "manifest_error")):
+            self.assertEqual(self.judge(broken(error)), ("proven", [code], []))
+        self.assertEqual(self.judge(linux(None, link={"exit": 1, "ran": False, "errors": ["x"]}, errors=["ld.lld: error: undefined symbol: f"])), ("proven", ["undefined_symbol"], []))
+        self.assertEqual(self.judge(linux(missing=["DemoUI"])), ("proven", ["no_linux_target"], []))
+        self.assertEqual(self.judge(linux(missing_tests=["UITests"])), ("proven", ["no_linux_tests"], []))
+        self.assertEqual(self.judge(linux(stopped_at="dependencies", suite=None, link=None, errors=[manifest])), ("proven", ["manifest_error"], []))
+        self.assertEqual(self.judge({**linux(suite=None, link=None), "exists": False}), ("proven", ["no_package"], []))
 
-    def test_whole_package(self):
-        self.judge()
-        self.assertEqual(self.codes(), [])
+    def test_other_faults_prove_nothing(self):
+        elsewhere = "/w/source/packages/Other/Sources/C.swift:1:1: error: x"
+        for error in (elsewhere, "error: 'other': product 'X' required by package 'other' target 'Other' not found", "error: fatalError"):
+            self.assertEqual(self.judge(broken(error)), ("unclear", [], ["base_unclear"]))
+        self.assertEqual(self.judge(broken()), ("unclear", [], ["base_unclear"]))
+        self.assertEqual(self.judge(linux(stopped_at="dependencies", suite=None, link=None))[0], "unclear")
 
-    def test_module_without_a_linux_target(self):
-        self.judge(expected=("Demo", "DemoUI"))
-        self.assertEqual(self.codes(), ["no_linux_target"])
+    def test_a_fault_of_the_machine_spoils_the_proof(self):
+        self.assertEqual(self.judge(broken(OWN, machine_faults=["error: No space left on device"]))[0], "unclear")
+        self.assertEqual(self.judge(linux({"build_exit": cp.TIMED_OUT, "targets": {}, "build_errors": [OWN]}, errors=[OWN]))[0], "unclear")
+        self.assertEqual(self.judge(linux(suite(DemoTests={"failed": ["S.a"], "exits": [1, cp.TIMED_OUT]})))[0], "unclear")
 
-    def test_link_build_and_tests(self):
-        self.judge(linked={"exit": 0, "ran": False, "errors": ["x"]})
-        self.judge(suite_={"build_exit": 1, "targets": {}, "build_errors": ["error: y"]})
-        self.judge(suite_=suite(DemoTests={"failed": ["S.a"], "not_run": ["S.b"]}))
-        self.judge(suite_={**suite(), "declared": ["DemoTests"]})
-        self.assertEqual(self.codes(), ["build", "empty_test_target", "failed", "link", "no_tests", "not_run"])
+    def test_words_in_code_are_not_a_fault_of_the_machine(self):
+        text = "/w/source/packages/Demo/A.swift:3:8: error: timed out\n 3 | print(\"timed out\")\nerror: Failed to clone repository x\n"
+        self.assertEqual(cp.machine_faults(text), ["error: Failed to clone repository x"])
+
+    def test_tests_that_go_wrong_only_on_the_base(self):
+        self.assertEqual(self.judge(linux(suite(DemoTests={"failed": ["S.a"]}))), ("proven", ["test_failed"], []))
+        self.assertEqual(self.judge(linux(suite(DemoTests={"passed": ["S.a"], "failed": ["S.gone"]}))), ("unclear", [], ["base_unclear"]))
+        self.assertEqual(self.judge(linux({**suite(), "declared": ["DemoTests"]})), ("proven", ["no_linux_tests"], []))
+
+    def test_an_unsteady_test_proves_nothing(self):
+        first = {"exit": 1, "passed": ["S.b"], "failed": ["S.a"], "skipped": [], "not_run": [], "listed": 2}
+        second = {"exit": 0, "passed": ["S.a", "S.b"], "failed": [], "skipped": [], "not_run": [], "listed": 2}
+        result = cp.steady(first, second)
+        self.assertEqual((result["passed"], result["failed"], result["unsteady"]), (["S.a", "S.b"], [], ["S.a"]))
+        self.assertEqual(cp.steady(first, first)["failed"], ["S.a"])
+
+    def test_a_whole_base(self):
+        self.assertEqual(self.judge(WHOLE), ("whole", [], ["already_complete"]))
+        self.assertEqual(self.judge(WHOLE, {**WHOLE, "suite": suite(DemoTests={"passed": ["S.a", "S.new"]})}), ("partial", [], []))
+        self.assertEqual(self.part.data["base_proof"]["new_tests"], ["S.new"])
+
+    def test_the_head_must_be_whole(self):
+        self.assertEqual(self.judge(head=linux(missing=["DemoUI"]))[2], ["no_linux_target"])
+        for head, code in ((linux(link={"exit": 0, "ran": False, "errors": ["x"]}), "link"), (broken("error: y"), "build"), (linux(stopped_at="manifest", suite=None, link=None), "build"),
+                           (linux({**suite(), "declared": ["DemoTests"]}), "empty_test_target"), (linux(suite()), "no_tests"), (linux(suite(DemoTests={"passed": ["S.a"], "failed": ["S.b"]})), "failed"),
+                           (linux(suite(DemoTests={"passed": ["S.a"], "not_run": ["S.b"]})), "not_run")):
+            self.assertIn(code, self.judge(head=head)[2])
 
     def test_manifest_as_on_the_mac(self):
         self.assertEqual(cp.as_on_mac("#if os(macOS)\n#elseif os(Linux) || os(Windows)"), "#if true\n#elseif false || false")
@@ -200,6 +250,7 @@ class LinuxTests(PartCase):
 class VerdictTests(unittest.TestCase):
     def combine(self, values=VALUES, needs=None, **changes):
         parts = {job: {"job": job, "finished": True, **values, "errors": [], "upstream": []} for job in cp.JOBS}
+        parts["linux"]["base_proof"] = {"state": "proven", "new_tests": []}
         for job, change in changes.items():
             parts[job] = None if change is None else {**parts[job], **change}
         needs = {**{job: {"result": "failure" if parts[job] and (parts[job]["errors"] or parts[job]["upstream"]) else "success"} for job in cp.JOBS}, **(needs or {})}
@@ -210,6 +261,15 @@ class VerdictTests(unittest.TestCase):
 
     def test_everything_passed(self):
         self.assertEqual(self.combine()["verdict"], "pass")
+
+    def test_a_result_without_a_proof(self):
+        self.assertEqual(self.codes(self.combine(linux={"base_proof": None})), [("linux", "no_proof")])
+
+    def test_new_tests_count_only_when_the_mac_ran_them_before(self):
+        partial = {"base_proof": {"state": "partial", "new_tests": ["S.new", "S.old"]}, "head_linux": {"suite": suite(T={"passed": ["S.new", "S.old"]})}}
+        result = self.combine(linux=partial, mac={"base_suite": suite(T={"passed": ["S.old", "S.window"]})})
+        self.assertEqual((result["verdict"], result["proof"]["ported_tests"], result["proof"]["mac_tests_not_on_linux"]), ("pass", ["S.old"], ["S.window"]))
+        self.assertEqual(self.codes(self.combine(linux=partial, mac={"base_suite": suite(T={"passed": ["S.window"]})})), [("linux", "already_complete")])
 
     def test_missing_unfinished_and_foreign_results(self):
         self.assertEqual(self.codes(self.combine(mac=None)), [("mac", "no_result")])
