@@ -1,0 +1,30 @@
+phone open
+phone type phoneNumber
+phone-code type phoneCode
+phone event country
+countries open
+countries event open~FR
+countries scroll page
+language open
+language type search
+language push data
+root open
+root push data
+root-search type search
+sessions open
+sessions push data
+blocked open
+proxies open
+proxies push proxy.servers
+peers open
+peers event togglePeer~1
+storage-revealed open
+storage-revealed event toggleCategory~videos
+shortcuts-picker type any
+settings.shortcuts open
+settings.privacy open
+settings.privacy.selective open
+settings.appearance open
+stickers open
+folder open
+media open
