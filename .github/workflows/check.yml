@@ -6,100 +6,42 @@ on:
     inputs:
       id:
         required: true
-      repo:
-        type: choice
-        required: true
-        options: [gistrec/Loom, gistrec/telegram-macos]
       head:
         required: true
-      upstream:
-        type: choice
-        required: true
-        options: [TelegramMessenger/Loom, TelegramMessenger/telegram-macos]
       base:
         required: true
       filter:
         required: true
-      package:
-        default: ""
-      linux:
-        type: boolean
-        default: false
-      native:
-        description: Native libraries for a telegram-macos package that depends on SharedCore
+      lead:
         type: choice
-        default: none
-        options: [none, base, media, widgets, calls, chat]
+        required: true
+        options: [head, base]
+      pairs:
+        default: "10"
 
 permissions:
   contents: read
 
 env:
-  REPO: ${{ inputs.repo }}
+  REPO: gistrec/Loom
+  UPSTREAM: TelegramMessenger/Loom
   HEAD_SHA: ${{ inputs.head }}
-  UPSTREAM: ${{ inputs.upstream }}
   BASE_SHA: ${{ inputs.base }}
   FILTER: ${{ inputs.filter }}
-  PACKAGE: ${{ inputs.package }}
-  NATIVE: ${{ inputs.native != 'none' && inputs.native || '' }}
+  LEAD: ${{ inputs.lead }}
+  PAIRS: ${{ inputs.pairs }}
 
 jobs:
   mac:
     runs-on: xcode-27
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - id: sources
-        if: env.NATIVE != ''
-        run: python3 check.py sources
-      - id: cache
-        if: env.NATIVE != ''
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: native
-          key: ${{ steps.sources.outputs.key }}
-          restore-keys: native-${{ inputs.native }}-
-      - id: seed
-        if: env.NATIVE != '' && steps.cache.outputs.cache-matched-key == '' && steps.sources.outputs.seed != ''
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: native
-          key: ${{ steps.sources.outputs.seed }}
-      - if: steps.seed.outputs.cache-hit == 'true' || steps.cache.outputs.cache-hit != 'true' && steps.cache.outputs.cache-matched-key != ''
-        run: python3 native.py unpack
-      - if: env.NATIVE != '' && steps.cache.outputs.cache-hit != 'true'
-        run: |
-          brew install --quiet meson ninja nasm yasm autoconf automake libtool pkg-config
-          python3 native.py build
-      - if: env.NATIVE != '' && steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: native
-          key: ${{ steps.sources.outputs.key }}
-      - if: env.NATIVE != ''
-        run: python3 native.py unpack
-      - run: python3 check.py
+      - run: python3 repeat.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: result-mac
-          path: out/
-
-  linux:
-    if: inputs.linux
-    runs-on: ubuntu-latest
-    container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - run: command -v python3 || (apt-get update && apt-get install -y python3)
-      - run: python3 check.py
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: result-linux
           path: out/
