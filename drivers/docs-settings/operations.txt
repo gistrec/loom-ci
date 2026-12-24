@@ -1,0 +1,51 @@
+blocked open
+blocked scroll page
+countries event open~FR
+countries open
+countries scroll page
+folder open
+folder push data
+group-members open
+group-members scroll page
+group-members tap 21014
+language open
+language push data
+language type search
+media open
+media scroll page
+media-grid open
+media-grid scroll page
+peers event togglePeer~1
+peers open
+peers type any
+phone event country
+phone open
+phone type phoneNumber
+phone-code type phoneCode
+proxies open
+proxies push proxy.servers
+root open
+root push data
+root-search open
+root-search type search
+sessions open
+sessions push data
+settings.appearance open
+settings.privacy open
+settings.privacy push data
+settings.privacy.selective open
+settings.selectcolor open
+settings.shortcuts open
+settings.shortcuts tap toggle_camera
+settings.username type name
+share open
+share scroll page
+share tap peer:300
+shortcuts-picker type any
+shortcuts-picker type command_search
+stickers open
+storage-chats push chats
+storage-chats scroll page
+storage-revealed event toggleCategory~videos
+storage-revealed open
+storage-revealed tap category.photos
