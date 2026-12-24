@@ -33,7 +33,7 @@ SUBMODULES = ["packages/Loom", "submodules/libprisma", "submodules/tlottie", "su
 LEVEL = "chat"  # every library there is: lint-linux needs the headers of all of them
 LINT_SWIFT = "swift-6.2.3-RELEASE"
 JOBS = ("engine", "native", "lint", "linux", "mac")
-SYSTEMS = ("linux",)
+SYSTEMS = ("linux", "windows")  # windows: the package was whole on Linux before, and must stay so. Windows itself is checked elsewhere
 CHECKED = ("regular", "executable")
 TEST_SECONDS = 2400
 BUILD_SECONDS = 5400
@@ -245,7 +245,7 @@ def package_state(report, package):
     return {"complete": complete, "modules": modules}
 
 
-def lint_verdict(part, package, base, head):
+def lint_verdict(part, package, base, head, system="linux"):
     """Compare two sides, each with `baseline`, `generated` and `report`."""
     for side, record in ((base, part.upstream), (head, part.error)):
         wrong = with_true_total(side["baseline"])[1]
@@ -257,6 +257,8 @@ def lint_verdict(part, package, base, head):
 
     before, after = package_state(base["report"], package), package_state(head["report"], package)
     part.data["package_state"] = {"base": before, "head": after}
+    if system == "windows" and not before["complete"]:
+        part.error("not_complete_yet", f"{package} does not compile whole for Linux on the base")
     if not after["complete"]:
         waiting = sorted(name for name, state in after["modules"].items() if state not in COMPLETE)
         part.error("incomplete", f"{package} does not compile whole on the head: {', '.join(waiting) or 'no module compiles'}")
@@ -320,7 +322,7 @@ def lint(part, tree):
     part.data["toolchain"] = sides[1]["report"]["toolchain"]
     if LINT_SWIFT not in part.data["toolchain"]:
         raise SystemExit(f"check: {TOOL} used {part.data['toolchain']}")
-    lint_verdict(part, tree.values["package"], *sides)
+    lint_verdict(part, tree.values["package"], *sides, tree.values["system"])
 
 
 # --- tests, on both systems
@@ -650,8 +652,8 @@ def base_proof(package, changed, base, head):
     return {"state": state, "reasons": reasons[:40], "first_errors": base["first_errors"], "machine_faults": unclear, "new_tests": new}
 
 
-def linux_verdict(part, package, changed, base, head):
-    """The head must be whole. The base must not be, for a reason in the code."""
+def linux_verdict(part, package, changed, base, head, system="linux"):
+    """The head must be whole. The base must not be, for a reason in the code; for a port to Windows it must be whole too."""
     for name in head["targets"]["missing"]:
         part.error("no_linux_target", f"SwiftPM has no target {name} on Linux, so it is neither built nor linked there")
     suite, linked = head["suite"], head["link"]
@@ -670,8 +672,12 @@ def linux_verdict(part, package, changed, base, head):
         for name, now in sorted(found.items()):
             if now in ("failed", "not_run"):
                 part.error(now, f"{name} {'failed' if now == 'failed' else 'is listed and never finished'} on Linux")
+        for name in sorted(passed_tests(base["suite"]) - found.keys()):
+            part.error("disappeared", f"{name} passes on Linux on the base and does not exist on the head")
     proof = part.data["base_proof"] = base_proof(package, changed, base, head)
-    if proof["state"] == "whole":
+    if system == "windows" and proof["state"] == "proven":
+        part.error("not_complete_yet", f"{package} is not whole on Linux on the base: {'; '.join(row['text'] for row in proof['reasons'][:5])}")
+    elif system == "linux" and proof["state"] == "whole":
         part.error("already_complete", f"{package} builds, links and passes the same tests on Linux on the base")
     elif proof["state"] == "unclear":
         part.error("base_unclear", f"the base failed for a reason that may not lie in the code: {'; '.join([*proof['machine_faults'], *proof['first_errors']][:5]) or 'no error was found in the logs'}")
@@ -719,7 +725,7 @@ def linux(part, tree):
     engine_folder = unpack_engine()
     environment = {**os.environ, "TELEGRAM_ENGINE": str(engine_folder)}
     part.data["swift"] = check.run(["swift", "--version"]).stdout.strip().splitlines()[0]
-    part.data["absent"] = {}
+    part.data["absent"], sides = {}, {}
     for label in ("base", "head"):
         tree.checkout(label)
         # Nothing here builds tgcalls for Linux. Without its sources the package leaves out what links it, and the verdict names those modules.
@@ -728,10 +734,11 @@ def linux(part, tree):
             part.data["telegram_ios"] = tree.ios()
         if label == "head":
             tree.damage()
-        part.data[label + "_linux"] = linux_side(tree, label, engine_folder, environment)
+        sides[label] = linux_side(tree, label, engine_folder, environment)
+        part.data.update({f"{label}_{key}" if label == "base" or key == "suite" else key: value for key, value in sides[label].items()})
         part.write()
     changed = tree.git("diff", "--name-only", tree.values["base"], tree.values["head"]).splitlines()
-    linux_verdict(part, tree.values["package"], changed, part.data["base_linux"], part.data["head_linux"])
+    linux_verdict(part, tree.values["package"], changed, sides["base"], sides["head"], tree.values["system"])
 
 
 # --- verdict
@@ -765,13 +772,13 @@ def combine(values, needs, parts, run):
             refuse("conclusion", f"the job is {conclusion} with {len(found[0])} errors and {len(found[1])} upstream errors")
     proof = dict((parts.get("linux") or {}).get("base_proof") or {"state": "none"})
     on_mac = passed_tests((parts.get("mac") or {}).get("base_suite"))
-    if proof["state"] == "partial":
+    if values["system"] == "linux" and proof["state"] == "partial":
         proof["ported_tests"] = sorted(on_mac & set(proof["new_tests"]))
         if not proof["ported_tests"]:
             errors.append({"job": "linux", "code": "already_complete", "text": "the base builds whole on Linux, and no new test there is one that the Mac ran before"})
     elif proof["state"] == "none" and not errors:
         errors.append({"job": "linux", "code": "no_proof", "text": "the job says nothing about the base"})
-    proof["mac_tests_not_on_linux"] = sorted(on_mac - passed_tests(((parts.get("linux") or {}).get("head_linux") or {}).get("suite")))
+    proof["mac_tests_not_on_linux"] = sorted(on_mac - passed_tests((parts.get("linux") or {}).get("head_suite")))
     return {"verdict": "fail" if errors else "upstream" if upstream else "pass", **values, **run, "proof": proof, "errors": errors, "upstream": upstream, "jobs": {job: parts.get(job) for job in JOBS}}
 
 

@@ -73,6 +73,13 @@ class LintTests(PartCase):
         self.judge(base=side("base", self.OLD, Demo={"A": "passed"}, Other={"X": "passed"}), head=side("head", self.NEW, Demo={"A": "passed", "B": "skipped"}, Other={"X": "passed"}))
         self.assertEqual(self.codes(), ["incomplete"])
 
+    def test_a_port_to_windows_needs_a_complete_base(self):
+        head = side("head", self.NEW, Demo={"A": "passed", "B": "passed"}, Other={"X": "passed"})
+        for state, codes in (("failed", ["not_complete_yet"]), ("passed", [])):
+            self.part.data["errors"].clear()
+            cp.lint_verdict(self.part, "Demo", side("base", self.OLD, Demo={"A": "passed", "B": state}, Other={"X": "passed"}), head, "windows")
+            self.assertEqual(self.codes(), codes)
+
     def test_a_package_that_is_gone_or_only_for_the_mac_is_not_complete(self):
         for modules in ({}, {"Demo": {"A": "mac"}}):
             self.assertFalse(cp.package_state(side("head", self.NEW, **modules)["report"], "Demo")["complete"])
@@ -188,9 +195,9 @@ OWN = "/w/source/packages/Demo/Sources/Demo/A.swift:3:8: error: no such module '
 
 
 class LinuxTests(PartCase):
-    def judge(self, base=None, head=WHOLE, changed=("packages/Demo/Package.swift", "packages/Helper/Sources/B.swift")):
+    def judge(self, base=None, head=WHOLE, changed=("packages/Demo/Package.swift", "packages/Helper/Sources/B.swift"), system="linux"):
         self.part.data["errors"].clear()
-        cp.linux_verdict(self.part, "Demo", changed, base or broken(OWN), head)
+        cp.linux_verdict(self.part, "Demo", changed, base or broken(OWN), head, system)
         return self.part.data["base_proof"]["state"], sorted({row["code"] for row in self.part.data["base_proof"]["reasons"]}), self.codes()
 
     def test_faults_of_the_code_prove_the_base(self):
@@ -236,6 +243,14 @@ class LinuxTests(PartCase):
         self.assertEqual(self.judge(WHOLE, {**WHOLE, "suite": suite(DemoTests={"passed": ["S.a", "S.new"]})}), ("partial", [], []))
         self.assertEqual(self.part.data["base_proof"]["new_tests"], ["S.new"])
 
+    def test_a_port_to_windows_needs_a_whole_base(self):
+        self.assertEqual(self.judge(WHOLE, system="windows"), ("whole", [], []))
+        self.assertEqual(self.judge(broken(OWN), system="windows")[2], ["not_complete_yet"])
+        self.assertEqual(self.judge(broken(), system="windows")[2], ["base_unclear"])
+
+    def test_a_test_that_disappears(self):
+        self.assertEqual(self.judge(linux(suite(DemoTests={"passed": ["S.a", "S.old"]}), missing=["DemoUI"]))[2], ["disappeared"])
+
     def test_the_head_must_be_whole(self):
         self.assertEqual(self.judge(head=linux(missing=["DemoUI"]))[2], ["no_linux_target"])
         for head, code in ((linux(link={"exit": 0, "ran": False, "errors": ["x"]}), "link"), (broken("error: y"), "build"), (linux(stopped_at="manifest", suite=None, link=None), "build"),
@@ -266,7 +281,7 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(self.codes(self.combine(linux={"base_proof": None})), [("linux", "no_proof")])
 
     def test_new_tests_count_only_when_the_mac_ran_them_before(self):
-        partial = {"base_proof": {"state": "partial", "new_tests": ["S.new", "S.old"]}, "head_linux": {"suite": suite(T={"passed": ["S.new", "S.old"]})}}
+        partial = {"base_proof": {"state": "partial", "new_tests": ["S.new", "S.old"]}, "head_suite": suite(T={"passed": ["S.new", "S.old"]})}
         result = self.combine(linux=partial, mac={"base_suite": suite(T={"passed": ["S.old", "S.window"]})})
         self.assertEqual((result["verdict"], result["proof"]["ported_tests"], result["proof"]["mac_tests_not_on_linux"]), ("pass", ["S.old"], ["S.window"]))
         self.assertEqual(self.codes(self.combine(linux=partial, mac={"base_suite": suite(T={"passed": ["S.window"]})})), [("linux", "already_complete")])
@@ -309,7 +324,7 @@ class InputTests(unittest.TestCase):
     def test_inputs(self):
         good = {"BASE_SHA": "a" * 40, "HEAD_SHA": "b" * 40, "PACKAGE": "Demo", "SYSTEM": "linux", "BREAKAGE": "calls-types"}
         self.assertEqual(cp.read_values(good)["breakage"], "calls-types")
-        for wrong in ({"BASE_SHA": "abc"}, {"HEAD_SHA": "a" * 40}, {"PACKAGE": "../x"}, {"SYSTEM": "windows"}, {"BREAKAGE": "../calls-types"}, {"BREAKAGE": "none"}):
+        for wrong in ({"BASE_SHA": "abc"}, {"HEAD_SHA": "a" * 40}, {"PACKAGE": "../x"}, {"SYSTEM": "macos"}, {"BREAKAGE": "../calls-types"}, {"BREAKAGE": "none"}):
             with self.assertRaises(SystemExit):
                 cp.read_values({**good, **wrong})
 

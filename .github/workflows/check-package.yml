@@ -18,7 +18,7 @@ on:
       system:
         type: choice
         default: linux
-        options: [linux]
+        options: [linux, windows]
       breakage:
         description: Name of a patch in breakages/ that breaks the head on purpose; such a run never passes
         default: ""

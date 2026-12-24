@@ -59,6 +59,8 @@ The artifact `result-check-package` holds `result.json`. Its `verdict` is `pass`
 - `whole`: nothing was left to port, `already_complete`.
 - `unclear`: the base failed, but maybe because of the machine, the network or a timeout. That is the error `base_unclear`, never a proof. `first_errors` has the first messages.
 
+With `-f system=windows` the package must already be whole for Linux on the base, in the `lint` and the `linux` job, else the error is `not_complete_yet`. Such a run shows that a port to Windows loses nothing on Linux and the Mac. It says nothing about Windows itself.
+
 The `native` job builds every native library from the base, because `tools/lint-linux` skips modules whose headers are missing. It keeps them for 30 days as an artifact, and later runs with the same inputs take it from there. On Linux tgcalls isn't built, so a package that links it can't pass the `linux` job.
 
 Every test target runs in its own process. `breakage` applies a patch from `breakages/` to the head to show that a fault is found; such a run never passes.
