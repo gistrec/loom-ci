@@ -282,6 +282,7 @@ struct Prepared {
 
     func show() -> Page {
         let session = LoomLayoutSession(document: document, state: state, measurer: Ruler(), environment: Shared.world, libraries: libraries, trust: .app, visibleRowsOnly: true)
+        session.runtime.activateSources()
         doc.prepare(session.runtime)
         let page = Page(doc: doc, document: document, session: session, size: size, feeds: feeds)
         page.layout()
