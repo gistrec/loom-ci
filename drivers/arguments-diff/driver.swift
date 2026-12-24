@@ -396,7 +396,17 @@ final class Surroundings: LoomEnvironment {
 
 final class Watcher: LoomRuntimeDelegate {
     var log: [String] = []
-    func loomRuntime(_ runtime: LoomRuntime, emitted name: String, args: [Value]) { log.append("emit \(name) \(plain(args))") }
+    func loomRuntime(_ runtime: LoomRuntime, emitted name: String, args: [Value]) {
+        log.append("emit \(name) \(plain(args))")
+        // A host can write a slot or change the language while the handler that asked for it is still running.
+        if name == "assign" { runtime.set("other", args.first ?? .null) }
+        if name == "language" { (runtime.environment as? Surroundings)?.language = args.first?.text ?? "en"; runtime.refreshEnvironment() }
+        if name == "environment" {
+            let next = Surroundings()
+            next.language = args.first?.text ?? "en"
+            runtime.environment = next
+        }
+    }
     func loomRuntimeNeedsFlush(_ runtime: LoomRuntime) {}
 }
 
@@ -450,9 +460,13 @@ final class Player {
         let surroundings = environment, notes = watcher
         let libraries = Player.libraries()
         // A runtime looks its functions up when it is made, so they have to be there before.
-        let calls = Calls(), asked = asked
+        let calls = Calls(), requests = asked
         libraries.implement("probe.next") { arguments in flags.contains("steady") ? .string("s" + (arguments.first?.text ?? "")) : .int(calls.next()) }
-        libraries.implementAsync("probe.ask") { arguments, call in asked.waiting.append { call.reply(arguments.first ?? .null) } }
+        libraries.implementSource("probe.feed") { arguments, _, emit in
+            emit(.string("fed " + (arguments.first?.text ?? "")))
+            return {}
+        }
+        libraries.implementAsync("probe.ask") { arguments, call in requests.waiting.append { call.reply(arguments.first ?? .null) } }
         libraries.implementAction("probe.say") { arguments, _ in notes.log.append("say \(plain(arguments))") }
         libraries.implement("text.measure") { arguments in
             .list([.double(Double(arguments.first?.text.utf8.count ?? 0) * 7 * Double(surroundings.scale)), .double(17), .int(1)])
@@ -466,6 +480,7 @@ final class Player {
             self?.timers.append(body)
             return {}
         }
+        session.runtime.activateSources()
         session.flushed = { [weak self] result, animation in
             guard let self else { return }
             for element in result.changed { for part in shown(element) { self.changed.insert(ObjectIdentifier(part)) } }
@@ -480,6 +495,7 @@ final class Player {
         all.declare(LoomLibrary(name: "probe", summary: "Test", functions: [
             LoomFunction("probe.next", ["key"], kind: .pure, returnType: "int", summary: "Counts its calls"),
             LoomFunction("probe.ask", ["value"], kind: .async, summary: "Answers later"),
+            LoomFunction("probe.feed", ["key"], kind: .source, returnType: "string", summary: "Delivers at once"),
             LoomFunction("probe.say", ["value"], kind: .action, summary: "Notes a value"),
         ]))
         return all
@@ -601,6 +617,7 @@ final class Player {
                 change("other=8") { self.set("other", 8) },
             ]
         }
+        if flags.contains("sweep") { steps += (1...150).map { value in change("n=\(value)") { self.set("n", .int(value)) } } }
         if flags.contains("host") {
             steps += [
                 change("new environment") { self.replaceEnvironment("fr"); self.set("other", 5) },
@@ -686,13 +703,39 @@ on poke(x) { n = n + x; emit("poked", x, n) }
 
 """
 
+/// Functions whose results could be remembered during one update: without arguments and with them, with and without a call of the host.
+let sharedHeader = """
+state fed = nil from probe.feed(n)
+func total() = reduce(map(items, x => load(x)), 0, (a, b) => a + b) + load(n)
+func names() = map(items, x => "i" + str(x) + str(rec.name))
+func kept() = filter(rows, r => r.v != other)
+func titles() = map(items, x => l10n("t") + str(x))
+func nested() = count(kept()) + total()
+func ticks() = map(items, x => tickingBelow(x))
+func pair(k) = [total(), k, count(names())]
+func sums(r) = reduce(map(r.c, x => x + r.a), 0, (a, b) => a + b)
+func slow(q) = q <= 0 ? total() : slow(q - 1)
+func big() = count(filter(range(n * 2500), x => x % 7 > 1))
+func kind(v) = map([1, 2], x => str(v) + "|" + str(v == 1) + "|" + str(v / 2) + "|" + str(count(str(v))) + "|" + str(x))
+
+"""
+
 struct Writer {
     var chance: Chance
     var fresh = 0
+    let shares: Bool
 
-    init(_ seed: Int) { chance = Chance(state: UInt64(seed) &* 0x9E37_79B9_7F4A_7C15) }
+    init(_ seed: Int) {
+        shares = seed >= 10_000_000
+        chance = Chance(state: UInt64(seed) &* 0x9E37_79B9_7F4A_7C15)
+    }
 
     mutating func value(_ names: [String], _ depth: Int) -> String {
+        if shares, chance.next(3) == 0 {
+            let argument = chance.pick(names + ["n", "other", "2", "2.0", "rec", "[...rec]"])
+            return chance.pick(["total()", "names()", "kept()", "titles()", "nested()", "ticks()", "count(kept())", "fed", "pair(\(argument))", "pair(\(argument))", "sums(rec)",
+                                "sums([...rec, \"a\": \(argument)])", "slow(2)", "kind(\(argument))", "map(items, u => pair(u))"])
+        }
         guard depth > 0 else {
             return chance.pick(names + names + ["n", "flag", "other", "items", "rec", "rec.a", "rec.name", "2", "nil", "\"t\""])
         }
@@ -721,6 +764,12 @@ struct Writer {
         var names = names
         var lines: [String] = []
         for _ in 0...chance.next(3) {
+            if shares, chance.next(6) == 0 {
+                fresh += 1
+                lines.append(chance.pick(["emit(\"assign\", \(value(names, 1)))", "emit(\"language\", \"l\(fresh)\")",
+                                          "for y\(fresh) in range(6) { n = (n ?? 0) + 1; other = slow(1) }", "for y\(fresh) in items { rec.a = total(); other = sums(rec) }"]))
+                continue
+            }
             switch chance.next(depth > 0 ? 14 : 8) {
             case 0: lines.append("n = n + 1")
             case 1: lines.append("other = \(value(names, 1))")
@@ -810,7 +859,7 @@ struct Writer {
     }
 
     mutating func document() -> String {
-        var source = header
+        var source = shares ? header + sharedHeader : header
         for index in 0..<3 {
             let names = ["a", "b", "c", "a.size", "a.list"]
             source += "component Part\(index)(a, b = \(chance.pick(["info(2)", "info(n)", "map(items, m => m + 1)"])), c = \(chance.pick(["a", "a.size", "mix(a, b)"]))) {\n"
@@ -834,7 +883,7 @@ func file(_ path: String) -> URL { URL(fileURLWithPath: FileManager.default.curr
 let cases: [Case] = try String(contentsOf: file("cases.txt"), encoding: .utf8).components(separatedBy: "### ").dropFirst().map { part in
     let lines = part.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
     let words = lines[0].split(separator: " ").map(String.init)
-    return Case(name: words[0], flags: Set(words.dropFirst()), source: header + String(lines[1]))
+    return Case(name: words[0], flags: Set(words.dropFirst()), source: header + (words.contains("shared") ? sharedHeader : "") + String(lines[1]))
 }
 
 func compiled(_ source: String, _ rejected: inout [String]) -> Document? {
@@ -878,10 +927,35 @@ func check(_ name: String, _ mode: String) -> String {
     }
     guard let document else { return "\(name) \(rejected.last ?? "")" }
     if mode == "binds" { return "\(name)=\(document.nodes.reduce(0) { $1.kind == .bind ? $0 + 1 : $0 })" }
+    if mode == "threads" { return "\(name) " + together(document, flags, seed) }
     let steps = Player(document, flags: flags, seed: UInt64(seed + 1)).play(flags, random: number != nil)
     guard mode == "show" else { return "\(name) \(rejected.count) " + steps.map { short([$0.0] + $0.1) }.joined(separator: " ") }
     let from = source.hasPrefix(header) ? String(source.dropFirst(header.count)) : source
     return "=== \(name) rejected \(rejected)\n\(from)\n" + steps.map { "--- \($0.0)\n" + $0.1.joined(separator: "\n") }.joined(separator: "\n")
+}
+
+final class Results {
+    private let lock = NSLock()
+    private var all: [String] = []
+    func add(_ text: String) { lock.lock(); all.append(text); lock.unlock() }
+    var sorted: [String] { all.sorted() }
+}
+
+/// Four runtimes of one document on four threads have to show what one alone shows.
+func together(_ document: Document, _ flags: Set<String>, _ seed: Int) -> String {
+    func run() -> String { short(Player(document, flags: flags, seed: UInt64(seed + 1)).play(flags, random: true).flatMap { [$0.0] + $0.1 }) }
+    let alone = run(), results = Results(), group = DispatchGroup()
+    for _ in 0..<4 {
+        group.enter()
+        let thread = Thread {
+            for _ in 0..<3 { results.add(run()) }
+            group.leave()
+        }
+        thread.stackSize = 8 << 20
+        thread.start()
+    }
+    group.wait()
+    return Set(results.sorted) == [alone] ? "alone and together \(alone)" : "THREADS \(alone) \(results.sorted)"
 }
 
 /// Runs the documents in another process, so that a trap in one of them is a line of the result and not the end of it.
@@ -925,8 +999,14 @@ func compare(_ name: String, _ output: @escaping () throws -> String) -> Workloa
 }
 
 let wanted = try String(contentsOf: file("show.txt"), encoding: .utf8).split(whereSeparator: \.isWhitespace).map(String.init)
-var workloads = [compare("cases") { try isolated(cases.map(\.name), "hash") }, compare("show") { try isolated(wanted, "show") }]
-for part in 0..<20 {
+let swept = cases.filter { $0.flags.contains("sweep") }.map(\.name)
+var workloads = [compare("cases") { try isolated(cases.map(\.name).filter { !swept.contains($0) }, "hash") }, compare("sweep") { try isolated(swept, "hash") }, compare("show") { try isolated(wanted, "show") }]
+let shared = cases.filter { $0.flags.contains("shared") && !$0.flags.contains("sweep") }.map(\.name)
+workloads.append(compare("threads") { try isolated(shared + (100_000..<100_200).map(String.init), "threads") })
+for part in 0..<15 {
+    workloads.append(compare("shared-\(part)") { try isolated((100_000 + part * 300..<100_000 + (part + 1) * 300).map(String.init), "hash") })
+}
+for part in 0..<10 {
     workloads.append(compare("random-\(part)") { try isolated((part * 400..<(part + 1) * 400).map(String.init), "hash") })
 }
 // Not a check: it says how many of the documents have an argument that is evaluated once, so it differs when the change works.

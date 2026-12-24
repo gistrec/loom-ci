@@ -316,3 +316,87 @@ func b1(k) = c1(k) + "b"
 func c1(k) = tickingBelow(k) + "c"
 component Row(d) { VStack { Text(str(d)) Text(str(d)) Text(str(d)) } }
 Row(d: a1(n))
+### shared-write-between shared
+VStack { Text(str(total())) Text(str(names())) Text("go").onTap { emit("a", total(), total()); n = n + 2; emit("b", total()); items.append(3); emit("c", total(), names()); rec.name = "z"; emit("d", names()); rows[0].v = 77; emit("e", kept()[0], count(kept())); other = 1; emit("f", count(kept()), nested(), pair(n)) } }
+### shared-write-in-loop shared
+VStack { Text(str(total())) Text(str(slow(2))) Text("go").onTap { for q in items { n = n + q; other = total(); emit("q", total(), slow(2), pair(q)) } emit("end", total(), slow(1)) } }
+### shared-loop-without-calls shared
+VStack { Text(str(total()) + str(other)) Text(str(slow(1))) Text("a").onTap { for q in range(20) { n = n + 1; other = other + slow(1) } emit("end", n, other, total()) } Text("b").onTap { for q in range(5) { items.append(total()) } emit("end", items, total()) } Text("c").onTap { for q in range(5) { rec.a = total(); n = n + sums(rec) } emit("end", rec, n, total()) } }
+### shared-local-write shared
+VStack { Text(str(total())) Text(str(total() + 1)) Text("go").onTap { var x = 1; for q in items { x = x + total(); n = x % 9 } emit("x", x, total()); if total() > 5 { n = 1 } emit("y", total(), slow(1)) } }
+### shared-function-writes shared
+func step(k) { n = n + k; emit("step", total(), slow(k)); rec.a = total(); emit("step", sums(rec), pair(k)) }
+VStack { Text(str(total())) Text(str(sums(rec))) Text("go").onTap { emit("before", total(), sums(rec)); step(1); emit("between", total(), sums(rec)); step(2); emit("after", total(), sums(rec)) } }
+### shared-host-writes shared
+VStack { Text(str(kept())) Text(str(count(kept()))) Text(str(titles())) Text(str(titles())) Text("go").onTap { emit("a", count(kept()), titles()); emit("assign", 3); emit("b", count(kept())); emit("language", "fr"); emit("c", titles()); emit("environment", "it"); emit("d", titles(), names()) } }
+### shared-animated shared
+VStack { for it in kept() key it.id { Text(it.t + str(total())).transition("fade") } Text("go").onTap { emit("a", total()); withAnimation(0.2) { n = n + 1; emit("b", total()); other = total() } emit("c", count(kept()), total()) } }
+### shared-await shared
+VStack { Text(str(total())) Text(str(names())) Text("go").onTap { emit("a", total()); let back = await probe.ask(total()); emit("b", back, total()); n = n + 1; let again = await probe.ask(names()); emit("c", again, total(), names()) } }
+### shared-timers shared
+VStack { Text(str(total())) Text(str(names())) Text("go").onTap { emit("a", total()); after(1) { emit("late", total()); items.append(7); emit("later", total(), names()) } n = n + 1; emit("b", total()) } }
+### shared-source shared
+VStack { Text(str(fed) + str(total())) Text(str(total())) Text(str(map(items, x => str(fed) + str(total())))) }.onChange(of: fed) { emit("fed", newValue, total(), fed) }
+### shared-change shared
+VStack { Text(str(total())).onChange(of: total()) { emit("total", newValue, oldValue, total()); other = newValue } Text(str(names())).onChange(of: names()) { emit("names", newValue, names()); n = n + 1; emit("after", total()) } Text(str(kept())) }
+### shared-handler shared
+on jump(x) { emit("a", total(), sums(rec)); n = n + x; rec.a = x; emit("b", total(), sums(rec)); items = [x]; emit("c", total(), names()) }
+VStack { Text(str(total())) Text(str(sums(rec))) Text(str(names())) }
+### shared-host-calls shared
+VStack { Text(str(ticks())) Text(str(ticks())) Text(str(ticks() + ticks())) Text(str(ticking(1))) Text(str(ticking(1))) }
+### shared-steps shared sweep
+VStack { Text(str(big())) Text(str(big() + big())) Text(str(big() + big() + big() + big())) Text(str(map([1, 2, 3], x => big() + x))) Text(str(big() == nil)) }
+### shared-steps-untrusted shared sweep untrusted
+VStack { Text(str(big())) Text(str(big() + big())) Text(str(big() + big() + big() + big())) Text(str(big() == nil)) }
+### shared-steps-argument shared sweep
+func large(k) = count(filter(range(k * 2500), x => x % 7 > 1))
+VStack { Text(str(large(n))) Text(str(large(n) + large(n))) Text(str(large(n) + large(n) + large(n) + large(n))) Text(str(large(n) + large(n + 1))) Text(str(map([1, 1, 1], x => large(n) + x))) }
+### shared-steps-late shared sweep
+func deepTotal(k) = k <= 0 ? big() : deepTotal(k - 1) + big()
+VStack { Text(str(deepTotal(3))) Text(str(deepTotal(3))) Text(str(big())) }
+### shared-depth shared
+func below(k) = k <= 0 ? total() : 0 + below(k - 1)
+func belowPair(k) = k <= 0 ? pair(1) : [belowPair(k - 1)]
+VStack { Text(str(total())) Text(str(map(range(40), k => below(k)))) Text(str(map(range(40), k => below(k)))) Text(str(map(range(40), k => belowPair(k)))) Text(str(belowPair(3))) }
+### shared-tail-depth shared
+VStack { Text(str(total())) Text(str(map([1, 80, 90, 94, 95, 96, 97, 120], k => slow(k)))) Text(str(slow(83))) Text(str(slow(84))) }
+### shared-recursion shared
+func tree(k) = k <= 0 ? names() : map([1, 2], x => tree(k - 1))
+func even(k) = k <= 0 ? count(names()) : odd(k - 1)
+func odd(k) = k <= 0 ? 0 - total() : even(k - 1)
+VStack { Text(str(tree(3))) Text(str(tree(3))) Text(str(tree(2))) Text(str([even(4), odd(4), even(5), odd(5), even(4)])) }
+### shared-alternating shared
+VStack { Text(str([pair(1), pair(2), pair(1), pair(n), pair(2), pair(1)])) Text(str(map(range(12), k => pair(k % 3)))) Text(str(map(range(12), k => kind(k % 2)))) Text(str([slow(1), slow(2), slow(1)])) }
+### shared-many-arguments shared
+VStack { Text(str(map(range(300), k => pair(k)[1]))) Text(str(map(range(300), k => pair(299 - k)[1]))) Text(str(sum(map(range(300), k => sums([...rec, "a": k]))))) }
+### shared-equal-numbers shared
+VStack { Text(str(kind(1))) Text(str(kind(1.0))) Text(str(kind("1"))) Text(str(kind(true))) Text(str(kind(0))) Text(str(kind(0.0))) Text(str(kind(0 * -1.0))) Text(str(kind(1 / 0.0))) Text(str(kind(-1 / 0.0))) Text(str(kind(nil))) Text(str(kind(""))) Text(str(kind([]))) Text(str(kind([1]))) Text(str(kind([1.0]))) }
+### shared-equal-text shared
+func points(v) = map([1], x => [count(v), codepoints(v), utf16(v)])
+VStack { Text(str(points("é"))) Text(str(points("é"))) Text(str(points("한"))) Text(str(points("한"))) Text(str(map(["é", "é", "é"], v => points(v)))) Text(str(map(["한", "한", "한"], v => points(v)))) }
+### shared-equal-records shared
+func listed(r) = map(keys(r), k => k + "=" + str(r[k]))
+VStack { Text(str(listed(["a": 1, "b": 2]))) Text(str(listed(["b": 2, "a": 1]))) Text(str(listed(["a": 1.0, "b": 2]))) Text(str(listed([...rec]))) Text(str(listed([...rec, "a": rec.a]))) Text(str(listed(rec))) Text(str(listed(["a": nil]))) Text(str(listed([:]))) }
+### shared-temporary-records shared
+VStack { Text(str(map(range(60), k => sums(["a": k, "c": [k, 1]])))) Text(str(map(range(60), k => sums(["a": 59 - k, "c": [k, 1]])))) Text(str(map(range(40), k => count(filter(map(range(k), i => i * 2), v => v > k))))) Text(str(map(range(40), k => kind([k])))) }
+### shared-same-object-new-value shared
+VStack { Text(str(sums(rec))) Text(str(sums(rec) + 1)) Text("go").onTap { emit("a", sums(rec)); rec.a = 100; emit("b", sums(rec)); rec.c = [7]; emit("c", sums(rec)); rec = [...rec, "a": 1]; emit("d", sums(rec)); let old = rec; rec.a = 5; emit("e", sums(old), sums(rec), sums(old)) } }
+### shared-in-place shared
+VStack { Text(str(total())) Text(str(names())) Text("go").onTap { let before = names(); items.append(8); let after = names(); emit("a", before, after); items[0] = 6; emit("b", names(), before, total()); items.remove(at: 0); emit("c", names(), after, total()) } }
+### shared-changed-result shared
+VStack { Text(str(names() + ["x"])) Text(str(names())) Text(str(reduce(items, names(), (a, b) => a + [b]))) Text(str(names())) Text(str(reduce(items, kept(), (a, b) => a + [b]))) Text(str(count(kept()))) }
+### shared-function-argument shared
+func through(list, body: fn) = map(list, x => body(x) + total())
+VStack { Text(str(through(items, x => x + 1))) Text(str(through(items, x => x + 2))) Text(str(through(items, x => pair(x)[1]))) Text(str(through(items, x => probe.next(x)))) Text(str(through(items, x => x + 1))) }
+### shared-replaced-library shared count:text.number
+func parsedAll() = map(items, x => str(text.number(str(x))))
+func parsedOne(k) = map([k], x => str(text.number(str(x))))
+VStack { Text(str(parsedAll())) Text(str(parsedAll())) Text(str(parsedOne(1))) Text(str(parsedOne(1))) }
+### shared-host-replaced shared host
+VStack { Text(str(titles())) Text(str(titles())) Text(str(titles()) + str(other)) Text(str(kept())) for it in slice(rows, 0, 6) key it.id { Text(str(titles()) + it.t).transition("fade") } }
+### shared-rows shared
+ScrollView { List(spacing: 0) { for it, i in kept() key it.id { HStack { Text(it.t + str(total())) Text(str(pair(it.id))) Text(str(pair(it.id)[1] + i)) }.frame(height: 40).id("row" + str(it.id)).onTap { emit("row", pair(it.id), total()); n = n + 1; other = it.v; emit("row", pair(it.id), total(), count(kept())) } } } }
+### shared-seeds shared
+func thrown() = map(items, x => random(x + n))
+func chosen(k) = map([1, 2], x => random(k))
+VStack { Text(str(thrown())) Text(str(thrown())) Text(str(chosen(1))) Text(str(chosen(1))) Text(str(thrown() == thrown())) }
