@@ -16,7 +16,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 WORK = HERE / "work"
 OUT = HERE / "out"
 OLD = 1_600_000_000
-TOP = 15
+TOP = 70
 HEAP_START = 0x200000000  # Swift 6.4 takes a heap address up to Int32.max for the UTF-16 length of a string. This is the most Valgrind allows.
 WRAPPERS = re.compile(r"\$s11CountDriver|main$|_start$|\(below main\)|__libc_start|0x")
 
