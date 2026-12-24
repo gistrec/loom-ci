@@ -400,6 +400,8 @@ final class Watcher: LoomRuntimeDelegate {
     func loomRuntimeNeedsFlush(_ runtime: LoomRuntime) {}
 }
 
+final class Asked { var waiting: [() -> Void] = [] }
+
 final class Calls {
     private var count = 0
     func next() -> Int {
@@ -440,6 +442,7 @@ final class Player {
     var before: [(element: Element, line: String)] = []
     var changed = Set<ObjectIdentifier>()
     var timers: [() -> Void] = []
+    let asked = Asked()
 
     init(_ document: Document, flags: Set<String>, seed: UInt64) {
         chance = Chance(state: seed)
@@ -447,8 +450,9 @@ final class Player {
         let surroundings = environment, notes = watcher
         let libraries = Player.libraries()
         // A runtime looks its functions up when it is made, so they have to be there before.
-        let calls = Calls()
-        libraries.implement("probe.next") { _ in .int(calls.next()) }
+        let calls = Calls(), asked = asked
+        libraries.implement("probe.next") { arguments in flags.contains("steady") ? .string("s" + (arguments.first?.text ?? "")) : .int(calls.next()) }
+        libraries.implementAsync("probe.ask") { arguments, call in asked.waiting.append { call.reply(arguments.first ?? .null) } }
         libraries.implementAction("probe.say") { arguments, _ in notes.log.append("say \(plain(arguments))") }
         libraries.implement("text.measure") { arguments in
             .list([.double(Double(arguments.first?.text.utf8.count ?? 0) * 7 * Double(surroundings.scale)), .double(17), .int(1)])
@@ -475,6 +479,7 @@ final class Player {
         let all = LoomLibraries.standard.merged(with: LoomLibraries())
         all.declare(LoomLibrary(name: "probe", summary: "Test", functions: [
             LoomFunction("probe.next", ["key"], kind: .pure, returnType: "int", summary: "Counts its calls"),
+            LoomFunction("probe.ask", ["value"], kind: .async, summary: "Answers later"),
             LoomFunction("probe.say", ["value"], kind: .action, summary: "Notes a value"),
         ]))
         return all
@@ -550,7 +555,10 @@ final class Player {
         let due = timers
         timers = []
         for body in due.prefix(5) { body() }
-        return "timers \(due.count)"
+        let replies = asked.waiting
+        asked.waiting = []
+        for reply in replies.prefix(5) { reply() }
+        return "timers \(due.count) replies \(replies.count)"
     }
 
     func scroll() -> String {
@@ -635,7 +643,10 @@ final class Player {
                 let name = step.0 + " " + step.1()
                 result.append((name, look()))
             }
-            for index in 0..<10 { result.append((act(index), look())) }
+            for index in 0..<10 {
+                result.append((act(index), look()))
+                if !asked.waiting.isEmpty { result.append((fire(), look())) }
+            }
             result.append((fire(), look()))
             set("n", 4)
             result.append(("n=4", look()))
@@ -855,9 +866,11 @@ func drawn(_ seed: Int) -> (source: String, document: Document?, rejected: [Stri
 func check(_ name: String, _ mode: String) -> String {
     var rejected: [String] = []
     let source: String, document: Document?, flags: Set<String>, seed: Int
-    if let number = Int(name) {
+    let counts = name.hasSuffix("c") && Int(name.dropLast()) != nil
+    let number = Int(counts ? String(name.dropLast()) : name)
+    if let number {
         (source, document, rejected) = drawn(number)
-        (flags, seed) = (number % 5 == 0 ? ["untrusted"] : [], number)
+        (flags, seed) = (Set(number % 5 == 0 ? ["untrusted"] : []).union(counts ? [] : ["steady"]), number)
     } else {
         guard let found = cases.first(where: { $0.name == name }) else { return "\(name) unknown" }
         (source, flags, seed) = (found.source, found.flags, 7)
@@ -865,7 +878,7 @@ func check(_ name: String, _ mode: String) -> String {
     }
     guard let document else { return "\(name) \(rejected.last ?? "")" }
     if mode == "binds" { return "\(name)=\(document.nodes.reduce(0) { $1.kind == .bind ? $0 + 1 : $0 })" }
-    let steps = Player(document, flags: flags, seed: UInt64(seed + 1)).play(flags, random: Int(name) != nil)
+    let steps = Player(document, flags: flags, seed: UInt64(seed + 1)).play(flags, random: number != nil)
     guard mode == "show" else { return "\(name) \(rejected.count) " + steps.map { short([$0.0] + $0.1) }.joined(separator: " ") }
     let from = source.hasPrefix(header) ? String(source.dropFirst(header.count)) : source
     return "=== \(name) rejected \(rejected)\n\(from)\n" + steps.map { "--- \($0.0)\n" + $0.1.joined(separator: "\n") }.joined(separator: "\n")
@@ -878,7 +891,7 @@ func isolated(_ names: [String], _ mode: String) throws -> String {
     while !rest.isEmpty {
         let process = Process(), pipe = Pipe()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = ["-c", "ulimit -v 6000000; exec timeout 200 \"$@\"", "sh", CommandLine.arguments[0], "child", mode] + rest
+        process.arguments = ["-c", "ulimit -v 6000000; exec timeout 400 \"$@\"", "sh", CommandLine.arguments[0], "child", mode] + rest
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
         try process.run()
@@ -914,7 +927,7 @@ func compare(_ name: String, _ output: @escaping () throws -> String) -> Workloa
 let wanted = try String(contentsOf: file("show.txt"), encoding: .utf8).split(whereSeparator: \.isWhitespace).map(String.init)
 var workloads = [compare("cases") { try isolated(cases.map(\.name), "hash") }, compare("show") { try isolated(wanted, "show") }]
 for part in 0..<20 {
-    workloads.append(compare("random-\(part)") { try isolated((part * 100..<(part + 1) * 100).map(String.init), "hash") })
+    workloads.append(compare("random-\(part)") { try isolated((part * 400..<(part + 1) * 400).map(String.init), "hash") })
 }
 // Not a check: it says how many of the documents have an argument that is evaluated once, so it differs when the change works.
 workloads.append(compare("bound") { try isolated(cases.map(\.name) + (0..<600).map(String.init), "binds") })

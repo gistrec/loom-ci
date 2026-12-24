@@ -246,3 +246,73 @@ VStack { Text(l10n("title")) Text(str(probe.next(1))) Text(formatNumber(1234.5) 
 component Row(d) { HStack { Text(d.title) Text(d.title + str(d.v)) Text(str(d.mark)) }.transition("fade") }
 func named(r) = [...titled(r), "title": l10n(r.t) + formatNumber(load(4) * 1000.5)]
 ScrollView { List { for it in rows key it.id { Row(d: named(it)) } } }
+### unread-heavy-field
+func rich(k) = ["name": "n" + str(k), "size": k * 2, "heavy": heavy(k * 5000)]
+component Row(d) { VStack { Text(d.name) Text(str(d.size)) Text(d.name + str(d.size)).opacity(d.size) } }
+Row(d: rich(n))
+### unread-heavy-field-small untrusted
+func rich(k) = ["name": "n" + str(k), "size": k * 2, "heavy": heavy(k * 200)]
+component Row(d) { VStack { Text(d.name) Text(str(d.size)) Text(d.name + str(d.size)).opacity(d.size) } }
+Row(d: rich(n))
+### unread-heavy-after-lets untrusted
+func rich(k) {
+    let size = k * 2
+    let deep = heavy(k * 200)
+    return ["name": "n" + str(k), "size": size, "heavy": deep]
+}
+component Row(d) { VStack { Text(d.name) Text(str(d.size)) Text(d.name + str(d.size)).opacity(d.size) } }
+Row(d: rich(n))
+### unread-large-field
+func rich(k) = ["name": "n" + str(k), "size": k * 2, "a": range(k * 200000), "b": range(k * 200000)]
+component Row(d) { VStack { Text(d.name) Text(str(d.size)) Text(d.name + str(d.size)).opacity(d.size) } }
+Row(d: rich(n))
+### one-of-two-branches untrusted
+func rich(k) = k > 3 ? ["name": "big", "size": heavy(k * 300)] : ["name": "small", "size": k]
+component Row(d) { VStack { Text(d.name) Text(d.name).opacity(0.5) Text(str(d.name)) } }
+Row(d: rich(n))
+### deep-calls
+func down(k, d) = k <= 0 ? d : down(k - 1, d)
+component Row(d) { VStack { Text(str(d)) Text(str(down(20, d))) Text(str(down(25, down(3, d)))) } }
+VStack { Row(d: down(28, n)) Row(d: down(31, n)) Row(d: down(33, n)) }
+### await
+component Row(d) { VStack { Text(d.name) Text(str(d.size)) Text(str(d.list)) }.onTap { let before = d.size; n = n + 1; let back = await probe.ask(d.size); emit("back", back, before, d.size); n = n + 1; let again = await probe.ask(d.name); emit("again", again, d.size); other = d.size } }
+VStack { for it in items key it { Row(d: info(n + it)) } Text(str(other)) }
+### exclusive
+component Row(d) { VStack { Text(d.name) Text(str(d.size)) Text(str(d.list)) }.onTap(exclusive: true) { flag.toggle(); let back = await probe.ask(d.on); emit("back", back, d.on, d.size) } }
+Row(d: info(n))
+### every
+state job = nil
+component Row(d) { VStack { Text(d.name) Text(str(d.size)) Text(str(d.list)) }.onTap { job.cancel(); job = every(2) { n = n + 1; emit("tick", d.size) }; debounce("k", 1) { emit("still", d.size, d.name) } } }
+Row(d: info(n))
+### inline-for
+component Row(d) { VStack { inline for i in [0, 1, 2] { Text(d.name + str(i)).onTap { n = n + i; emit("i", i, d.size) } } Text(str(d.size)) } }
+VStack { inline for w in [1, 2] { Row(d: info(n + w)) } }
+### typed
+type Info { size: int?, name: string }
+enum Tab { all, unread }
+func typed(k: int?) -> Info = ["size": load(k), "name": "n" + str(k)]
+component Row(d: Info, tab: Tab = .all) { VStack { Text(d.name) Text(str(d.size)) if tab == Tab.all { Text("all" + d.name) } }.onTap { n = 2; emit("d", d.size, tab) } }
+VStack { Row(d: typed(n)) Row(d: typed(n), tab: .unread) }
+### fits
+component Bar(d) { HStack { Text(d.name + d.name + d.name) Text(str(d.size)) Text(str(d.list)) } }
+VStack { ViewThatFits { Bar(d: info(n * 1000000)) Text("short") } Pager(selection: $n) { Bar(d: info(1)) Bar(d: info(2)) } }.fillWidth()
+### many-parameters
+component Row(a, b, c, d, e, f) { VStack { Text(str(a) + str(b)) Text(str(a) + str(c)) Text(str(b) + str(d)) Text(str(c) + str(e)) Text(str(d) + str(f)) Text(str(e) + str(f)) for q in items { Text(str(map(items, x => x + q + f + a))) } }.onTap { emit("all", a, b, c, d, e, f); n = n + 1; emit("all", a, b, c, d, e, f) } }
+VStack { for p in items { Row(a: load(n) + p, b: load(n + 1), c: map(items, x => load(x) + p), d: load(p + 3), e: load(p) * 2, f: load(n) * p) } }
+### keyed-items
+component Bars(d) { VStack { for x, i in d.list key x.id { Text(x.t).id(str(x.id)).transition("fade").onTap { emit("x", x.id, i, count(d.list)) } } Text(str(count(d.list))) Text(d.name) } }
+func shownRows(k) = ["list": filter(rows, r => r.id % 2 == k % 2 && r.id < 14), "name": "k" + str(load(k))]
+Bars(d: shownRows(n))
+### host-three-levels-let
+func tickingLet(k) {
+    let size = load(k)
+    return ["size": size, "name": tickingBelow(k), "list": [k]]
+}
+component Row(d) { VStack { Text(str(d.size)) Text(str(d.name)) Text(str(d.name)) } }
+Row(d: tickingLet(n))
+### host-four-levels
+func a1(k) = b1(k) + "a"
+func b1(k) = c1(k) + "b"
+func c1(k) = tickingBelow(k) + "c"
+component Row(d) { VStack { Text(str(d)) Text(str(d)) Text(str(d)) } }
+Row(d: a1(n))
