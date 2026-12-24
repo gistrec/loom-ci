@@ -544,14 +544,16 @@ let deep = (1...8).reduce("component Deep0(d) { HStack { Text(d.text) Text(str(d
 let wide = "component Wide(" + (0..<40).map { "p\($0)" }.joined(separator: ", ") + ") { VStack {\n" + (0..<40).map { "Text(str(p\($0)))\nText(p\($0) == nil ? \"\" : str(p\($0)))" }.joined(separator: "\n") + "\n} }\n"
 let branches = "component Leaf(d) { VStack { if d { Text(str(d)) } else { Text(\"none\") } } }\n" + (1...12).map { "component Level\($0)(d) { VStack { if n > \($0) { \($0 == 1 ? "Leaf" : "Level\($0 - 1)")(d: d) } else { \($0 == 1 ? "Leaf" : "Level\($0 - 1)")(d: label(n + \($0))) } } }\n" }.joined()
 
-precondition(try swapIsSeen(), "a swapped handler is not seen")
+guard try swapIsSeen() else { fatalError("a swapped handler is not seen") }
 
 let arguments = CommandLine.arguments
 if arguments.count == 4, arguments[1] == "part" {
     try Survey.part(Int(arguments[2])!, Int(arguments[3])!)
 } else if FileManager.default.fileExists(atPath: file("survey.txt").path) {
-    let names = arguments.count == 4 ? [arguments[2]] : try Survey.names()
-    try count(names.map { Workload($0, iterations: 1) { { (index: Int) -> Int in index } } digest: { $1.add($0 + 1) } })
+    try count([Workload("survey", iterations: 1) {
+        if arguments.count > 1, arguments[1] == "hash" { print(try Survey.names().joined()) }
+        return { (index: Int) -> Int in index }
+    } digest: { $1.add($0) }])
 } else {
     try count([
         compiling("settings", settings), compiling("chatlist", chats), compiling("history", history), compiling("peer", peer),

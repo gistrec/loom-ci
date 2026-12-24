@@ -415,6 +415,10 @@ static func mocked(_ name: String) throws -> [String: Value] { try parsed(name +
 static func at(_ value: [String: Value], _ path: String...) -> [String: Value] { path.reduce(value) { fields($0[$1]) } }
 static func record(_ values: [String: Value]) -> Value { .record(LoomRecord(values)) }
 
+static func away(_ row: Int, _ online: Bool) -> Value {
+    let past: Int = now - 700 - row * 3_571
+    return .int(online ? now + 300 : past)
+}
 static func member(_ index: Int, online: Bool) -> Value {
     var row: [String: Value] = ["id": key(index), "avatar": .string("peer:\(index)"), "peerNumber": .int(index), "title": person(index), "channelParticipant": true, "joinedAt": .int(1_700_000_000 + index * 4_321),
                                 "role": index == 0 ? "owner" : index % 25 == 1 ? "admin" : "member", "verified": .bool(index % 40 == 3), "premium": .bool(index % 5 == 0), "scam": false, "fake": false]
