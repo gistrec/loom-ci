@@ -65,3 +65,13 @@ LazyEdit\.
 changedKeys
 LoomRuntime\.applyLazyOps|LoomRuntime\.diff
 static VM\.merge|mergedRecord
+Value\.text\.getter
+static KMath\.
+joined|static VM\.join
+description\.getter|_int64ToString|_float64ToString|SwiftDtoa|swift_dtoa
+^sin$|^cos$|__sin|__cos|^pow
+String\.append|_StringGuts\.append|String\.\+|_StringGuts\.reserve
+LoomRecordLiteral
+String\.init|String\._from
+Kernel\.execute
+LoomPath|PathParser|SVGPath
