@@ -34,11 +34,16 @@ func isLow(_ place: UnsafeMutableRawPointer?) -> Bool {
 }
 
 func leaveLowMemory() {
-    for size in [64 << 20, 1 << 20, 64 << 10] {
-        while isLow(mmap(nil, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0)) {}
+    var pages = 64 << 20
+    while pages >= 64 << 10 {
+        while isLow(mmap(nil, pages, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0)) {}
+        pages /= 32
     }
-    for size in [100_000] + Array(stride(from: 8, through: 2_056, by: 16)) {
+    while isLow(malloc(100_000)) {}
+    var size = 24
+    while size < 8_192 {
         while isLow(malloc(size)) {}
+        size += 16
     }
 }
 
@@ -51,6 +56,10 @@ func editing(_ name: String, _ text: String, iterations: Int = 40, limit: Int = 
         var editor = LoomFieldEditor(text: text, multiline: true, limit: limit, sessionID: 1)
         let caret = utf16Length(text.prefix(text.count * 3 / 4))
         editor.edit.select(caret..<caret)
+        var rehearsal = editor
+        for index in 0..<8 { _ = change(&rehearsal, index) }
+        rehearsal = editor
+        leaveLowMemory()
         return { index in
             let numbers = change(&editor, index)
             guard editor.edit.caret < 10_000, editor.edit.anchor < 10_000 else { stop("\(name): step \(index) caret \(editor.edit.caret) anchor \(editor.edit.anchor) length \(editor.edit.length) of \(utf16Length(editor.text))") }
