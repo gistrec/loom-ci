@@ -1,5 +1,5 @@
 diff --git a/Sources/LoomCore/Runtime.swift b/Sources/LoomCore/Runtime.swift
-index 9885824..32659e1 100644
+index 9885824..937c57d 100644
 --- a/Sources/LoomCore/Runtime.swift
 +++ b/Sources/LoomCore/Runtime.swift
 @@ -4111,10 +4111,13 @@ public final class LoomRuntime {
@@ -16,14 +16,14 @@ index 9885824..32659e1 100644
              return value
          }
          noteInterpreted(i)
-@@ -4127,9 +4130,130 @@ public final class LoomRuntime {
+@@ -4127,9 +4130,141 @@ public final class LoomRuntime {
          swap(&stack, &vmStack)
          work += spent
          if spent >= LoomRuntime.expensiveSteps { compileNextTime(i, after: spent) }
 +        if spent >= LoomRuntime.costlySteps { noteCostly(i, locals, value, spent) }
-+        return value
-+    }
-+
+         return value
+     }
+ 
 +    private struct RememberedCall {
 +        let arguments: [Value]
 +        let value: Value
@@ -51,7 +51,7 @@ index 9885824..32659e1 100644
 +        guard callState[i] == 0 else { return }
 +        callState[i] = LoomRuntime.callRepeats
 +        guard case .string = value, case let .apply(function, count)? = exprs[i].code.last, count > 0, exprs.indices.contains(Int(function)),
-+              exprs[Int(function)].deps.isEmpty, alwaysCalls(exprs[i].code), dependsOnlyOnArguments(Int(function)) else { return }
++              exprs[Int(function)].deps.isEmpty, alwaysCalls(exprs[i].code), dependsOnlyOnArguments(Int(function)), hasPlainArguments(i) else { return }
 +        let call = CostlyCall(function: function, arguments: Expr(code: exprs[i].code.dropLast() + [.makeList(UInt16(count))]))
 +        guard let arguments = shortArguments(of: call, locals, limit: steps / 16) else { return }
 +        costlyCalls[i] = call
@@ -82,6 +82,17 @@ index 9885824..32659e1 100644
 +            default: true
 +            }
 +        }
++    }
++
++    private func hasPlainArguments(_ i: Int) -> Bool {
++        var seen: Set<Int> = [i], pending: [Int] = []
++        guard !exprs[i].iterates else { return false }
++        for case let .apply(function, _) in exprs[i].code.dropLast() where seen.insert(Int(function)).inserted { pending.append(Int(function)) }
++        while let n = pending.popLast() {
++            guard exprs.indices.contains(n), !exprs[n].iterates else { return false }
++            for callee in exprs[n].callees() where seen.insert(callee.index).inserted { pending.append(callee.index) }
++        }
++        return true
 +    }
 +
 +    private func dependsOnlyOnArguments(_ function: Int) -> Bool {
@@ -140,9 +151,9 @@ index 9885824..32659e1 100644
 +        costlyCalls[i] = call
 +        callState[i] = LoomRuntime.callRemembered
 +        remember(call.function, arguments, value, work - before)
-         return value
-     }
- 
++        return value
++    }
++
 +
      private lazy var callCancelAwaits: () -> Void = { [weak self] in
          self?.cancelPendingAwaits()
