@@ -903,12 +903,19 @@ func short(_ lines: [String]) -> String {
     return String(String(digest.state, radix: 16).suffix(8))
 }
 
-func drawn(_ seed: Int) -> (source: String, document: Document?, rejected: [String]) {
+/// The same document, but `load` never comes near the limit of 32 nested calls.
+func shallow(_ source: String) -> String {
+    let deep = "func load(k) = k <= 0 ? 0 : 1 + load(k - 1)"
+    precondition(source.contains(deep))
+    return source.replacing(deep, with: "func load(k) = k <= 0 ? 0 : 1 + load(min(k, 12) - 1)")
+}
+
+func drawn(_ seed: Int, isShallow: Bool) -> (source: String, document: Document?, rejected: [String]) {
     var rejected: [String] = []
     var source = ""
     for attempt in 0..<12 {
         var writer = Writer(seed &* 100 &+ attempt)
-        source = writer.document()
+        source = isShallow ? shallow(writer.document()) : writer.document()
         if source.utf8.count < 9000, let document = compiled(source, &rejected), document.nodes.reduce(0, { $1.kind == .bind ? $0 : $0 + 1 }) < 400,
            document.exprs.reduce(0, { $0 + $1.code.count }) < 60_000 { return (source, document, rejected) }
     }
@@ -916,17 +923,23 @@ func drawn(_ seed: Int) -> (source: String, document: Document?, rejected: [Stri
 }
 
 /// One line for each document. `show` prints the source and every step in full.
-func check(_ name: String, _ mode: String) -> String {
+func check(_ label: String, _ mode: String) -> String {
+    let line = checked(label.hasSuffix("~") ? String(label.dropLast()) : label, isShallow: label.hasSuffix("~"), mode)
+    guard label.hasSuffix("~") else { return line }
+    return line.hasPrefix("=== ") ? line.replacing("=== \(label.dropLast()) ", with: "=== \(label) ") : label + line.dropFirst(label.count - 1)
+}
+
+func checked(_ name: String, isShallow: Bool, _ mode: String) -> String {
     var rejected: [String] = []
     let source: String, document: Document?, flags: Set<String>, seed: Int
     let counts = name.hasSuffix("c") && Int(name.dropLast()) != nil
     let number = Int(counts ? String(name.dropLast()) : name)
     if let number {
-        (source, document, rejected) = drawn(number)
+        (source, document, rejected) = drawn(number, isShallow: isShallow)
         (flags, seed) = (Set(number % 5 == 0 ? ["untrusted"] : []).union(counts ? [] : ["steady"]), number)
     } else {
         guard let found = cases.first(where: { $0.name == name }) else { return "\(name) unknown" }
-        (source, flags, seed) = (found.source, found.flags, 7)
+        (source, flags, seed) = (isShallow ? shallow(found.source) : found.source, found.flags, 7)
         document = compiled(source, &rejected)
     }
     guard let document else { return "\(name) \(rejected.last ?? "")" }
@@ -1012,10 +1025,16 @@ for part in 0..<15 {
 for part in 0..<10 {
     workloads.append(compare("random-\(part)") { try isolated((part * 400..<(part + 1) * 400).map(String.init), "hash") })
 }
+// `NAME~` is the document NAME with a shallow `load`: a difference that is gone there comes from the limit of nested calls.
+workloads.append(compare("shallow-cases") { try isolated(cases.map(\.name).filter { !swept.contains($0) }.map { $0 + "~" }, "hash") })
+for part in 0..<10 {
+    workloads.append(compare("shallow-random-\(part)") { try isolated((part * 400..<(part + 1) * 400).map { "\($0)~" }, "hash") })
+}
 // Not a check: it says how many of the documents have an argument that is evaluated once, so it differs when the change works.
 workloads.append(compare("bound") { try isolated(cases.map(\.name) + (0..<600).map(String.init), "binds") })
 // `doc-NAME` prints one document in full, so a filter such as `^doc-(await|3663)$` is enough to see a difference.
 for name in cases.map(\.name) + (0..<4_000).map(String.init) + (100_000..<104_500).map(String.init) {
     workloads.append(compare("doc-" + name) { try isolated([name], "show") })
+    workloads.append(compare("doc-" + name + "~") { try isolated([name + "~"], "show") })
 }
 try count(workloads)

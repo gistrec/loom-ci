@@ -638,3 +638,26 @@ let v118 = d.size + 118
 let v119 = d.size + 119
 Text(str(v0 + v119)).onTap { n = n + 1; emit("v", v0, v119, d.size) } } }
 VStack { Row(d: info(n)) Row(d: info(n + 1)) }
+### inline-for-fields
+component Row(d, w) { VStack { Text(d.name) Text(str(d.size)) Text(str(d.list)) Text(str(w)) Text(str(w) + d.name) }.onTap { n = n + 1; emit("row", d.size, w) } }
+VStack { inline for e in [["info": info(n), "plain": other], ["info": info(n + 1), "plain": "p"]] { Row(d: e.info, w: e.plain) Row(d: info(e.info.size), w: e.info.name) } }
+### inline-for-random
+component Row(d) { VStack { Text(str(d)) Text(str(d)) Text(str(d) + "!") } }
+VStack { inline for x in [random(n), 1] { Row(d: x) Row(d: load(x)) Row(d: mix(x, n)) } }
+### inline-for-host
+component Row(d) { VStack { Text(str(d)) Text(str(d)) Text(str(d) + "!") } }
+VStack { inline for x in [probe.next(n), 1, load(n)] { Row(d: x) Row(d: str(x) + str(load(n))) Row(d: mix(x, load(n))) } }
+### inline-for-host-field
+func tickingLet(k) {
+    let size = load(k)
+    return ["size": size, "name": tickingBelow(k)]
+}
+component Row(d) { VStack { Text(str(d.name)) Text(str(d.name)) Text(str(d.size)) } }
+VStack { inline for e in [["d": tickingLet(n), "k": 1], ["d": info(n), "k": 2]] { Row(d: e.d) Text(str(e.k)) } }
+### inline-for-if
+component Row(d) { VStack { Text(d.name) Text(str(d.size)) Text(str(d.list)) }.onTap { n = n + 1; flag.toggle(); emit("row", d.size, d.on) } }
+VStack { inline for e in [["show": true, "d": info(n)], ["show": flag, "d": info(n + 1)], ["show": n > 4, "d": info(2)]] { if e.show { Row(d: e.d).transition("fade") } else { Text("off " + str(e.d.size)) } } }
+### slot-random
+component Card(d) { VStack { slot head(random(d.size)) { Text("none") } slot tail(probe.next(d.size)) { Text("none") } slot both(info(d.size)) { Text("none") } Text(d.name) Text(str(d.size)) } }
+component Twice(v) { HStack { Text(str(v)) Text(str(v)) Text(str(v) + "!") } }
+VStack { Card(d: info(n)) { slot head(r) { Text(str(r)) Text(str(r)) Twice(v: r) Twice(v: [r, load(n)]) } slot tail(t) { Text(str(t)) Twice(v: t) Twice(v: str(t) + str(load(n))) } slot both(b) { Text(b.name) Text(str(b.size)) Twice(v: b.size).onTap { n = n + 1; emit("both", b.size) } } } }
