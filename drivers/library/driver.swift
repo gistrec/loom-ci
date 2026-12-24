@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(Glibc)
+import Glibc
+#endif
 import LoomCompiler
 import LoomCore
 
@@ -66,7 +69,7 @@ func document(_ name: String, iterations: Int = 10, locale: String = "ru_RU", _ 
     Workload(name, iterations: iterations) {
         let source = try "import format\nimport text\nimport time\nimport motion\n" + code() + "\nstate out = nil\non run(v) { out = \(expression) }\nText(\"\")"
         let document = try LoomCompiler.compile(source)
-        let runtime = LoomRuntime(document: document, environment: HostEnvironment(locale), libraries: .standard)
+        let runtime = LoomRuntime(document: document, environment: HostEnvironment(locale), libraries: .standard, trust: .app)
         func run(_ index: Int) -> Value {
             _ = runtime.handle("run", [inputs[index % inputs.count]])
             return runtime.value(of: "out") ?? .null
@@ -82,6 +85,8 @@ func call(_ name: String, _ expression: String, _ inputs: [Value], locale: Strin
 }
 
 func hundred(_ make: (Int) -> Value) -> [Value] { (0..<100).map(make) }
+
+setenv("TZ", "Europe/Moscow", 1)
 
 let sentence = "Привет! Завтра встречаемся в шесть вечера у входа, возьми документы и не забудь про билеты. "
 let latin = "Hello! We are meeting tomorrow at six in the evening at the entrance, please bring the documents. "
@@ -213,7 +218,7 @@ let functions = [
     call("percentEncode-ru", "percentEncode(v, \"unreserved\")", names),
     call("percentEncode-en", "percentEncode(v, \"segment\")", latinNames),
     call("regexMatches-anchored", "regexMatches(v, \"^[0-9]+$\")", digits),
-    call("regexMatches-class-400-ru", "regexMatches(v, \"[\\u{590}-\\u{8FF}]\")", longTexts),
+    call("regexMatches-class-400-ru", "regexMatches(v, \"[֐-ࣿ]\")", longTexts),
     call("regexExtract-name", "regexExtract(v, \"[\\\\p{L}\\\\p{M}\\\\p{N}_]((.|\\\\n|\\\\r)*[\\\\p{L}\\\\p{M}\\\\p{N}_])?\")", words),
     call("regexFindAll-400-ru", "regexFindAll(v, \"(@[a-zA-Z0-9_]+|#[\\\\p{L}\\\\p{M}\\\\p{N}_]+)\", 128)", longTexts),
     call("splitWhitespace-400-ru", "splitWhitespace(v)", longTexts),
