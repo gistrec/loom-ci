@@ -36,7 +36,7 @@ func prelude() throws -> LoomCompiler.PreparedPrelude {
     }
     let colors = "[" + alphas.map { "color(.background, opacity: \($0))" }.joined(separator: ", ") + "]"
     let stops = "[0.0, " + (0...32).map { String(0.4 + 0.6 * Double($0) / 32) }.joined(separator: ", ") + "]"
-    return try LoomCompiler.PreparedPrelude(whole.replacingOccurrences(of: "{{barFadeColors}}", with: colors).replacingOccurrences(of: "{{barFadeStops}}", with: stops))
+    return try LoomCompiler.PreparedPrelude(whole.replacing("{{barFadeColors}}", with: colors).replacing("{{barFadeStops}}", with: stops))
 }
 
 func libraries() throws -> LoomLibraries {
