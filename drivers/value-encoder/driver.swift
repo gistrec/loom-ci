@@ -494,6 +494,17 @@ func write(input value: Any, _ out: inout String) {
     }
 }
 
+struct Shuffled: Encodable {
+    let order: [Int], count: Int
+    enum Key: String, CodingKey, CaseIterable { case delta, alpha, charlie, bravo }
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: Key.self)
+        for index in order.prefix(count) { try container.encode(index, forKey: Key.allCases[index]) }
+    }
+}
+
+let permutations: [[Int]] = (0..<4).flatMap { a in (0..<4).flatMap { b in (0..<4).flatMap { c in (0..<4).compactMap { d in Set([a, b, c, d]).count == 4 ? [a, b, c, d] : nil } } } }
+
 func workloads() -> [Workload] {
     let folders = (0..<12).map(folder)
     let conversations = (0..<60).map(conversation), agents = (0..<8).map { Agent(id: $0, name: "Agent \($0)", listed: true, image: "peer:\($0)", avatar: nil) }
