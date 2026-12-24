@@ -583,7 +583,24 @@ final class Player {
                 change("other=8") { self.set("other", 8) },
             ]
         }
+        if flags.contains("host") {
+            steps += [
+                change("new environment") { self.replaceEnvironment("fr"); self.set("other", 5) },
+                change("new environment, row inserted") {
+                    self.replaceEnvironment("en")
+                    self.runtime.set("rows", self.rows([40] + Array(1...30)), animation: 0.3)
+                },
+                change("new libraries") { self.runtime.libraries = Player.libraries(); self.set("other", 6) },
+            ]
+        }
         return steps
+    }
+
+    /// As `LoomView` does with a new context, but without its call of `refreshEnvironment`.
+    func replaceEnvironment(_ language: String) {
+        let next = Surroundings()
+        (next.language, next.scale) = (language, environment.scale)
+        runtime.environment = next
     }
 
     /// Returns one entry for each step: its name and everything it shows.

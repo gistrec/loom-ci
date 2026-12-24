@@ -240,3 +240,9 @@ Row(d: info(w + at), at: at) if at > 0 { Row(d: info(it), at: w) } } }
 ### unused-component-result
 component None(d) { if d.size > 100 { Text(d.name) } }
 VStack { None(d: info(n)) Text("only") HStack { None(d: info(n)) None(d: info(2)) } }
+### new-host-no-argument host
+VStack { Text(l10n("title")) Text(str(probe.next(1))) Text(formatNumber(1234.5) + str(other)) for it in slice(rows, 0, 6) key it.id { Text(it.t + l10n("row")).transition("fade") } }
+### new-host-argument host
+component Row(d) { HStack { Text(d.title) Text(d.title + str(d.v)) Text(str(d.mark)) }.transition("fade") }
+func named(r) = [...titled(r), "title": l10n(r.t) + formatNumber(load(4) * 1000.5)]
+ScrollView { List { for it in rows key it.id { Row(d: named(it)) } } }
