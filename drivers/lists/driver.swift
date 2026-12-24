@@ -177,8 +177,8 @@ struct Screen {
     }
 }
 
-func shareLink(_ count: Int, _ file: String = "folder.sharelink.loom", _ name: String = "sharelink-tap") -> Screen {
-    Screen(name: "\(name)-\(count)", file: file, watched: ["selectionOverrides", "button"], start: { runtime in
+func shareLink(_ count: Int, _ file: String = "folder.sharelink.loom", _ label: String = "sharelink-tap") -> Screen {
+    Screen(name: "\(label)-\(count)", file: file, watched: ["selectionOverrides", "button"], start: { runtime in
         runtime.set("folderName", .string("Friends"))
         runtime.set("includedIds", record(Dictionary(uniqueKeysWithValues: (0..<count).map { (id($0), Value.bool(true)) })))
         runtime.set("link", record(["title": .string("Friends"), "url": .string("https://t.me/addlist/abcdef"), "peers": list(count / 2) { .string(id($0 * 2)) }]))
@@ -216,8 +216,8 @@ func stream(_ count: Int) -> Screen {
     })
 }
 
-func stickers(_ name: String, saved: Int, _ file: String = "entertainment.stickers.loom") -> Screen {
-    Screen(name: "\(name)-\(saved)", file: file, size: CGSize(width: 350, height: 520), watched: ["selected", "topSection"], start: { $0.set("packs", stickerPacks(0, saved: saved)) }, change: { runtime, index in
+func stickers(_ label: String, saved: Int, _ file: String = "entertainment.stickers.loom") -> Screen {
+    Screen(name: "\(label)-\(saved)", file: file, size: CGSize(width: 350, height: 520), watched: ["selected", "topSection"], start: { $0.set("packs", stickerPacks(0, saved: saved)) }, change: { runtime, index in
         runtime.set("viewport", record(["offset": .int(400 * (index % 12)), "key": .string("h.pack.0_\(index % 12)")]))
     })
 }
