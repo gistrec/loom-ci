@@ -18,6 +18,8 @@ final class HostEnvironment: LoomEnvironment {
     }
 }
 
+nonisolated(unsafe) var outputs: [String: String] = [:]
+
 func add(_ value: Value, _ digest: inout Digest) {
     switch value {
     case .null: digest.add("null")
@@ -67,11 +69,10 @@ func document(_ name: String, iterations: Int = 10, locale: String = "ru_RU", _ 
         let runtime = LoomRuntime(document: document, environment: HostEnvironment(locale), libraries: .standard)
         func run(_ index: Int) -> Value {
             _ = runtime.handle("run", [inputs[index % inputs.count]])
-            guard let made = runtime.value(of: "out") else { fatalError("\(name): no output") }
-            return made
+            return runtime.value(of: "out") ?? .null
         }
         for index in 0..<20 { _ = run(index) }
-        if case .null = run(0) { fatalError("\(name): the output is nil") }
+        if isEmpty(run(0)) { outputs[name] = "nil" }
         return run
     } digest: { add($0, &$1) }
 }
@@ -277,4 +278,30 @@ func literal(_ value: Value) -> String {
     }
 }
 
-try count(functions + callers)
+func isEmpty(_ value: Value) -> Bool {
+    switch value {
+    case .null: return true
+    case let .list(items): return !items.isEmpty && items.allSatisfy(isEmpty)
+    default: return false
+    }
+}
+
+/// `list` tries every workload once. One that fails is replaced by a cheap workload whose name tells why.
+func broken(_ name: String) -> Workload {
+    Workload(name, iterations: 1) { { _ in 0 } } digest: { $1.add($0) }
+}
+
+let all = functions + callers
+let arguments = CommandLine.arguments
+if arguments.count == 2 {
+    try count(all.map { workload in
+        do {
+            _ = try workload.hash(1)
+            return outputs[workload.name] == nil ? workload : broken("broken nil \(workload.name)")
+        } catch {
+            return broken("broken \(workload.name) " + "\(error)".replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\t", with: " ").prefix(300))
+        }
+    })
+} else {
+    try count(all + (arguments[2].hasPrefix("broken") ? [broken(arguments[2])] : []))
+}
