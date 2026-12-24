@@ -1,0 +1,5 @@
+LoomRuntime\.kernelMissed
+static VM\.interpret|static VM\.run\(
+Kernel\.run\(
+LoomLayoutSession\.layout\(
+LoomRuntime\.handle\(
