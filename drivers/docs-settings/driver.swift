@@ -250,6 +250,9 @@ struct Page {
             guard let source = document.sources.first(where: { document.state[Int($0.slot)].name == argument }), let emit = feeds.emit[document.functions[Int(source.function)]],
                   let next = nudged(runtime.value(of: argument) ?? .null, index) else { return false }
             emit(next)
+        case "select":
+            guard let source = document.sources.first(where: { document.state[Int($0.slot)].name == "chats" }), let emit = feeds.emit[document.functions[Int(source.function)]] else { return false }
+            emit(chats(argument, selected: index % 8))
         case "scroll":
             guard let scroll = first({ $0.kind == .scroll && $0.maxScrollOffset > 0 }) else { return false }
             let next = scroll.scrollOffset.y + 400
@@ -396,6 +399,27 @@ func medium(_ index: Int, _ kind: String) -> Value {
     let pairs: [(String, Value)] = [("id", .string("m\(index)")), ("kind", .string(kind)), ("name", kind == "file" ? .string("Report \(index * 37 % 1_000).pdf") : .null), ("timestamp", .int(1_797_000_000 - index * 7_919)),
                                     ("bytes", .int(40_000 + index * 77_777)), ("size", .int(40_000 + index * 77_777)), ("selected", .bool(false))]
     return .record(LoomRecord(pairs: pairs))
+}
+
+let people: (latin: [String], cyrillic: [String]) = {
+    func pairs(_ first: String, _ last: String) -> [String] {
+        let last = last.split(separator: " ")
+        return first.split(separator: " ").enumerated().flatMap { place, name in last.indices.map { "\(name) \(last[($0 * 7 + place) % last.count])" } }
+    }
+    return (pairs("Olivia Marcus Anna Noah Emma Liam Sofia Lucas Mia Ethan Clara Hugo Alice Oscar Nina Leo Julia Adam Eva Max", "Bennett Reed Fischer Novak Silva Moreau Rossi Kim Garcia Larsen Weber Costa Meyer"),
+            pairs("Мария Иван Анна Олег Елена Дмитрий Ольга Сергей Наталья Павел Юлия Андрей Ирина Михаил Вера", "Соколова Петров Ким Смирнов Кузнецов Попова Волков Лебедев Морозова Новиков Егоров"))
+}()
+
+/// 300 chats, every third with a Russian name. `cyrillic` differs from `latin` only in the order of the first two chats.
+func chats(_ order: String, selected: Int) -> Value {
+    let peers = list(300) { row -> Value in
+        let place = order == "cyrillic" && row < 2 ? 1 - row : row
+        let title = place % 3 == 1 && order != "ascii" ? people.cyrillic[(place / 3 * 47) % people.cyrillic.count] : people.latin[(place * 101) % people.latin.count]
+        let pairs: [(String, Value)] = [("id", .string("p\(row)")), ("peerId", .int(1_000 + row)), ("namespace", .int(0)), ("avatar", ""), ("title", .string(title)), ("isSelf", .bool(false)),
+                                        ("bytes", .int(420_000_000 - place * 1_000_003 % 400_000_000)), ("selected", .bool(row == selected))]
+        return .record(LoomRecord(pairs: pairs))
+    }
+    return ["ready": true, "editing": true, "peers": peers]
 }
 
 let big: [Doc] = [
