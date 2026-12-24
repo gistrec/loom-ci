@@ -1,5 +1,4 @@
-await
-exclusive
-shared-await
-shared-steps
-shared-loop-without-calls
+every
+shared-host-writes
+100395
+shared-steps-untrusted
