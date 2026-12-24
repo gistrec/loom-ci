@@ -87,7 +87,10 @@ func operations(_ name: String, _ text: String, letter: String) -> [Workload] {
 
 let pieces = ["", "a", "Z9", " ", ".", "'", "\n", "\r\n", "я", "é", "e\u{301}", "\u{301}", "\u{200d}", "日本語", "か\u{3099}", "한", "\u{1112}\u{1161}", "क\u{94d}ष", "\u{94d}", "\u{600}", "😀", "👍🏽", "👨‍👩‍👧", "❤️", "🇯🇵", "\u{1f1f7}", "עברית"]
 
-let identity = Workload("identity", iterations: 7) {
+let traced = ProcessInfo.processInfo.arguments.contains("trace")
+if traced { signal(SIGILL) { _ in exit(3) } }
+
+let identity = Workload(traced ? "trace" : "identity", iterations: 7) {
     { index -> [Result] in
         var random = Random(state: UInt64(index) * 977 + 5)
         var results: [Result] = []
@@ -113,6 +116,11 @@ let identity = Workload("identity", iterations: 7) {
             case 16: result = editor.revert()
             default: result = editor.redo()
             }
+            if traced {
+                let scalars = Array(editor.text.unicodeScalars), units = scalars.reduce(0) { $0 + UTF16.width($1) }
+                let line = "step \(step) a \(a) b \(b) piece \(Array(piece.unicodeScalars).map { String($0.value, radix: 16) }) length \(editor.edit.length) units \(units) bytes \(editor.text.utf8.count) anchor \(editor.edit.anchor) caret \(editor.edit.caret) marked \(String(describing: editor.edit.marked)) text \(scalars.suffix(12).map { String($0.value, radix: 16) })\n"
+                FileHandle.standardError.write(Data(line.utf8))
+            }
             let edit = editor.edit, words = edit.word(at: a), around = editor.surroundingText(beforeUTF16: 9, afterUTF16: 9)
             results.append(Result(text: editor.text + "|" + around.text, numbers: [
                 edit.anchor, edit.caret, edit.marked?.lowerBound ?? -1, edit.marked?.upperBound ?? -1, edit.undoDepth, edit.canRedo ? 1 : 0, editor.commitCount,
@@ -132,6 +140,7 @@ let identity = Workload("identity", iterations: 7) {
 }
 
 var workloads = [identity]
+if CommandLine.arguments.contains("list") { workloads.append(Workload("trace", iterations: 1) { { _ in 0 } } digest: { $1.add($0) }) }
 workloads += operations("empty", "", letter: "я")
 workloads += operations("ru12", message(russian, 12), letter: "я")
 workloads += operations("en12", message(english, 12), letter: "a")
