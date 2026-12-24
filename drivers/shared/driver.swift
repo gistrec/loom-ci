@@ -206,6 +206,7 @@ enum Step {
     case put(String, (Int) -> Value)
     case change(String, (Int) -> Value)
     case scroll(CGFloat)
+    case find((Int) -> String)
 }
 
 func firstScroll(_ element: Element) -> Element? {
@@ -246,6 +247,9 @@ struct Spec {
                 session.runtime.set(name, values[$0 % 2])
                 _ = session.runtime.handle("change", [.string(name)])
             }
+        case let .find(name):
+            let names = [name(0), name(1)]
+            run = { precondition(session.runtime.realizeRow(withId: names[$0 % 2]) == nil) }
         case let .scroll(distance):
             let scroll = firstScroll(session.runtime.root)!
             run = { index in
@@ -615,7 +619,23 @@ let onceEach = written("state n = 0\nstate items = [1, 2, 3, 4, 5, 6, 7, 8]\n" +
 let smallRows = written("state n = 0\nstate items = [1, 2, 3]\nfunc f() = filter(items, x => x > n % 2)\nVStack { for i in range(100) key i { Text(i % 2 == 0 ? str(count(f())) : str(count(f()) + i)) } }\n")
 let writes = written("state n = 0\nstate total = 0\nstate items = [1, 2, 3, 4]\nfunc f() = filter(items, x => x > total % 3)\non go(k) { for i in range(100) { total = total + count(f()); total = total + count(f()) + k } }\nVStack { Text(str(total)) }\n")
 
+func rows(_ info: String, _ test: String) -> () throws -> Screen {
+    written("state n = 0\nstate items = range(600)\nfunc info(it) = \(info)\nScrollView { List { for it in items key it { let d = info(it)\nHStack { Text(d.title)\nif \(test) { Text(\"new\")\nText(d.title) } else { VStack { Text(\"old\") } } } } } }\n")
+}
+let cheap = "[\"title\": \"row \" + str(it), \"on\": it % 3 == 0]"
+let costly = "[\"title\": \"row \" + str(sum(map(range(60), x => x * it % 7))), \"on\": sum(map(range(60), x => x * it % 7)) % 3 == 0]"
+let namedRows = { () throws -> Screen in
+    try Screen("folder.sharing", state: ["items": .list((0..<1000).map { ["id": .int($0), "name": .string("name-\($0)")] })], written: "state n = 0\nstate items = []\nScrollView { List { for it in items key it.id { let title = \"row \" + str(it.id)\nVStack { Text(title) }.id(it.name) } } }\n")
+}
+
 let specs: [Spec] = [
+    update("bind-scroll-cheap-same", .scroll(300), rows(cheap, "it >= 0")),
+    update("bind-scroll-cheap-read-same", .scroll(300), rows(cheap, "d.title != \"\"")),
+    update("bind-scroll-cheap-mixed", .scroll(300), rows(cheap, "d.on")),
+    update("bind-scroll-costly-same", .scroll(300), rows(costly, "it >= 0")),
+    update("bind-scroll-costly-read-same", .scroll(300), rows(costly, "d.title != \"\"")),
+    update("bind-scroll-costly-mixed", .scroll(300), rows(costly, "d.on")),
+    update("bind-find-missing", .find { "missing-\($0)" }, namedRows),
     open("worst-once", onceEach),
     update("worst-once", .put("n") { .int($0) }, onceEach),
     open("worst-rows", smallRows),
