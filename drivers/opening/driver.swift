@@ -431,6 +431,7 @@ func all() throws -> [Doc] {
 final class Flow {
     let parts: [(ready: Ready, document: Document)]
     let more: [String: [Step]]
+    var usual: String { more.keys.contains("chat-in-use") ? "chat-in-use" : "search-letters" }
 
     init(_ ids: [(String, String)], more: [(String, String)] = []) throws {
         parts = try ids.map { let ready = try Ready(cased($0.0, $0.1)); return (ready, try ready.document()) }
@@ -454,9 +455,10 @@ final class Flow {
     }
 }
 
-func flow(_ name: String, _ steps: [String], first: Bool = false, _ make: @escaping () throws -> Flow) -> Workload {
+func flow(_ name: String, _ steps: [String], used: Int = 0, first: Bool = false, _ make: @escaping () throws -> Flow) -> Workload {
     Workload(name, iterations: 4) {
         let flow = try make()
+        for _ in 0..<2 { _ = flow.run([String](repeating: flow.usual, count: used)) }
         for _ in 0..<3 { _ = flow.run(steps) }
         return { _ in
             if first { LoomDocumentCache.purge() }
@@ -531,7 +533,7 @@ if CommandLine.arguments.count == 2 {
 }
 if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "hash" { keepProfiles() }
 
-let chat = { try Flow([("chat-screen", "ChatUI"), ("history", "ChatUI")], more: [("chat-letter", "ChatUI"), ("chat-later-letter", "ChatUI")]) }
+let chat = { try Flow([("chat-screen", "ChatUI"), ("history", "ChatUI")], more: [("chat-letter", "ChatUI"), ("chat-later-letter", "ChatUI"), ("chat-in-use", "ChatUI")]) }
 let find = { try Flow([("search", "ChatListUI")], more: [("search-letters", "ChatListUI"), ("search-rows", "ChatListUI")]) }
 
 try count(docs.flatMap { doc in
@@ -557,6 +559,12 @@ try count(docs.flatMap { doc in
     flow("chat-open-and-letter", ["chat-letter"], chat),
     flow("chat-open-and-ten-letters", ["chat-letter"] + [String](repeating: "chat-later-letter", count: 9), chat),
     flow("chat-open-in-an-empty-cache", [], first: true, chat),
+    flow("chat-open-after-use", [], used: 30, chat),
+    flow("chat-open-and-letter-after-use", ["chat-letter"], used: 30, chat),
+    flow("chat-open-and-ten-letters-after-use", ["chat-letter"] + [String](repeating: "chat-later-letter", count: 9), used: 30, chat),
+    flow("search-open-after-use", [], used: 10, find),
+    flow("search-open-and-letters-after-use", ["search-letters"], used: 10, find),
+    flow("search-open-and-rows-after-use", ["search-rows"], used: 10, find),
     flow("search-open", [], find),
     flow("search-open-and-letters", ["search-letters"], find),
     flow("search-open-and-rows", ["search-rows"], find),
