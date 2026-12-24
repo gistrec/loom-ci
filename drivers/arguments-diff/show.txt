@@ -1,3 +1,0 @@
-every
-lazy-scroll-to
-chain-31

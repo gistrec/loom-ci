@@ -1002,9 +1002,8 @@ func compare(_ name: String, _ output: @escaping () throws -> String) -> Workloa
     } digest: { _, digest in digest.add(1) }
 }
 
-let wanted = try String(contentsOf: file("show.txt"), encoding: .utf8).split(whereSeparator: \.isWhitespace).map(String.init)
 let swept = cases.filter { $0.flags.contains("sweep") }.map(\.name)
-var workloads = [compare("cases") { try isolated(cases.map(\.name).filter { !swept.contains($0) }, "hash") }, compare("sweep") { try isolated(swept, "hash") }, compare("show") { try isolated(wanted, "show") }]
+var workloads = [compare("cases") { try isolated(cases.map(\.name).filter { !swept.contains($0) }, "hash") }, compare("sweep") { try isolated(swept, "hash") }]
 let shared = cases.filter { $0.flags.contains("shared") && !$0.flags.contains("sweep") }.map(\.name)
 workloads.append(compare("threads") { try isolated(shared + (100_000..<100_200).map(String.init), "threads") })
 for part in 0..<15 {
@@ -1015,4 +1014,8 @@ for part in 0..<10 {
 }
 // Not a check: it says how many of the documents have an argument that is evaluated once, so it differs when the change works.
 workloads.append(compare("bound") { try isolated(cases.map(\.name) + (0..<600).map(String.init), "binds") })
+// `doc-NAME` prints one document in full, so a filter such as `^doc-(await|3663)$` is enough to see a difference.
+for name in cases.map(\.name) + (0..<4_000).map(String.init) + (100_000..<104_500).map(String.init) {
+    workloads.append(compare("doc-" + name) { try isolated([name], "show") })
+}
 try count(workloads)

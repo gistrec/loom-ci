@@ -814,24 +814,26 @@ func profileGift(_ index: Int) -> Value {
     r["isUnique"] = .bool(unique); r["collectionIds"] = []; r["invisible"] = false
     return .record(LoomRecord(r))
 }
-for total in [3, 9, 30, 100] {
+func profile(_ total: Int) -> Value {
     var data = fields(inventory(1))
     data["gifts"] = list(total) { profileGift($0) }
     data["count"] = .int(total)
     data["inProfile"] = true
-    let kept: Value = .record(LoomRecord(data))
-    let make = { try Screen(inventoryPath, state: ["data": kept, "width": 380, "height": 700], sources: ["gifts.inventory": kept]) }
-    workloads.append(open("real-gifts-\(total)", make))
-    workloads.append(act("real-gifts-scroll-\(total)", make, scrolls(120)))
+    return .record(LoomRecord(data))
 }
-if CommandLine.arguments.count > 2, CommandLine.arguments[1] == "hash", let total = CommandLine.arguments[2].split(separator: "-").last.flatMap({ Int($0) }), CommandLine.arguments[2].hasPrefix("open-real-gifts") {
-    var data = fields(inventory(1))
-    data["gifts"] = list(total) { profileGift($0) }
-    data["inProfile"] = true
-    let kept: Value = .record(LoomRecord(data))
-    var cards = 0
-    let session = try Screen(inventoryPath, state: ["data": kept, "width": 380, "height": 700], sources: ["gifts.inventory": kept]).open()
-    session.runtime.root.forEachDescendant { if $0.style.id.hasPrefix("gift.0_") { cards += 1 } }
-    print("CARDS built \(cards) of \(total)")
+// The grid has two columns below 411 points and three from there.
+for (total, width) in [(3, 380), (9, 380), (30, 380), (100, 380), (30, 420), (100, 420)] {
+    for (label, once) in [("today", false), ("once", true)] {
+        let kept = profile(total)
+        let make = { try Screen(inventoryPath, state: ["data": kept, "width": .int(width), "height": 700], sources: ["gifts.inventory": kept], rewrite: once ? giftOnce : nil) }
+        let name = "real-gifts-\(total)-\(width)-\(label)"
+        workloads.append(open(name, make))
+        if total == 100 { workloads.append(act("real-gifts-scroll-\(width)-\(label)", make, scrolls(120))) }
+        if CommandLine.arguments.count > 2, CommandLine.arguments[1] == "hash", CommandLine.arguments[2] == "open-" + name {
+            var cards = 0
+            try make().open().runtime.root.forEachDescendant { if $0.style.id.hasPrefix("gift.0_") { cards += 1 } }
+            print("CARDS \(cards) of \(total)")
+        }
+    }
 }
 try count(workloads)
