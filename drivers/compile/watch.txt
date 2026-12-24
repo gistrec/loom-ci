@@ -1,0 +1,4 @@
+Codegen\.(paramUses|nodeCount)\(
+Codegen\.paramUses\(
+Codegen\.nodeCount\(
+Codegen\.(paramUses|nodeCount|expansionCount|inlinedBody|inlinableBody)\(

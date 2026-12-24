@@ -7,11 +7,10 @@ import re
 import shutil
 import subprocess
 import sys
-import urllib.request
 
 SHA = re.compile(r"[0-9a-f]{40}")
 SOURCES = ("TelegramMessenger/Loom", "gistrec/Loom")
-DATA = re.compile(r"(TelegramMessenger|gistrec)/[\w.-]+/[0-9a-f]{40}/[\w./+-]+")
+DATA = re.compile(r"((?:TelegramMessenger|gistrec)/[\w.-]+)/([0-9a-f]{40})/([\w./+-]+)")
 TARGET = "CountDriver"
 HERE = pathlib.Path(__file__).resolve().parent
 WORK = HERE / "work"
@@ -115,6 +114,11 @@ def recursive(function, calls):
     return False
 
 
+def entered(members, calls):
+    """The cost of a group of functions: every call into the group from outside it."""
+    return sum(cost for (caller, callee), cost in calls.items() if callee in members and caller not in members)
+
+
 def percent(before, after):
     return (after - before) / before * 100 if before else 0.0
 
@@ -142,6 +146,25 @@ def fetch(sha):
     return root
 
 
+def fetch_data(line, data):
+    """Copy one file or folder of a public repository to its last name in the working folder of the driver."""
+    match = DATA.fullmatch(line)
+    if not match or ".." in line:
+        raise SystemExit(f"count: bad line in files.txt: {line}")
+    repo, sha, path = match[1], match[2], match[3].rstrip("/")
+    root = WORK / "files" / repo / sha
+    if not root.exists():
+        root.mkdir(parents=True)
+        run(["git", "init", "--quiet"], cwd=root)
+        run(["git", "remote", "add", "origin", f"https://github.com/{repo}.git"], cwd=root)
+        run(["git", "fetch", "--quiet", "--depth", "1", "--filter=blob:none", "origin", sha], cwd=root)
+    run(["git", "checkout", "--quiet", sha, "--", path], cwd=root)
+    target = data / path.rsplit("/", 1)[-1]
+    if target.exists():
+        raise SystemExit(f"count: two lines in files.txt give {target.name}")
+    (root / path).rename(target)
+
+
 def prepare():
     values = inputs()
     folder, source = driver_source(values["DRIVER"])
@@ -165,10 +188,8 @@ def prepare():
     for path in folder.iterdir():
         if path.name == "files.txt":
             for line in path.read_text().split():
-                if not DATA.fullmatch(line) or ".." in line:
-                    raise SystemExit(f"count: bad line in files.txt: {line}")
-                urllib.request.urlretrieve(f"https://raw.githubusercontent.com/{line}", data / line.rsplit("/", 1)[1])
-        elif path.is_file() and path != source:
+                fetch_data(line, data)
+        elif path.is_file() and path.name != "watch.txt" and path != source:
             shutil.copyfile(path, data / path.name)
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
         for side in ("base", "head"):
@@ -198,6 +219,8 @@ def build():
 
 def measure():
     values = inputs()
+    folder, _ = driver_source(values["DRIVER"])
+    watched = (folder / "watch.txt").read_text().splitlines() if (folder / "watch.txt").exists() else []
     shas = {"base": values["BASE_SHA"], "head": values["HEAD_SHA"]}
     binaries = {side: WORK / sha / ".build/release" / TARGET for side, sha in shas.items()}
     environment = {"PATH": os.environ["PATH"], "SWIFT_DETERMINISTIC_HASHING": "1", "LC_ALL": "C.UTF-8"}
@@ -240,6 +263,12 @@ def measure():
         order = [function for function in sorted(whole, key=whole.get, reverse=True) if not WRAPPERS.match(function)][:TOP]
         entry["top"] = [{"function": function, "inclusive": round(whole[function] / iterations), "self": round(alone.get(function, 0) / iterations),
                          "head_inclusive": round(costs["head"][1].get(function, 0) / iterations), "recursive": recursive(function, calls)} for function in order]
+        entry["watched"] = []
+        plain = {side: dict(zip(costs[side][1], demangled(costs[side][1]))) for side in shas} if watched else {}
+        for pattern in watched:
+            groups = {side: {function for function, text in plain[side].items() if re.search(pattern, text)} for side in shas}
+            entry["watched"].append({"pattern": pattern, "functions": sorted({plain["base"][function] for function in groups["base"]}),
+                                     **{side: round(entered(groups[side], costs[side][2]) / iterations) for side in shas}})
         result["workloads"][name] = entry
     demangle(result)
     (OUT / "result.json").write_text(json.dumps(result, indent=1) + "\n")
@@ -254,10 +283,13 @@ def measure():
         raise SystemExit(f"count: the output differs: {', '.join(different)}")
 
 
+def demangled(names):
+    return run(["swift", "demangle", "--simplified"], stdin="\n".join(names) + "\n").splitlines()
+
+
 def demangle(result):
     rows = [row for entry in result["workloads"].values() for row in entry["top"]]
-    names = run(["swift", "demangle", "--simplified"], stdin="\n".join(row["function"] for row in rows) + "\n").splitlines()
-    for row, name in zip(rows, names):
+    for row, name in zip(rows, demangled([row["function"] for row in rows])):
         row["function"] = name
 
 
@@ -277,6 +309,11 @@ def report(result):
             share = min(row["inclusive"] / total * 100, 100) if row["recursive"] else row["inclusive"] / total * 100
             function = row["function"].replace("|", "\\|")
             lines.append(f"| {mark}{share:.1f} % | {row['self'] / total * 100:.1f} % | {row['head_inclusive']:,} | `{function[:220]}` |")
+        if entry["watched"]:
+            lines += ["", "| Watched | Share of base | Base | Head | Functions found |", "|---|---:|---:|---:|---:|"]
+        for row in entry["watched"]:
+            pattern = row["pattern"].replace("|", "\\|")
+            lines.append(f"| `{pattern}` | {row['base'] / total * 100:.2f} % | {row['base']:,} | {row['head']:,} | {len(row['functions'])} |")
     lines += ["", "≤ marks a function that calls itself through others: its inclusive cost is an upper bound."]
     return "\n".join(lines) + "\n"
 

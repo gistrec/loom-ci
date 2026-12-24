@@ -47,6 +47,7 @@ class CountTests(unittest.TestCase):
         self.assertEqual(count.inclusive(alone, calls), {"main": 160, "read": 150, "item": 110})
         self.assertTrue(count.recursive("read", calls))
         self.assertFalse(count.recursive("main", calls))
+        self.assertEqual(count.entered({"read", "item"}, calls), 150)
 
     def test_driver_imports_become_dependencies(self):
         targets = count.imported_targets("import Foundation\n@testable import LoomCore\nimport LoomSIMD\nimport LoomCore\n")
