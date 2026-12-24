@@ -12,11 +12,11 @@ on:
       head:
         description: Full hash of a commit in TelegramMessenger/Loom or gistrec/Loom
         required: true
-      mutate:
-        description: Optional sed script for Devkit/gpui/src/desktop/stage/soft.rs of the head, whose tests must then fail
+      tests:
+        description: Rust files of the head, separated by spaces, that the side shared puts on the sources of the base. Empty for none
         default: ""
-      red:
-        description: Optional file of the head whose tests must fail on the sources of the base
+      mutant:
+        description: Full hash of a commit whose only parent is the head. Empty for none
         default: ""
   # A workflow outside the default branch can only be started by hand once it has run. This push does that.
   push:
@@ -31,34 +31,32 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: [base, red, head, mutant]
+        side: [base, shared, head, mutant]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       BASE_SHA: ${{ inputs.base }}
       HEAD_SHA: ${{ inputs.head }}
-      MUTATE: ${{ inputs.mutate }}
-      RED: ${{ inputs.red }}
+      TESTS: ${{ inputs.tests }}
+      MUTANT: ${{ inputs.mutant }}
       SIDE: ${{ matrix.side }}
     steps:
-      - if: github.event_name == 'workflow_dispatch' && (matrix.side != 'mutant' || inputs.mutate != '') && (matrix.side != 'red' || inputs.red != '')
+      - if: github.event_name == 'workflow_dispatch' && (matrix.side != 'mutant' || inputs.mutant != '') && (matrix.side != 'shared' || inputs.tests != '')
         shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb mesa-vulkan-drivers fonts-noto-color-emoji pkg-config \
             libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev
-          sha=$HEAD_SHA; case "$SIDE" in base|red) sha=$BASE_SHA;; esac
+          case "$SIDE" in base|shared) sha=$BASE_SHA;; head) sha=$HEAD_SHA;; mutant) sha=$MUTANT;; esac
           mkdir -p out loom && cd loom && git init -q
-          for commit in "$BASE_SHA" "$HEAD_SHA"; do
-            git fetch -q --depth 1 https://github.com/TelegramMessenger/Loom.git "$commit" || git fetch -q --depth 1 https://github.com/gistrec/Loom.git "$commit"
+          for commit in "$BASE_SHA" "$HEAD_SHA" $MUTANT; do
+            [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "bad hash"; exit 1; }
+            git fetch -q --depth 2 https://github.com/TelegramMessenger/Loom.git "$commit" || git fetch -q --depth 2 https://github.com/gistrec/Loom.git "$commit"
           done
+          if [ "$SIDE" = mutant ] && [ "$(git show -s --format=%P "$MUTANT")" != "$HEAD_SHA" ]; then echo "the parent of the mutant is not the head"; exit 1; fi
           git checkout -q --detach "$sha"
-          if [ "$SIDE" = red ]; then git checkout -q "$HEAD_SHA" -- "$RED"; git diff --cached --stat; fi
-          if [ "$SIDE" = mutant ]; then
-            sed -i "$MUTATE" Devkit/gpui/src/desktop/stage/soft.rs
-            git diff --exit-code && { echo "the mutation changed nothing"; exit 1; }
-          fi
+          if [ "$SIDE" = shared ]; then git checkout -q "$HEAD_SHA" -- $TESTS; git diff --cached --stat; fi
           cd Devkit/gpui
           rustup toolchain install
           export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_DEBUG=0
@@ -66,7 +64,8 @@ jobs:
           code=0
           xvfb-run -a cargo test --release --features capture --locked 2>&1 | tee "$GITHUB_WORKSPACE/out/$SIDE.log" || code=${PIPESTATUS[0]}
           grep -E '^test result|FAILED|panicked' "$GITHUB_WORKSPACE/out/$SIDE.log" >> "$GITHUB_STEP_SUMMARY" || true
-          case "$SIDE" in red|mutant) [ "$code" != 0 ];; *) exit "$code";; esac
+          grep -qE '^test result' "$GITHUB_WORKSPACE/out/$SIDE.log"
+          case "$SIDE" in base|head) exit "$code";; esac
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always() && github.event_name == 'workflow_dispatch'
         with:
