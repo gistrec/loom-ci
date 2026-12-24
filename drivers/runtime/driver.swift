@@ -99,7 +99,7 @@ func scan(_ element: Element, _ digest: inout Digest) {
 }
 
 func parsed(_ path: String) throws -> [String: Value] {
-    guard case let .record(record)? = LoomJSON.parse(try text(path)) else { fatalError(path) }
+    guard case let .record(record)? = LoomJSON.decodeUTF8(try Data(contentsOf: file(path)), maxBytes: 1_000_000, maxNodes: 100_000) else { fatalError(path) }
     return Dictionary(uniqueKeysWithValues: zip(record.keys, record.values))
 }
 
@@ -249,6 +249,16 @@ func with(_ value: Value, _ changes: [String: Value]) -> Value {
     return .record(record)
 }
 
+func turned(_ value: Value, _ step: Int) -> Value {
+    switch value {
+    case let .bool(flag): return .bool(!flag)
+    case let .int(number): return .int(number + 1)
+    case let .double(number): return .double(number == 1 ? 0.5 : 1)
+    case .string: return .string("Text number \(step)")
+    default: return value
+    }
+}
+
 func rowChange(_ slot: String, _ path: [String] = [], rows: Int = 1, _ change: @escaping (Value, Int) -> Value) -> (LoomRuntime, Int) -> Void {
     { runtime, step in
         runtime.set(slot, editing(again(runtime.value(of: slot)!), path) { items in
@@ -293,6 +303,21 @@ let documents: [Workload] = [
     snapshots("chatlist-live", "chats") { with($0, ["unread": .int($1 + 1)]) },
     snapshots("chatlist-live", "chats", rows: 20) { with($0, ["unread": .int($1 + 1)]) },
     snapshots("chat-fling-live", "messages") { with($0, ["reactions": .list([.record(["id": .int($1), "emoji": .string("a"), "count": .int($1)])])]) },
+    snapshots("chatlist-live", "chats", rows: 12) { value, step in
+        guard case let .record(record) = value else { return value }
+        let names = record.keys.filter { $0 != "id" }
+        return with(value, Dictionary(uniqueKeysWithValues: names.map { ($0, turned(record[$0] ?? .null, step)) }))
+    },
+    snapshots("chat-fling-live", "messages", rows: 8) { value, step in
+        guard case let .record(record) = value else { return value }
+        let names = record.keys.filter { !["id", "kind", "photos", "peaks", "quote", "link"].contains($0) }.prefix(12)
+        return with(value, Dictionary(uniqueKeysWithValues: names.map { ($0, turned(record[$0] ?? .null, step)) }))
+    },
+    snapshots("chat-fling-live", "messages", rows: 9) { value, step in
+        guard case let .record(record) = value else { return value }
+        let names = record.keys.filter { !["id", "kind", "photos", "peaks", "quote", "link"].contains($0) }
+        return with(value, Dictionary(uniqueKeysWithValues: names.map { ($0, turned(record[$0] ?? .null, step)) }))
+    },
     opening("settings", settings), opening("chatlist", chats), opening("history", history), opening("peer", peer),
     opening("chat-recipe", chat), opening("profile-recipe", profile), opening("media-recipe", media),
     updating("settings-republish", settings, republish("data")),
