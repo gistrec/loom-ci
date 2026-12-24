@@ -1,0 +1,6 @@
+evaluateBind
+updateProps
+Codegen\.expand
+Codegen\.bindArguments
+Codegen\.componentReads
+Codegen\.reachesCall
