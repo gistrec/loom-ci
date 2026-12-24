@@ -17,6 +17,7 @@ WORK = HERE / "work"
 OUT = HERE / "out"
 OLD = 1_600_000_000
 TOP = 15
+HEAP_START = 0x200000000  # Swift 6.4 takes a heap address up to Int32.max for the UTF-16 length of a string. This is the most Valgrind allows.
 WRAPPERS = re.compile(r"\$s11CountDriver|main$|_start$|\(below main\)|__libc_start|0x")
 
 
@@ -238,7 +239,7 @@ def measure():
     def callgrind(task):
         side, name, times = task
         file = WORK / f"callgrind.{side}.{list(workloads).index(name)}.{times}"
-        start(side, "run", name, times, tool=["valgrind", "--quiet", "--tool=callgrind", "--dump-line=no", "--demangle=no", f"--callgrind-out-file={file}"])
+        start(side, "run", name, times, tool=["valgrind", "--quiet", "--tool=callgrind", "--dump-line=no", "--demangle=no", f"--aspace-minaddr={HEAP_START:#x}", f"--callgrind-out-file={file}"])
         with open(file, errors="replace") as lines:
             return parse_callgrind(lines)
 

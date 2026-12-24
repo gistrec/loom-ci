@@ -81,4 +81,19 @@ try count([
     plugin("wide-record") {
         "{" + (0..<1_200).map { "\"field_number_\($0)\":\"value number \($0)\"" }.joined(separator: ",") + "}"
     },
+
+    Workload("cyrillic", iterations: 5) {
+        let messages = (0..<150).map { "Сообщение \($0): встречаемся завтра в половине седьмого у входа, возьми с собой билеты и зарядку" }
+        let lengths = messages.map(\.unicodeScalars.count)
+        let text = "[" + messages.map { "\"\($0)\"" }.joined(separator: ",") + "]"
+        return { _ -> Value in
+            guard let value = LoomJSON.parse(text), case let .list(items) = value, items.count == lengths.count else { fatalError("cyrillic: rejected") }
+            for (item, length) in zip(items, lengths) {
+                guard case let .string(message) = item, message.utf16.index(message.startIndex, offsetBy: 70) < message.endIndex, message.utf16.count == length else {
+                    fatalError("cyrillic: wrong UTF-16 length")
+                }
+            }
+            return value
+        }
+    } digest: { add($0, &$1) },
 ])

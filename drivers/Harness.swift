@@ -50,6 +50,16 @@ struct Workload {
 @_optimize(none)
 private func consume<Output>(_ output: Output) {}
 
+/// Swift 6.4 keeps the UTF-16 length of a long non-ASCII string or the address of its index in one field, and takes an address up to `Int32.max` for a length.
+/// `count.py` starts the heap above that. Without it the lengths are wrong and the index is built again for each use.
+private func checkStrings() {
+    let text = String(repeating: "я", count: 200 + CommandLine.arguments.count)
+    let middle = text.utf16.index(text.startIndex, offsetBy: 150)
+    guard middle < text.endIndex, text.utf16.count == text.unicodeScalars.count else {
+        fatalError("a string of \(text.unicodeScalars.count) letters has the UTF-16 length \(text.utf16.count): the heap is too low")
+    }
+}
+
 func count(_ workloads: [Workload]) throws {
     let arguments = CommandLine.arguments
     if arguments.count == 2, arguments[1] == "list" {
@@ -59,6 +69,8 @@ func count(_ workloads: [Workload]) throws {
     guard arguments.count == 4, let times = Int(arguments[3]), let workload = workloads.first(where: { $0.name == arguments[2] }) else {
         fatalError("usage: list | run NAME TIMES | hash NAME TIMES")
     }
+    checkStrings()
+    defer { checkStrings() }
     if arguments[1] == "hash" {
         let result = try workload.hash(times)
         guard result.bytes > 0 else { fatalError("\(workload.name): the digest added nothing") }

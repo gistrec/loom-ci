@@ -58,7 +58,11 @@ try count([
 ])
 ```
 
-Only the inner closure is counted: the cost of one operation is N + 1 runs minus one run, divided by N. `digest` sees each output in a separate run. Optional files beside the driver:
+Only the inner closure is counted: the cost of one operation is N + 1 runs minus one run, divided by N. `digest` sees each output in a separate run.
+
+Swift 6.4 misreads the UTF-16 length of long non-ASCII strings when the heap lies below 2 GB, as it does under Valgrind by default. `count.py` starts the heap at 8 GB, and `Harness.swift` checks such a string before and after each run. A driver needs nothing for this.
+
+Optional files beside the driver:
 
 - `files.txt`: one `owner/repo/SHA/path` per line. The file or folder lands in the working folder of the driver under its last name.
 - `watch.txt`: one regular expression per line over function names. The report gives the cost of each group.
