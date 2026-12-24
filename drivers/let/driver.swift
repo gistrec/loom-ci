@@ -1,6 +1,6 @@
 import Foundation
 import LoomCompiler
-import LoomCore
+@testable import LoomCore
 
 typealias Fields = [String: Any]
 
@@ -431,11 +431,14 @@ struct Survey {
                     digests[tier].add(index)
                 }
             }
-            for (function, uses) in Survey.shared(document.exprs) {
-                guard let symbol = document.symbols?.exprs[function] else { continue }
+            for (index, expression) in document.exprs.enumerated() where expression.isShared {
                 functions += 1
-                framed += uses
-                moved.append(symbol.name + ":\(uses)" + (symbol.site?.file == url.path ? "" : "*"))
+                moved.append(document.symbols?.exprs[Int32(index)]?.name ?? "f\(index)")
+            }
+            for (index, action) in document.actions.enumerated() {
+                let found = Survey.rewritten(action.ops, document)
+                framed += found.count
+                for name in found { moved.append("write:\(index):" + name) }
             }
             row = [document.exprs.count, instructions, document.encoded().count, functions, framed, kernels[0], kernels[1]].map(String.init) + digests.map { String($0.state, radix: 16) } + [moved.joined(separator: "+")]
         } catch {
@@ -443,36 +446,53 @@ struct Survey {
         }
     }
 
-    static func shared(_ exprs: [Expr]) -> [(Int32, Int)] {
-        var uses: [Int32: Int] = [:], bodies = Set<Int32>()
-        for expression in exprs {
-            for instruction in expression.code {
-                if case let .apply(f, 0) = instruction { uses[f, default: 0] += 1 }
-                if case let .each(_, f, _) = instruction { bodies.insert(f) }
-            }
-        }
-        for body in bodies { for case let .apply(f, 0) in exprs[Int(body)].code { uses[f, default: 0] += 1 } }
-        var known: [Int32: (height: Int, iterates: Bool)?] = [:]
-        func work(_ f: Int32) -> (height: Int, iterates: Bool)? {
-            if let found = known[f] { return found }
-            known[f] = .some(nil)
-            var height = 0, iterates = false
-            for instruction in exprs[Int(f)].code {
-                let callee: Int32
-                switch instruction {
-                case .host, .call(.random, _), .call(.uuid, _), .call(.imageSize, _), .call(.symbolAvailable, _): return nil
-                case let .apply(g, _): callee = g
-                case let .each(_, g, _): callee = g; iterates = true
-                default: continue
+    static func rewritten(_ ops: [ActionOp], _ document: Document) -> [String] {
+        func calls(_ roots: [Int32]) -> Set<Int32> {
+            var found = Set<Int32>(), seen = Set<Int32>(), pending = roots
+            while let e = pending.popLast() {
+                guard document.exprs.indices.contains(Int(e)), seen.insert(e).inserted else { continue }
+                if document.exprs[Int(e)].isShared { found.insert(e) }
+                for instruction in document.exprs[Int(e)].code {
+                    switch instruction {
+                    case let .apply(f, _), let .each(_, f, _): pending.append(f)
+                    default: break
+                    }
                 }
-                guard let inner = work(callee), inner.height < 12 else { return nil }
-                height = max(height, inner.height + 1)
-                iterates = iterates || inner.iterates
             }
-            known[f] = (height, iterates)
-            return (height, iterates)
+            return found
         }
-        return uses.filter { $0.value > 1 && work($0.key)?.iterates == true }.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+        var again = Set<Int32>()
+        func read(_ roots: [Int32], _ called: inout Set<Int32>, _ stale: Set<Int32>) {
+            let now = calls(roots)
+            again.formUnion(now.intersection(stale))
+            called.formUnion(now)
+        }
+        func walk(_ ops: [ActionOp], _ called: inout Set<Int32>, _ stale: inout Set<Int32>) {
+            for op in ops {
+                switch op {
+                case let .set(_, e), let .append(_, e), let .remove(_, e): read([e], &called, stale); stale.formUnion(called)
+                case let .setField(_, i, _, e), let .setIndex(_, i, e): read([i, e], &called, stale); stale.formUnion(called)
+                case .toggle: stale.formUnion(called)
+                case let .bind(e), let .setLocal(_, e), let .cancelTimer(e): read([e], &called, stale)
+                case let .emit(_, args): read(args, &called, stale)
+                case let .host(_, args): read(args, &called, stale); stale.formUnion(called)
+                case let .animate(_, inner): walk(inner, &called, &stale)
+                case let .ifElse(c, then, otherwise):
+                    read([c], &called, stale)
+                    var other = called, old = stale
+                    walk(then, &called, &stale)
+                    walk(otherwise, &other, &old)
+                    called.formUnion(other)
+                    stale.formUnion(old)
+                case let .awaitHost(_, args, _, _, _, _, _): read(args, &called, stale)
+                case let .awaitGroup(_, branches, _, _, _, _, _): read(branches.flatMap(\.args), &called, stale)
+                case .timer, .jump: break
+                }
+            }
+        }
+        var called = Set<Int32>(), stale = Set<Int32>()
+        walk(ops, &called, &stale)
+        return again.sorted().map { document.symbols?.exprs[$0]?.name ?? "f\($0)" }
     }
 
     static func names() throws -> [String] {
