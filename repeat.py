@@ -16,6 +16,7 @@ import sys
 import time
 
 CLASS = "DrawableRelayTests"
+TARGET = "testTheNextDrawableIsFetchedOffTheMainThreadWhileEveryDrawableIsInUse"
 ENDED = re.compile(rf"Test Suite '{CLASS}' (passed|failed) at")
 CASE = re.compile(rf"Test Case '-\[\w+\.{CLASS} (\w+)\]' (passed|failed|skipped) \(([\d.]+) seconds")
 ERROR = re.compile(rf"({CLASS}\.swift:\d+): error: -\[\w+\.{CLASS} (\w+)\] : (.*)")
@@ -24,6 +25,11 @@ ERROR = re.compile(rf"({CLASS}\.swift:\d+): error: -\[\w+\.{CLASS} (\w+)\] : (.*
 def parse(text):
     return {"tests": {m[1]: [m[2], float(m[3])] for m in CASE.finditer(text)},
             "errors": [[m[1], m[2], m[3]] for m in ERROR.finditer(text)], "ended": bool(ENDED.search(text))}
+
+
+def counted(run):
+    states = [state for state, _ in run["tests"].values()]
+    return run["ended"] and TARGET in run["tests"] and len(states) == 3 and all(state in ("passed", "failed") for state in states)
 
 
 def order(pairs, lead):
@@ -80,8 +86,8 @@ def main():
         runs.append({"index": i, "commit": name, "sha": shas[name], "cold": pairs == 0, "seconds": round(time.time() - began), "load": os.getloadavg()[0], **found})
         print(json.dumps(runs[-1]), flush=True)
         (out / "runs.json").write_text(json.dumps(runs, indent=1) + "\n")
-    if not all(run["ended"] and len(run["tests"]) == 3 for run in runs):
-        raise SystemExit("repeat: a run did not finish the class, the counts are not equal")
+    if not all(counted(run) for run in runs):
+        raise SystemExit("repeat: a run skipped or did not finish a test of the class, the counts are not equal")
 
 
 if __name__ == "__main__":
