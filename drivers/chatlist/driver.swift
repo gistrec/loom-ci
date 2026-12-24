@@ -380,12 +380,13 @@ func cases() throws -> [Workload] {
     for entry in list(try document("cases.json", "cases")) {
         let record = fields(entry)
         let name = record["name"]!.asString!, path = record["document"]!.asString!
-        let fresh = record["fresh"]?.isTruthy == true
+        let fresh = record["fresh"]?.isTruthy == true, cold = record["cold"]?.isTruthy == true
         workloads.append(Workload(name, iterations: fresh ? 4 : 12) {
             let compiled = try Compiled(path)
             let data = list(record["data"]).map(Step.init), setup = list(record["setup"]).map(Step.init), loop = list(record["loop"]).map { list($0).map(Step.init) }
             let state = fields(record["state"]), answers = fields(record["libraries"]), bounds = size(record)
             func start() throws -> Page {
+                if cold { LoomDocumentCache.purge() }
                 let page = try Page(compiled, state: state, answers: answers, data: data, size: bounds)
                 for step in setup { page.perform(step); page.layout() }
                 return page
@@ -412,6 +413,18 @@ func cases() throws -> [Workload] {
             for index in 0..<(fresh ? 3 : loop.count * max(2, (40 + loop.count - 1) / loop.count)) { _ = try run(index) }
             return run
         } digest: { $0.add(&$1) })
+    }
+    for name in ["ChatListUI/Loom/chatlist.list", "ChatListUI/Loom/chatlist.search", "ChatListUI/Loom/quick.switcher", "ChatUI/Loom/chat.screen", "worst"] {
+        let short = name.split(separator: "/").last!
+        workloads.append(Workload("read-\(short)", iterations: 4) {
+            let data = try Compiled(name).document.encoded()
+            _ = try Document(data: data)
+            return { _ in try Document(data: data) }
+        } digest: { for byte in $0.encoded() { $1.add(byte) } })
+        workloads.append(Workload("compile-\(short)", iterations: 2) {
+            _ = try Compiled(name)
+            return { _ in try Compiled(name).document }
+        } digest: { for byte in $0.encoded() { $1.add(byte) } })
     }
     return workloads
 }

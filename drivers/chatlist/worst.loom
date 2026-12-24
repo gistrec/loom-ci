@@ -1,9 +1,13 @@
 state seed = 1
+state size = 0
 
-func line(seed) = "M0 0 " + join(map(range(700), k => "L" + str(k) + " " + str(k * seed % 97)), " ")
+func line(seed, size) = "M0 0 " + join(map(range(size), k => "L" + str(k) + " " + str(k * seed % 97)), " ")
 
-on show(next) { seed = next }
+on show(next, points) {
+    size = points
+    seed = next
+}
 
 VStack {
-    Path(line(seed)).border("white", 1).frame(width: 700, height: 100)
+    Path(line(seed, size)).border("white", 1).frame(width: 700, height: 100)
 }
