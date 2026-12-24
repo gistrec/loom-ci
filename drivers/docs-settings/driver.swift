@@ -118,7 +118,7 @@ struct Strings: Sendable {
         var result: [String: String] = [:]
         for line in source.split(separator: "\n") where line.first == "\"" {
             guard let middle = line.range(of: "\" = \""), let end = line.range(of: "\";", options: .backwards), middle.upperBound <= end.lowerBound else { continue }
-            func plain(_ part: Substring) -> String { part.replacing("\\n", with: "\n").replacing("\\\"", with: "\"") }
+            func plain(_ part: Substring) -> String { String(part).replacing("\\n", with: "\n").replacing("\\\"", with: "\"") }
             result[plain(line[line.index(after: line.startIndex)..<middle.lowerBound])] = plain(line[middle.upperBound..<end.lowerBound])
         }
         return result
@@ -216,7 +216,7 @@ struct Page {
     func all(_ visit: (Element) -> Void) { session.runtime.root.forEachDescendant(visit) }
 
     func first(_ match: (Element) -> Bool, in root: Element? = nil) -> Element? {
-        let element = root ?? session.runtime.root
+        let element: Element = root ?? session.runtime.root!
         if match(element) { return element }
         for child in element.children { if let found = first(match, in: child) { return found } }
         return nil
@@ -480,7 +480,7 @@ func survey(_ docs: [Doc]) throws {
         return least
     }
     let out = file("../../out/survey.tsv")
-    FileManager.default.createFile(atPath: out.path, contents: nil)
+    _ = FileManager.default.createFile(atPath: out.path, contents: nil)
     let writer = try FileHandle(forWritingTo: out)
     func log(_ parts: Any...) { writer.write(Data((parts.map { "\($0)" }.joined(separator: "\t") + "\n").utf8)) }
     for doc in docs {
