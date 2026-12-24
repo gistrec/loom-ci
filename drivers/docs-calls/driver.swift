@@ -422,7 +422,7 @@ func big(_ name: String) throws -> Value {
     return value
 }
 
-let probes = try JSONDecoder().decode(Edits.self, from: Data(contentsOf: file("probes.json")))
+let probes = try JSONDecoder().decode(Edits.self, from: Data(contentsOf: file("probes.json"))).mapValues { [Edit(start: 0, end: 0, order: -1, text: "import probe\n")] + $0 }
 
 /// The document with a probe in each function. Leaves out files whose probes do not compile.
 func probed(_ path: String) throws -> (Document, String) {
@@ -430,7 +430,7 @@ func probed(_ path: String) throws -> (Document, String) {
         let own = probes.filter { $0.key == path + ".loom" }
         if let document = try? compiled(path, Shared.registry, own) { return (try Document(data: document.encoded(), limits: .bundled), "own \(error)") }
         guard let list = probes[path + ".loom"] else { throw error }
-        var kept: [Edit] = []
+        var kept = Array(list.prefix(1))
         func attempt(_ part: ArraySlice<[Edit]>) {
             guard !part.isEmpty else { return }
             if (try? compiled(path, Shared.registry, [path + ".loom": kept + part.flatMap { $0 }])) != nil { kept += part.flatMap { $0 }; return }
@@ -439,7 +439,7 @@ func probed(_ path: String) throws -> (Document, String) {
             attempt(part[..<middle]); attempt(part[middle...])
         }
         var groups: [[Edit]] = []
-        for edit in list { if edit.text == "))", !groups.isEmpty { groups[groups.count - 1].append(edit) } else { groups.append([edit]) } }
+        for edit in list.dropFirst() { if edit.text == "))", !groups.isEmpty { groups[groups.count - 1].append(edit) } else { groups.append([edit]) } }
         attempt(groups[...])
         return (try Document(data: compiled(path, Shared.registry, [path + ".loom": kept]).encoded(), limits: .bundled), "\(kept.count) of \(list.count) \(error)")
     }
