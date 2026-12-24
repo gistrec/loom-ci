@@ -242,11 +242,16 @@ def measure():
         with open(file, errors="replace") as lines:
             return parse_callgrind(lines)
 
-    tasks = [(side, name, times) for name, iterations in workloads.items() for side in shas for times in (0, 1, iterations + 1)]
+    sides = ("base",) if shas["base"] == shas["head"] else tuple(shas)
+    tasks = [(side, name, times) for name, iterations in workloads.items() for side in sides for times in (0, 1, iterations + 1)]
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
         counted = dict(zip(tasks, pool.map(callgrind, tasks)))
         hashes = dict(zip(tasks, pool.map(lambda task: start(task[0], "hash", task[1], workloads[task[1]] + 1).strip() if task[2] == 1 else None, tasks)))
 
+    if len(sides) == 1:
+        for store in (counted, hashes):
+            for (_, name, times), value in list(store.items()):
+                store["head", name, times] = value
     result = {"base": shas["base"], "head": shas["head"], "driver": values["DRIVER"], "swift": run(["swift", "--version"]).splitlines()[0], "valgrind": run(["valgrind", "--version"]).strip(), "workloads": {}}
     for name, iterations in workloads.items():
         entry = {"iterations": iterations}
@@ -270,6 +275,18 @@ def measure():
             entry["watched"].append({"pattern": pattern, "functions": sorted({plain["base"][function] for function in groups["base"]}),
                                      **{side: round(entered(groups[side], costs[side][2]) / iterations) for side in shas}})
         result["workloads"][name] = entry
+        tables = {}
+        for side in sides:
+            own, total, edges = costs[side]
+            keep = sorted(own, key=own.get, reverse=True)[:150]
+            keep += [function for function in sorted(total, key=total.get, reverse=True)[:150] if function not in keep]
+            plain = dict(zip(keep, demangled(keep)))
+            chosen = sorted(((caller, callee, cost) for (caller, callee), cost in edges.items() if cost > 0 and callee in plain), key=lambda row: -row[2])[:500]
+            callers = sorted({row[0] for row in chosen} - plain.keys())
+            plain |= dict(zip(callers, demangled(callers))) if callers else {}
+            tables[side] = {"own": [[plain[function], round(own.get(function, 0) / iterations), round(total.get(function, 0) / iterations)] for function in keep],
+                            "edges": [[plain[caller], plain[callee], round(cost / iterations)] for caller, callee, cost in chosen]}
+        (OUT / f"profile.{name}.json").write_text(json.dumps(tables, indent=0))
     demangle(result)
     (OUT / "result.json").write_text(json.dumps(result, indent=1) + "\n")
     text = report(result)

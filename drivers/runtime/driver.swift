@@ -1,0 +1,244 @@
+import Foundation
+import LoomBenchScenes
+import LoomCompiler
+import LoomCore
+
+typealias Fields = [String: Any]
+
+func file(_ path: String) -> URL { URL(fileURLWithPath: path, relativeTo: URL(fileURLWithPath: FileManager.default.currentDirectoryPath + "/")).absoluteURL }
+func text(_ path: String) throws -> String { try String(contentsOf: file(path), encoding: .utf8) }
+func json(_ path: String) throws -> Any { try JSONSerialization.jsonObject(with: Data(contentsOf: file(path))) }
+func sources(_ folder: String) throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: file(folder).path).filter { $0.hasSuffix(".loom") }.sorted() }
+
+func forwarding() throws -> String {
+    let links = (try json("contracts.json") as! Fields)["contracts"] as! [String: Fields]
+    func component(_ name: String) -> String { links[name]?["component"] as? String ?? name }
+    return links.sorted { $0.key < $1.key }.compactMap { name, link -> String? in
+        guard let base = link["base"] as? String, let parameters = link["parameters"] as? [String] else { return nil }
+        let map = link["map"] as? [String: String]
+        var arguments = parameters.map { parameter -> String in
+            let key = String(parameter.prefix { !" =:".contains($0) })
+            return "\(map?[key] ?? key): \(key)"
+        }
+        if let variant = link["variant"] as? String { arguments.append("variant: .\(variant)") }
+        let call = "\(component(base))(\(arguments.joined(separator: ", ")))" + (link["content"] as? Bool == true ? " { content }" : "")
+        return "component \(component(name))(\(parameters.joined(separator: ", "))) { \(call) }\n"
+    }.joined()
+}
+
+func prelude() throws -> LoomCompiler.PreparedPrelude {
+    for name in try sources("modules") { LoomHostModules.register("telegram:" + name.dropLast(5), text: try text("modules/" + name)) }
+    let families = try sources("families").map { LoomPreludeBundle.Family(name: String($0.dropLast(5)), text: try text("families/" + $0)) }
+    let core = try text("prelude.loom")
+    let whole = LoomPreludeBundle(core) != nil ? core : LoomPreludeBundle(core: core + "\n" + (try forwarding()), families: families).text
+    let alphas = [0.6] + (0...32).map { step -> Double in
+        let t = Double(step) / 32
+        return 0.6 * (1 - t * t * t * (t * (t * 6 - 15) + 10))
+    }
+    let colors = "[" + alphas.map { "color(.background, opacity: \($0))" }.joined(separator: ", ") + "]"
+    let stops = "[0.0, " + (0...32).map { String(0.4 + 0.6 * Double($0) / 32) }.joined(separator: ", ") + "]"
+    return try LoomCompiler.PreparedPrelude(whole.replacing("{{barFadeColors}}", with: colors).replacing("{{barFadeStops}}", with: stops))
+}
+
+func libraries() throws -> LoomLibraries {
+    let kinds: [String: LoomFunction.Kind] = ["action": .action, "async": .async, "pure": .pure, "source": .source]
+    let declared = LoomLibraries()
+    for library in LoomLibraries.standard.libraries.values { declared.declare(library) }
+    for entry in try json("TelegramLibraries.json") as! [Fields] where entry["scope"] as? String != "host" {
+        let library = entry["name"] as! String
+        let functions = (entry["functions"] as! [Fields]).map { function -> LoomFunction in
+            let name = function["name"] as! String
+            return LoomFunction(name.hasPrefix(library + ".") ? name : library + "." + name, function["parameters"] as? [String] ?? [],
+                                parameterTypes: function["parameterTypes"] as? [String] ?? [], optional: function["optional"] as? Int ?? 0,
+                                kind: kinds[function["kind"] as! String]!, access: LoomAccess.allCases.first { $0.name == function["access"] as! String }!,
+                                returnType: function["returnType"] as? String, summary: function["summary"] as! String)
+        }
+        declared.declare(LoomLibrary(name: library, summary: entry["summary"] as! String, functions: functions))
+    }
+    return LoomLibraries.standard.merged(with: declared)
+}
+
+
+final class Ruler: TextMeasurer {
+    private func advance(_ text: Substring, _ size: CGFloat) -> CGFloat {
+        var units = 0
+        for byte in text.utf8 where byte & 0xC0 != 0x80 { units += byte == 32 || byte == 105 || byte == 108 ? 4 : byte < 97 ? 9 : 8 }
+        return CGFloat(units) * size / 16
+    }
+
+    func measureText(_ element: Element, maxWidth: CGFloat) -> CGSize {
+        let style = element.style
+        let text = style.text
+        let size = style.font.size ?? 14
+        let line = (size * 1.25).rounded(.up)
+        guard maxWidth.isFinite, maxWidth > 0 else { return CGSize(width: advance(text[...], size).rounded(.up), height: line) }
+        var lines = 0
+        var width: CGFloat = 0
+        for part in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let whole = advance(part, size)
+            lines += max(1, Int((whole / maxWidth).rounded(.up)))
+            width = max(width, min(whole, maxWidth))
+        }
+        if style.lineLimit > 0 { lines = min(lines, style.lineLimit) }
+        return CGSize(width: width.rounded(.up), height: line * CGFloat(max(1, lines)))
+    }
+
+    func imageSize(_ element: Element) -> CGSize { CGSize(width: 20, height: 20) }
+}
+
+func scan(_ element: Element, _ digest: inout Digest) {
+    digest.add(Int(element.node))
+    digest.add(Double(element.frame.minX)); digest.add(Double(element.frame.minY))
+    digest.add(Double(element.frame.width)); digest.add(Double(element.frame.height))
+    let style = element.style
+    digest.add(style.text)
+    digest.add(Double(style.opacity)); digest.add(Double(style.offsetY))
+    digest.add(String(describing: style.background)); digest.add(String(describing: style.foreground))
+    digest.add(element.children.count)
+    for child in element.children { scan(child, &digest) }
+}
+
+func parsed(_ path: String) throws -> [String: Value] {
+    guard case let .record(record)? = LoomJSON.parse(try text(path)) else { fatalError(path) }
+    return Dictionary(uniqueKeysWithValues: zip(record.keys, record.values))
+}
+
+func fields(_ value: Value?) -> [String: Value] {
+    guard case let .record(record)? = value else { return [:] }
+    return Dictionary(uniqueKeysWithValues: zip(record.keys, record.values))
+}
+
+struct Prepared {
+    let document: Document
+    let state: [String: Value]
+    let size: CGSize
+    let libraries: LoomLibraries
+    let ruler = Ruler()
+
+    init(_ path: String, mock: String?, scenario: String? = nil, telegram: Bool, defaults: CGSize = CGSize(width: 420, height: 720)) throws {
+        let source = try text(path)
+        let url = file(path).standardizedFileURL.resolvingSymlinksInPath()
+        let base = url.deletingLastPathComponent()
+        let registry = try telegram ? CountDriver.libraries() : LoomLibraries.standard
+        document = try LoomCompiler.compile(source, prelude: try telegram ? prelude() : LoomCompiler.PreparedPrelude(""), libraries: registry,
+                                            resources: LoomSVG.fileResolver(base: base), modules: LoomScreenBuild.moduleFiles(root: base), sourceID: url.path)
+        let mocked = try mock.map(parsed) ?? [:]
+        var state = fields(mocked["state"])
+        if let scenario { for (key, value) in fields(fields(fields(mocked["scenarios"])[scenario])["state"]) { state[key] = value } }
+        self.state = state
+        size = CGSize(width: mocked["width"]?.asDouble ?? defaults.width, height: mocked["height"]?.asDouble ?? defaults.height)
+        let answers = fields(mocked["libraries"])
+        for (name, answer) in answers {
+            let table = fields(fields(answer)["byArgument"])
+            if !table.isEmpty, registry.function(name, kind: .pure) != nil { registry.implement(name) { table[$0.first?.text ?? ""] ?? .null } }
+        }
+        libraries = registry
+    }
+
+    func open() -> LoomLayoutSession {
+        let session = LoomLayoutSession(document: document, state: state, measurer: ruler, libraries: libraries, trust: .app, visibleRowsOnly: true)
+        _ = session.layout(in: size)
+        return session
+    }
+}
+
+func opening(_ name: String, _ iterations: Int = 10, _ prepare: @escaping () throws -> Prepared) -> Workload {
+    Workload("open-" + name, iterations: iterations) {
+        let prepared = try prepare()
+        for _ in 0..<3 { _ = prepared.open() }
+        return { _ in prepared.open() }
+    } digest: { scan($0.runtime.root, &$1) }
+}
+
+func updating(_ name: String, _ iterations: Int = 20, _ prepare: @escaping () throws -> Prepared, _ change: @escaping (LoomRuntime, Int) -> Void) -> Workload {
+    Workload("update-" + name, iterations: iterations) {
+        let prepared = try prepare()
+        let session = prepared.open()
+        for step in 0..<20 { change(session.runtime, step); _ = session.layout(in: prepared.size) }
+        return { step in
+            change(session.runtime, step + 20)
+            _ = session.layout(in: prepared.size)
+            return session
+        }
+    } digest: { scan($0.runtime.root, &$1) }
+}
+
+final class Stage: SceneStage {
+    var data: SeededData
+    let session: LoomLayoutSession
+    var size: CGSize
+
+    init(_ scenario: Scenario) throws {
+        data = SeededData(seed: scenario.seed)
+        let state = scenario.state(&data)
+        size = scenario.size
+        session = LoomLayoutSession(document: try scenario.document(), state: state, measurer: Ruler(), trust: .app, visibleRowsOnly: true)
+        _ = session.layout(in: size)
+    }
+
+    func set(_ slot: String, _ value: Value, animation: Double) { session.runtime.set(slot, value, animation: animation) }
+    func apply(_ slot: String, _ operations: [LoomListOp], animation: Double) {
+        _ = session.runtime.applyListOps(slot, operations)
+        if animation > 0 { session.runtime.animateNextFlush(animation) }
+    }
+    func count(_ slot: String) -> Int { session.runtime.value(of: slot)?.asList?.count ?? 0 }
+    func wheel(_ dy: Double, dx: Double, phase: Int64, at point: CGPoint) {
+        guard let scroll = scroller(session.runtime.root, horizontal: dx != 0) else { return }
+        if dx != 0 { scroll.scrollOffset.x = min(max(0, scroll.scrollOffset.x - dx), max(0, scroll.contentSize.width - scroll.frame.width)) }
+        else {
+            scroll.scrollOffset.y = min(max(0, scroll.scrollOffset.y - dy), scroll.maxScrollOffset)
+            scroll.sticksToBottom = scroll.scrollOffset.y >= scroll.maxScrollOffset - 0.5
+        }
+    }
+    private func scroller(_ element: Element, horizontal: Bool) -> Element? {
+        if element.kind == (horizontal ? .hscroll : .scroll) { return element }
+        for child in element.children { if let found = scroller(child, horizontal: horizontal) { return found } }
+        return nil
+    }
+    func hover(at point: CGPoint) {}
+    func press(at point: CGPoint) {}
+    func drag(to point: CGPoint) {}
+    func beginResize() {}
+    func resize(to size: CGSize) { self.size = size }
+    func switchTheme(dark: Bool) { session.runtime.refreshEnvironment() }
+    func frame(_ scenario: Scenario, _ index: Int) { scenario.step(self, index); _ = session.layout(in: size) }
+}
+
+func scene(_ scenario: Scenario) -> Workload {
+    Workload("scene-" + scenario.name, iterations: 60) {
+        let stage = try Stage(scenario)
+        for index in 0..<30 { stage.frame(scenario, index) }
+        return { index in stage.frame(scenario, index + 30); return stage }
+    } digest: { scan($0.session.runtime.root, &$1) }
+}
+
+func again(_ value: Value) -> Value {
+    switch value {
+    case let .list(items): return .list(items.map(again))
+    case let .record(record): return .record(LoomRecord(pairs: zip(record.keys, record.values).map { ($0, again($1)) }))
+    default: return value
+    }
+}
+
+let settings = { try Prepared("fixtures/settings.root.loom", mock: "fixtures/settings.root.mock.json", telegram: true) }
+let chats = { try Prepared("fixtures/chatlist.list.loom", mock: "fixtures/chatlist.list.desktop.mock.json", telegram: true) }
+let history = { try Prepared("fixtures/chat.history.list.drawn.loom", mock: "fixtures/chat.history.list.drawn.mock.json", telegram: true) }
+let peer = { try Prepared("fixtures/peer.info.page.loom", mock: "fixtures/peer.info.page.mock.json", scenario: "user", telegram: true) }
+let chat = { try Prepared("recipes/chat.recipe.loom", mock: "recipes/chat.recipe.mock.json", telegram: false) }
+let profile = { try Prepared("recipes/profile.recipe.loom", mock: "recipes/profile.recipe.mock.json", telegram: false) }
+let media = { try Prepared("recipes/media.recipe.loom", mock: "recipes/media.recipe.mock.json", telegram: false) }
+
+func republish(_ slot: String) -> (LoomRuntime, Int) -> Void {
+    { runtime, _ in runtime.set(slot, again(runtime.value(of: slot)!)) }
+}
+
+try count([
+    opening("settings", settings), opening("chatlist", chats), opening("history", history), opening("peer", peer),
+    opening("chat-recipe", chat), opening("profile-recipe", profile), opening("media-recipe", media),
+    updating("settings-republish", settings, republish("data")),
+    updating("chatlist-republish", chats, republish("rows")),
+    updating("peer-republish", peer, republish("rows")),
+    updating("history-republish", history, republish("rows")),
+    updating("chatlist-select", chats) { runtime, step in runtime.set("selected", .string("chat-\(step % 5 + 1)")) },
+    updating("chat-recipe-draft", chat) { runtime, step in runtime.set("draft", .string("Hello \(step)")) },
+] + Scenario.all.map(scene))
