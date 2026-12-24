@@ -348,7 +348,7 @@ def target_result(listed, text, code):
     finished = sum(bool(match) and match[2] != "started" for match in map(check.SWIFT_TESTING.search, check.ANSI.sub("", text).splitlines()))
     if finished < listed["swift_testing"]:
         missing.append(f"{listed['swift_testing'] - finished} Swift Testing tests")
-    return {**outcome, "not_run": missing}
+    return {**outcome, "not_run": missing, "listed": len(listed["xctest"]) + listed["swift_testing"]}
 
 
 def run_suite(tree, label, build_flags=(), environment=None):
@@ -389,8 +389,8 @@ def build_errors(text):
 def outcomes(suite):
     """Names without their target, because a test may move to another one. A name in two targets keeps its worst outcome."""
     found = {}
-    for target, result in suite["targets"].items():
-        for outcome in ("passed", "skipped", "failed", "not_run"):
+    for outcome in ("passed", "skipped", "failed", "not_run"):
+        for target, result in suite["targets"].items():
             for name in result[outcome]:
                 found[f"{target}:{name}" if name == check.PROCESS or "Swift Testing tests" in name else name] = outcome
     return found
@@ -417,6 +417,10 @@ def mac_verdict(part, base, head):
     for name, then in sorted(before.items()):
         if name not in after and not (name.endswith(":" + check.PROCESS) or "Swift Testing tests" in name):
             part.error("disappeared", f"{name} was {then} on the base and does not exist on the head")
+    # Tests with the same name in two suites share one outcome, so a lost one of them shows only in the count.
+    counts = [sum(result["listed"] for result in suite["targets"].values()) for suite in (base, head)]
+    if counts[1] < counts[0] and not any(row["code"] == "disappeared" for row in part.data["errors"]):
+        part.error("disappeared", f"the base lists {counts[0]} tests and the head {counts[1]}")
     part.data["failed_on_both"] = sorted(name for name, now in after.items() if now == "failed" and before.get(name) == "failed")
 
 

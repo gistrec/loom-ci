@@ -21,7 +21,8 @@ def side(label, text, generated=None, **states):
 
 
 def suite(**targets):
-    return {"build_exit": 0, "targets": {name: {"exit": 0, "passed": [], "failed": [], "skipped": [], "not_run": [], **result} for name, result in targets.items()}}
+    return {"build_exit": 0, "targets": {name: {"exit": 0, "passed": [], "failed": [], "skipped": [], "not_run": [], "listed": sum(len(names) for names in result.values() if isinstance(names, list)), **result}
+                                         for name, result in targets.items()}}
 
 
 class PartCase(unittest.TestCase):
@@ -113,6 +114,13 @@ class SuiteTests(PartCase):
         base = suite(T={"passed": ["S.a", "S.b", "S.c", "S.d"]})
         self.judge(base, suite(T={"passed": ["S.e"], "failed": ["S.a"], "skipped": ["S.b"], "not_run": ["S.c"]}))
         self.assertEqual(self.codes(), ["disappeared", "newly_failed", "newly_skipped", "not_run"])
+
+    def test_one_name_in_two_targets(self):
+        self.judge(suite(A={"passed": ["S.a"]}, B={"passed": ["S.a"]}), suite(A={"failed": ["S.a"]}, B={"passed": ["S.a", "S.b"]}))
+        self.assertEqual(self.codes(), ["newly_failed"])
+        self.part.data["errors"].clear()
+        self.judge(suite(A={"passed": ["S.a"]}, B={"passed": ["S.a"]}), suite(A={"passed": ["S.a"]}))
+        self.assertEqual([row["text"] for row in self.part.data["errors"]], ["the base lists 2 tests and the head 1"])
 
     def test_a_new_test_must_run(self):
         self.judge(suite(T={"passed": ["S.a"]}), suite(T={"passed": ["S.a"], "skipped": ["S.new"]}))
