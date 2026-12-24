@@ -952,5 +952,5 @@ static let all: [Workload] = [
 }
 
 setenv("TZ", "Europe/Moscow", 1)
-precondition(try swapIsSeen(), "a swapped handler is not seen")
+guard try swapIsSeen() else { fatalError("a swapped handler is not seen") }
 try count(People.all.map(\.workload) + Money.all + Fixed.all)
