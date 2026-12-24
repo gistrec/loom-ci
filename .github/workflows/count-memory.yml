@@ -1,32 +1,16 @@
-name: count-desktop
-run-name: ${{ inputs.id || 'count-desktop' }}
+name: count-memory
+run-name: count-memory
 
 on:
-  workflow_dispatch:
-    inputs:
-      id:
-        required: true
-      base:
-        description: Full hash of a commit in TelegramMessenger/Loom or gistrec/Loom
-        required: true
-      head:
-        description: Full hash of a commit in TelegramMessenger/Loom or gistrec/Loom
-        required: true
-      scenes:
-        description: Scenes of LoomLayoutBench, separated by commas
-        required: true
-      frames:
-        default: "120"
-  # A workflow outside the default branch can only be started by hand once it has run. This push does that with the merged Loom#2794.
   push:
-    branches: [count-desktop]
-    paths: [.github/workflows/count-desktop.yml, count_desktop.py, desktop_frames.c]
+    branches: [count-memory]
+    paths: [memory.env, count_memory.py]
 
 permissions:
   contents: read
 
 concurrency:
-  group: count-desktop
+  group: count-memory
 
 jobs:
   count:
@@ -36,15 +20,12 @@ jobs:
       options: --shm-size=1g
     timeout-minutes: 180
     env:
-      BASE_SHA: ${{ inputs.base || '7f6662c5a047768718cdcee1fa92820a13c616c2' }}
-      HEAD_SHA: ${{ inputs.head || '7662237f4dbcaf54dd3316c50e141c7ad60cc41e' }}
-      SCENES: ${{ inputs.scenes || 'chat-rich-text,emoji-search-morph' }}
-      FRAMES: ${{ inputs.frames || '120' }}
       IMAGE: 6.2.3-6dd90eb2
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - run: cat memory.env >> "$GITHUB_ENV"
       - name: Install system packages
         run: |
           apt-get update -qq
@@ -107,9 +88,9 @@ jobs:
             work/cargo
             work/loom/Devkit/gpui/target
           key: ${{ steps.rust.outputs.cache-primary-key }}
-      - run: python3 count_desktop.py measure
+      - run: python3 count_memory.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: result-count-desktop
+          name: result-count-memory
           path: out/
