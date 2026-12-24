@@ -283,7 +283,7 @@ final class Page {
         }
         session = LoomLayoutSession(document: compiled.document, state: state, measurer: ruler, environment: try Compiled.strings.get(), libraries: registry, trust: .app, visibleRowsOnly: true)
         session.runtime.delegate = listener
-        let clock = clock
+        let clock = self.clock
         session.runtime.actionTimerClock = { kind, _, fire in clock.add(kind, fire) }
         for step in data { perform(step) }
         session.runtime.activateSources()
@@ -384,9 +384,9 @@ func cases() throws -> [Workload] {
         workloads.append(Workload(name, iterations: fresh ? 4 : 12) {
             let compiled = try Compiled(path)
             let data = list(record["data"]).map(Step.init), setup = list(record["setup"]).map(Step.init), loop = list(record["loop"]).map { list($0).map(Step.init) }
-            let state = fields(record["state"]), answers = fields(record["libraries"]), size = size(record)
+            let state = fields(record["state"]), answers = fields(record["libraries"]), bounds = size(record)
             func start() throws -> Page {
-                let page = try Page(compiled, state: state, answers: answers, data: data, size: size)
+                let page = try Page(compiled, state: state, answers: answers, data: data, size: bounds)
                 for step in setup { page.perform(step); page.layout() }
                 return page
             }
