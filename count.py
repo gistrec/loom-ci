@@ -24,7 +24,7 @@ WRAPPERS = re.compile(r"\$s11CountDriver|main$|_start$|\(below main\)|__libc_sta
 def run(command, cwd=None, env=None, stdin=None):
     done = subprocess.run(command, cwd=cwd, env=env, input=stdin, text=True, errors="replace", stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if done.returncode:
-        raise SystemExit(f"count: {' '.join(map(str, command))} exited {done.returncode}\n{done.stdout[-3000:]}{done.stderr[-3000:]}")
+        raise SystemExit(f"count: {' '.join(map(str, command))} exited {done.returncode}\n{done.stdout[-3000:]}{done.stderr[:1500]}\n…\n{done.stderr[-1500:]}")
     return done.stdout
 
 
@@ -243,10 +243,27 @@ def measure():
         with open(file, errors="replace") as lines:
             return parse_callgrind(lines)
 
-    tasks = [(side, name, times) for name, iterations in workloads.items() for side in shas for times in (0, 1, iterations + 1)]
+    failed = {}
+
+    def kept(work):
+        def one(task):
+            try:
+                return work(task)
+            except SystemExit as error:
+                failed.setdefault(task[1], str(error))
+        return one
+
+    sides = list(shas) if shas["base"] != shas["head"] else ["base"]
+    tasks = [(side, name, times) for name, iterations in workloads.items() for side in sides for times in (0, 1, iterations + 1)]
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
-        counted = dict(zip(tasks, pool.map(callgrind, tasks)))
-        hashes = dict(zip(tasks, pool.map(lambda task: start(task[0], "hash", task[1], workloads[task[1]] + 1).strip() if task[2] == 1 else None, tasks)))
+        counted = dict(zip(tasks, pool.map(kept(callgrind), tasks)))
+        hashes = dict(zip(tasks, pool.map(kept(lambda task: start(task[0], "hash", task[1], workloads[task[1]] + 1).strip() if task[2] == 1 else None), tasks)))
+    if len(sides) == 1:
+        for found in counted, hashes:
+            found.update({("head", *task[1:]): value for task, value in list(found.items())})
+    for name, message in failed.items():
+        print(f"FAILED {name}\n{message}\n")
+        del workloads[name]
 
     result = {"base": shas["base"], "head": shas["head"], "driver": values["DRIVER"], "swift": run(["swift", "--version"]).splitlines()[0], "valgrind": run(["valgrind", "--version"]).strip(), "workloads": {}}
     for name, iterations in workloads.items():
@@ -280,6 +297,8 @@ def measure():
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
             summary.write(text)
     different = [name for name, entry in result["workloads"].items() if not entry["same_output"]]
+    if failed:
+        raise SystemExit(f"count: {len(failed)} workloads failed: {', '.join(failed)}")
     if different:
         raise SystemExit(f"count: the output differs: {', '.join(different)}")
 

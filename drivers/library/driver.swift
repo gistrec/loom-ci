@@ -242,6 +242,7 @@ let history = { try calendar() + "func shifted(day, delta) = dayParts(day + 4320
 let options = "[\"lowYear\": 2013, \"canBeNoYear\": false, \"onlyFuture\": false]"
 let bold: (String) -> Value = { .string($0) }
 let caption = "**Мария Смирнова** и ещё 5 друзей празднуют день рождения сегодня! Подарите им [Telegram Premium](premium) — **скидка 20 %** действует до конца недели."
+let ads = "Anyone can create an ad to display in this channel — with minimal budgets. Check out the Telegram Ad Platform for details. [Learn More >](https://ads.telegram.org)"
 let terms = String(repeating: sentence, count: 30) + "📌"
 let marks: Value = .list((0..<12).map { ["start": .int($0 * 200 + 5), "end": .int($0 * 200 + 60), "kind": .string($0 % 2 == 0 ? "bold" : "url"), "url": "https://telegram.org"] })
 let currencies: Value = .list(["USD", "EUR", "RUB", "CNY", "AED", "JPY", "GBP", "KZT", "UAH", "BYN", "INR", "BRL", "TRY", "PLN", "CHF", "CAD", "AUD", "SGD", "HKD", "KRW", "THB", "VND", "IDR", "MYR", "PHP", "MXN", "ARS", "CLP", "COP", "ILS", "SAR", "EGP", "ZAR", "NGN", "KES", "SEK", "NOK", "DKK", "CZK", "HUF"].map { .string($0) })
@@ -264,6 +265,10 @@ let callers = [
     document("doc-instant-rtl", "map(v, s => containsRTL(s))", code: { try excerpt("instantPage.content.loom", ["containsRTL"]) }, inputs: [.list(Array(longTexts.prefix(30))), .list(Array(longTexts.suffix(30)))]),
     document("doc-instant-rtl-long", iterations: 3, "containsRTL(v)", code: { try excerpt("instantPage.content.loom", ["containsRTL"]) }, inputs: [.string(terms), .string(terms + " ")]),
     document("doc-emoji-records", "map(v, s => glyphRecord(s))", code: { try excerpt("entertainment.emoji.glyphs.loom", ["isGlyphModifier", "glyphKey", "glyphFirst", "glyphRecord"]) }, inputs: [.list(emojis), .list(emojis.reversed())]),
+    document("doc-ads-info-en", "adInfoSpans(parseAdInfoRuns(v))", code: { try excerpt("monetization.fragment_ads_info.loom", ["findUnescaped", "unescapeStep", "unescapeMarkdown", "appendAdRun", "parseAdLink", "adInfoStep", "parseAdInfoRuns", "adInfoSpans"]) }, inputs: [.string(ads), .string(ads + " ")]),
+    document("doc-ads-info-ascii", "adInfoSpans(parseAdInfoRuns(v))", code: { try excerpt("monetization.fragment_ads_info.loom", ["findUnescaped", "unescapeStep", "unescapeMarkdown", "appendAdRun", "parseAdLink", "adInfoStep", "parseAdInfoRuns", "adInfoSpans"]) }, inputs: [.string(ads.replacingOccurrences(of: "—", with: "-")), .string(ads.replacingOccurrences(of: "—", with: "-") + " ")]),
+    document("doc-wallet-paragraph", "hashAt(v)", code: { try excerpt("wallet.info.paragraph.loom", ["hashAt"]) }, inputs: Array(longTexts.prefix(4))),
+    document("doc-settings-date-pattern", "map([v, v + 1], x => datePattern(\"MdY\", \"ru\"))", code: { "" }, inputs: [1, 2]),
     document("doc-initials", "map(v, s => upper(substring(s, 0, 1)))", code: { "" }, inputs: [.list(names), .list(names.reversed())]),
     document("doc-clip-names", "map(v, s => count(s) > 13 ? substring(s, 0, 10) + \"...\" : s)", code: { "" }, inputs: [.list(names), .list(names.reversed())]),
 ]
