@@ -786,7 +786,42 @@ for (label, once) in [("today", false), ("once", true)] {
         workloads.append(act("argument-\(kind)-scroll-" + label, rows, scrolls(400)))
     }
 }
-if CommandLine.arguments.dropFirst().first == "hash", let screen = guarded(inventoryScreen) {
-    for _ in 0..<3 { _ = screen.open(); print("KERNELS: \(LoomDocumentCache.statistics)") }
+
+// The record that `GiftCardsLoom.record` builds for a gift in a profile, field by field, in accounts of three sizes.
+// Every third gift is a plain one. The first six are pinned, every fifth collectible is for sale.
+func profileGift(_ index: Int) -> Value {
+    let unique = index % 3 != 0
+    var r: [String: Value] = [:]
+    let key = "0_\(5_000_000 + index)"
+    r["asset"] = .string(key); r["key"] = .string(key); r["id"] = .string("gift." + key); r["giftId"] = .string("\(5_170_145_012_310_081_000 + index)")
+    r["decimal"] = "."; r["grouping"] = ","
+    r["liquid"] = true; r["media"] = true; r["animated"] = true
+    for name in ["payment", "market", "bare", "preview", "transfer"] { r[name] = false }
+    r["profile"] = true; r["grid"] = true; r["scale"] = 2; r["now"] = 1_790_000_000
+    r["title"] = unique ? "Plush Pepe" : .null
+    r["saved"] = .bool(index % 11 != 0); r["pinned"] = .bool(index < 6)
+    r["sender"] = "Alexandra Petrova"; r["senderAvatar"] = .string("peer:\(1_000_000 + index)")
+    if unique {
+        r["number"] = .int(1000 + index * 37)
+        r["collectibleOuter"] = .int(5_394_507 + index * 40_961)
+        r["backdropKey"] = .string("uniqueGiftBackdrop:\(index % 30)"); r["glassTint"] = "#667799d9"; r["tonOnly"] = false
+        if index % 5 == 0 { r["resellStars"] = .int(1_200 + index * 77) }
+    } else {
+        r["emoji"] = "🎁"; r["upgrade"] = true; r["stars"] = .int(15 + index); r["auction"] = false; r["soldOut"] = false; r["premiumOnly"] = false
+        if index % 2 == 0 { r["total"] = 500_000; r["resale"] = true; r["unavailable"] = false; r["minResale"] = 500 }
+    }
+    r["palette"] = ["dark": false, "accent": "#0088ffff", "background": "#ffffffff", "text": "#000000ff", "filter": ["saturation": 1, "tint": .null]]
+    r["isUnique"] = .bool(unique); r["collectionIds"] = []; r["invisible"] = false
+    return .record(LoomRecord(r))
+}
+for total in [3, 9, 30, 100] {
+    var data = fields(inventory(1))
+    data["gifts"] = list(total) { profileGift($0) }
+    data["count"] = .int(total)
+    data["inProfile"] = true
+    let kept: Value = .record(LoomRecord(data))
+    let make = { try Screen(inventoryPath, state: ["data": kept, "width": 380, "height": 700], sources: ["gifts.inventory": kept]) }
+    workloads.append(open("real-gifts-\(total)", make))
+    workloads.append(act("real-gifts-scroll-\(total)", make, scrolls(120)))
 }
 try count(workloads)
