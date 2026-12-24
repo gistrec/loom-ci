@@ -517,6 +517,18 @@ if CommandLine.arguments.count == 2, !FileManager.default.fileExists(atPath: fil
     for doc in docs { do { try describe(doc) } catch { note("\(doc.id)\tFAILED \(error)") } }
     FileManager.default.createFile(atPath: file("compiled/ready").path, contents: nil)
 }
+if CommandLine.arguments.count == 2 {
+    LoomDocumentCache.purge()
+    var kept: [Document] = []
+    for doc in docs {
+        let ready = try Ready(doc), document = try ready.document()
+        kept.append(document)
+        for _ in 0..<3 { _ = ready.open(document) }
+        let stats = LoomDocumentCache.statistics
+        note("cache after \(doc.id)\tdocuments \(stats.documents)\tkernels \(stats.kernels)\tbytes \(stats.bytes)\tevictions \(stats.evictions)\tkept \(kept.count)")
+    }
+    LoomDocumentCache.purge()
+}
 if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "hash" { keepProfiles() }
 
 let chat = { try Flow([("chat-screen", "ChatUI"), ("history", "ChatUI")], more: [("chat-letter", "ChatUI"), ("chat-later-letter", "ChatUI")]) }
