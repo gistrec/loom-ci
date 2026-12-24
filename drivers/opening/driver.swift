@@ -368,12 +368,7 @@ final class Ready {
     @inline(never) func lay(_ session: LoomLayoutSession) { _ = session.layout(in: doc.size) }
 
     /// The state after opening, as if the data had been there from the start.
-    func settled(_ document: Document) -> [String: Value] {
-        let session = open(document)
-        var result: [String: Value] = [:]
-        for slot in document.state { result[slot.name] = session.runtime.value(of: slot.name) ?? .null }
-        return result
-    }
+
 }
 
 extension LoomLibraries {
@@ -507,9 +502,8 @@ func describe(_ doc: Doc) throws {
         }
     }
     walk(opened.runtime.root, .zero)
-    let settled = size(ready.open(document, state: ready.settled(document), steps: false).runtime.root)
     note([doc.id, "nodes \(document.nodes.count)", "exprs \(document.exprs.count)", "bytes \(ready.data.count)", "built first \(fresh.0)", "after opening \(whole.0)", "touching the window \(visible)",
-          "look \(String(whole.1, radix: 16))", "settled look \(String(settled.1, radix: 16)) \(settled.0)", "exceeded \(opened.runtime.exceeded ?? "no")",
+          "look \(String(whole.1, radix: 16))", "exceeded \(opened.runtime.exceeded ?? "no")",
           "sources \(ready.feed.slots.map { $0 + (ready.feed.values[$0] == nil ? "-" : "+") }.joined(separator: " "))"].joined(separator: "\t"))
 }
 
@@ -537,22 +531,11 @@ let chat = { try Flow([("chat-screen", "ChatUI"), ("history", "ChatUI")], more: 
 let find = { try Flow([("search", "ChatListUI")], more: [("search-letters", "ChatListUI"), ("search-rows", "ChatListUI")]) }
 
 try count(docs.flatMap { doc in
-    [Workload("first-" + doc.id, iterations: 3) {
-        let ready = try Ready(doc)
-        return { _ in ready.open(try ready.document()) }
-    } digest: { scan($0.runtime.root, &$1) },
-     Workload("again-" + doc.id, iterations: 4) {
+    [Workload("again-" + doc.id, iterations: 4) {
         let ready = try Ready(doc)
         let document = try ready.document()
         for _ in 0..<2 { _ = ready.open(document) }
         return { _ in ready.open(document) }
-    } digest: { scan($0.runtime.root, &$1) },
-     Workload("settled-" + doc.id, iterations: 4) {
-        let ready = try Ready(doc)
-        let document = try ready.document()
-        let state = ready.settled(document)
-        for _ in 0..<2 { _ = ready.open(document, state: state, steps: false) }
-        return { _ in ready.open(document, state: state, steps: false) }
     } digest: { scan($0.runtime.root, &$1) }]
 } + [
     flow("chat-open", [], chat),
@@ -562,10 +545,6 @@ try count(docs.flatMap { doc in
     flow("chat-open-after-use", [], used: 30, chat),
     flow("chat-open-and-letter-after-use", ["chat-letter"], used: 30, chat),
     flow("chat-open-and-ten-letters-after-use", ["chat-letter"] + [String](repeating: "chat-later-letter", count: 9), used: 30, chat),
-    flow("search-open-after-use", [], used: 10, find),
-    flow("search-open-and-letters-after-use", ["search-letters"], used: 10, find),
-    flow("search-open-and-rows-after-use", ["search-rows"], used: 10, find),
     flow("search-open", [], find),
-    flow("search-open-and-letters", ["search-letters"], find),
     flow("search-open-and-rows", ["search-rows"], find),
 ])
