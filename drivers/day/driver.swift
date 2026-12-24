@@ -236,7 +236,7 @@ func call(_ name: String, _ function: String, _ inputs: [[Value]]) -> Workload {
 try count([
     update("picker-step", "step", steps, picker),
     update("picker-step-new-york", zone: "America/New_York", "step", steps, picker),
-    update("picker-step-utc", zone: "UTC", "step", steps, picker),
+    update("picker-step-utc", zone: "GMT", "step", steps, picker),
     update("picker-step-new-york-march", zone: "America/New_York", "step", steps, pickerAt(2025, 4)),
     update("picker-step-recife-october-2000", zone: "America/Recife", "step", steps, pickerAt(2000, 11)),
     update("modal-step", "step", steps, history),
@@ -246,7 +246,7 @@ try count([
     open("weeks", weeks),
     dayStart("moscow", "Europe/Moscow", month(2026, 2, 28)),
     dayStart("new-york", "America/New_York", month(2026, 2, 28)),
-    dayStart("utc", "UTC", month(2026, 2, 28)),
+    dayStart("utc", "GMT", month(2026, 2, 28)),
     dayStart("new-york-march", "America/New_York", month(2025, 3, 31)),
     dayStart("recife-october-2000", "America/Recife", month(2000, 10, 31)),
     dayStart("every-day-near-a-change", "America/New_York", [(2025, 3, 9), (2025, 3, 10), (2025, 11, 2), (2025, 11, 3)]),
