@@ -117,13 +117,21 @@ func shown(_ values: [Double]) -> String {
     return String(format: "%.3f [%.3f %.3f]", median(values), sorted[sorted.count / 10], sorted[sorted.count * 9 / 10])
 }
 
+enum Processors {
+    static let shown = { let place = UnsafeMutablePointer<Int>.allocate(capacity: 1); place.initialize(to: 0); return place }()
+    static let real = unsafeBitCast(dlsym(UnsafeMutableRawPointer(bitPattern: -1), "sysconf"), to: (@convention(c) (Int32) -> Int).self)
+}
+
+/// Foundation asks `sysconf` for the number of processors, and the renderer takes its lanes from it.
+@_cdecl("sysconf")
+public func shownProcessors(_ name: Int32) -> Int {
+    if name == Int32(_SC_NPROCESSORS_ONLN), Processors.shown.pointee > 0 { return Processors.shown.pointee }
+    return Processors.real(name)
+}
+
 func useProcessors(_ count: Int) {
-    var set = cpu_set_t()
-    withUnsafeMutableBytes(of: &set) { bytes in for i in 0..<count { bytes[i / 8] |= 1 << UInt8(i % 8) } }
-    typealias SetAffinity = @convention(c) (Int32, Int, UnsafeRawPointer) -> Int32
-    guard let symbol = dlsym(dlopen(nil, RTLD_NOW), "sched_setaffinity"),
-          unsafeBitCast(symbol, to: SetAffinity.self)(0, MemoryLayout<cpu_set_t>.size, &set) == 0,
-          ProcessInfo.processInfo.activeProcessorCount == count else { fatalError("could not use \(count) processors") }
+    Processors.shown.pointee = count
+    guard ProcessInfo.processInfo.activeProcessorCount == count else { fatalError("could not show \(count) processors") }
 }
 
 final class Counter { var value = 0 }
@@ -277,7 +285,10 @@ func physics2(_ name: String, warm: Int, _ make: (P2World) -> Void, _ report: in
 }
 
 func measure() throws -> String {
-    var report = "processors \(ProcessInfo.processInfo.activeProcessorCount)\n"
+    var report = "" {
+        didSet { try? report.write(toFile: "../../out/lanes/report.txt", atomically: true, encoding: .utf8) }
+    }
+    report += "processors \(ProcessInfo.processInfo.activeProcessorCount)\n"
     let cpu = (try? String(contentsOfFile: "/proc/cpuinfo", encoding: .utf8)) ?? ""
     report += (cpu.split(separator: "\n").first { $0.hasPrefix("model name") } ?? "") + "\n"
     for i in 0..<ProcessInfo.processInfo.activeProcessorCount {
@@ -317,8 +328,7 @@ try count([
     Workload("lanes", iterations: 1) {
         return { _ in
             guard CommandLine.arguments[1] == "hash", mkdir("../../out/lanes", 0o755) == 0 else { return 1 }
-            let report = try measure()
-            try report.write(toFile: "../../out/lanes/report.txt", atomically: true, encoding: .utf8)
+            _ = try measure()
             return 1
         }
     } digest: { (output: Int, digest: inout Digest) in digest.add(output) }
