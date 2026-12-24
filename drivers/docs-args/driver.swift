@@ -324,6 +324,9 @@ final class Kit {
     }
 }
 
+/// A value as text. Loom gives every timer a random name, so the names are left out.
+func plain(_ value: Any) -> String { String(describing: value).replacing(/loom-timer:[0-9A-F-]+/, with: "loom-timer") }
+
 final class Page {
     let session: LoomLayoutSession
     let listener = Listener()
@@ -374,8 +377,8 @@ final class Page {
     /// What the view shows, its state and what it told the app. Leaves out the nodes of `let`.
     func add(_ digest: inout Digest) {
         scan(session.runtime.root, &digest)
-        for slot in session.runtime.document.state { digest.add(String(describing: session.runtime.value(of: slot.name) ?? .null)) }
-        for (name, arguments) in listener.events { digest.add(name + String(describing: arguments)) }
+        for slot in session.runtime.document.state { digest.add(plain(session.runtime.value(of: slot.name) ?? .null)) }
+        for (name, arguments) in listener.events { digest.add(name + plain(arguments)) }
     }
 
     var shown: UInt64 { var digest = Digest(); scan(session.runtime.root, &digest); return digest.state }
@@ -505,10 +508,11 @@ func replay() throws {
                 screens.insert(old.shown)
             }
             if old.shown != new.shown { differs += " screen" }
-            if String(describing: old.listener.events) != String(describing: new.listener.events) { differs += " events" }
+            if plain(old.listener.events) != plain(new.listener.events) { differs += " events" }
             for slot in old.session.runtime.document.state {
                 let x = old.session.runtime.value(of: slot.name) ?? .null, y = new.session.runtime.value(of: slot.name) ?? .null
-                if String(describing: x) != String(describing: y) { differs += " \(slot.name) \("\(x)".prefix(60)) \("\(y)".prefix(60))" }
+                let one = plain(x), other = plain(y)
+                if one != other { differs += " \(slot.name) \(one.suffix(one.count - max(0, one.commonPrefix(with: other).count - 40)).prefix(120)) | \(other.suffix(40))" }
             }
             for turn in 0..<8 {
                 let moved = turn % 2 == 1, page = try open(moved)
