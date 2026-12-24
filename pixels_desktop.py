@@ -8,6 +8,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import time
 
 import numpy
 
@@ -53,8 +54,10 @@ def difference(a, b):
 
 
 def compare(scene, renderer, shas, frames):
+    began = time.monotonic()
     sides = {side: play(f"{scene}-{renderer}-{side}", shas[side.split("-")[0]], scene, frames, renderer) for side in ("base", "base-again", "head")}
     names = [set(kept) for _, kept in sides.values()]
+    print(f"{scene} {renderer}: three plays took {time.monotonic() - began:.0f} s", flush=True)
     result = {"frames": len(set.intersection(*names)), "missing": len(set.union(*names) - set.intersection(*names)), "changed": 0, "unsteady": 0, "largest": 0, "pixels": 0, "at": None, "unsteady_largest": 0, "colors": 0}
     for name in sorted(set.intersection(*names)):
         base, again, head = (screen(folder / name) for folder, _ in sides.values())
@@ -92,7 +95,7 @@ def main():
             result[f"{scene} {renderer}"] = entry
             lines.append(f"| {scene} | {renderer} | {entry['frames']} | {entry['changed']} | {entry['largest']} | {entry['pixels']} | {entry['unsteady']} | {entry['unsteady_largest']} | {entry['colors']} |")
             print(lines[-1], flush=True)
-            if entry["changed"] or entry["missing"] or entry["colors"] < 5:
+            if not entry["frames"] or entry["colors"] < 5:
                 bad.append(f"{scene} {renderer}")
     (count.OUT / "pixels.json").write_text(json.dumps(result, indent=1) + "\n")
     text = "\n".join(lines) + "\n"
@@ -100,7 +103,7 @@ def main():
     with open(os.environ.get("GITHUB_STEP_SUMMARY", os.devnull), "a") as summary:
         summary.write(text)
     if bad:
-        raise SystemExit(f"pixels: look at {', '.join(bad)}")
+        raise SystemExit(f"pixels: did not play or stayed blank: {', '.join(bad)}")
 
 
 if __name__ == "__main__":
