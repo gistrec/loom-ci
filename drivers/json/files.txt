@@ -1,0 +1,1 @@
+TelegramMessenger/telegram-macos/f67964f174faef4dc0c7a6f530389bc09e0bb34b/packages/LoomTelegram/Sources/LoomTelegram/Resources/TelegramLibraries.json
