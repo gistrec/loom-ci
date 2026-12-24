@@ -15,6 +15,9 @@ on:
       mutate:
         description: Optional sed script for Devkit/gpui/src/desktop/stage/soft.rs of the head, whose tests must then fail
         default: ""
+      red:
+        description: Optional file of the head whose tests must fail on the sources of the base
+        default: ""
   # A workflow outside the default branch can only be started by hand once it has run. This push does that.
   push:
     branches: [check-rust]
@@ -28,26 +31,30 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: [base, head, mutant]
+        side: [base, red, head, mutant]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       BASE_SHA: ${{ inputs.base }}
       HEAD_SHA: ${{ inputs.head }}
       MUTATE: ${{ inputs.mutate }}
+      RED: ${{ inputs.red }}
       SIDE: ${{ matrix.side }}
     steps:
-      - if: github.event_name == 'workflow_dispatch' && (matrix.side != 'mutant' || inputs.mutate != '')
+      - if: github.event_name == 'workflow_dispatch' && (matrix.side != 'mutant' || inputs.mutate != '') && (matrix.side != 'red' || inputs.red != '')
         shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb mesa-vulkan-drivers fonts-noto-color-emoji pkg-config \
             libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev
-          sha=$HEAD_SHA; [ "$SIDE" = base ] && sha=$BASE_SHA
+          sha=$HEAD_SHA; case "$SIDE" in base|red) sha=$BASE_SHA;; esac
           mkdir -p out loom && cd loom && git init -q
-          git fetch -q --depth 1 https://github.com/TelegramMessenger/Loom.git "$sha" || git fetch -q --depth 1 https://github.com/gistrec/Loom.git "$sha"
-          git checkout -q --detach FETCH_HEAD
+          for commit in "$BASE_SHA" "$HEAD_SHA"; do
+            git fetch -q --depth 1 https://github.com/TelegramMessenger/Loom.git "$commit" || git fetch -q --depth 1 https://github.com/gistrec/Loom.git "$commit"
+          done
+          git checkout -q --detach "$sha"
+          if [ "$SIDE" = red ]; then git checkout -q "$HEAD_SHA" -- "$RED"; git diff --cached --stat; fi
           if [ "$SIDE" = mutant ]; then
             sed -i "$MUTATE" Devkit/gpui/src/desktop/stage/soft.rs
             git diff --exit-code && { echo "the mutation changed nothing"; exit 1; }
@@ -59,7 +66,7 @@ jobs:
           code=0
           xvfb-run -a cargo test --release --features capture --locked 2>&1 | tee "$GITHUB_WORKSPACE/out/$SIDE.log" || code=${PIPESTATUS[0]}
           grep -E '^test result|FAILED|panicked' "$GITHUB_WORKSPACE/out/$SIDE.log" >> "$GITHUB_STEP_SUMMARY" || true
-          if [ "$SIDE" = mutant ]; then [ "$code" != 0 ]; else exit "$code"; fi
+          case "$SIDE" in red|mutant) [ "$code" != 0 ];; *) exit "$code";; esac
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always() && github.event_name == 'workflow_dispatch'
         with:

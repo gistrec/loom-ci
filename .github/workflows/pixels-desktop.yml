@@ -1,0 +1,116 @@
+name: pixels-desktop
+run-name: ${{ inputs.id || 'pixels-desktop' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        required: true
+      base:
+        description: Full hash of a commit in TelegramMessenger/Loom or gistrec/Loom
+        required: true
+      head:
+        description: Full hash of a commit in TelegramMessenger/Loom or gistrec/Loom
+        required: true
+      scenes:
+        description: Scenes of LoomLayoutBench, separated by commas
+        required: true
+      frames:
+        default: "120"
+      renderers:
+        default: cpu,wgpu
+  # A workflow outside the default branch can only be started by hand once it has run. This push does that.
+  push:
+    branches: [check-rust]
+    paths: [.github/workflows/pixels-desktop.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  pixels:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    container:
+      image: swift:6.2.3-noble@sha256:6dd90eb2359663a2cde8f03e9951f488b23134b3b8fce20e9dcb6cada75dd803
+      options: --shm-size=1g
+    timeout-minutes: 180
+    env:
+      BASE_SHA: ${{ inputs.base }}
+      HEAD_SHA: ${{ inputs.head }}
+      SCENES: ${{ inputs.scenes }}
+      FRAMES: ${{ inputs.frames }}
+      IMAGE: 6.2.3-6dd90eb2
+      RENDERERS: ${{ inputs.renderers }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install system packages
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq curl g++ make python3 python3-numpy valgrind xauth xvfb mesa-vulkan-drivers fonts-noto-color-emoji pkg-config \
+            libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev
+      - run: python3 count_desktop.py fetch
+      - id: base
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: work/packages/${{ env.BASE_SHA }}
+          key: desktop-1-${{ env.IMAGE }}-${{ env.BASE_SHA }}
+      - id: head
+        if: env.HEAD_SHA != env.BASE_SHA
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: work/packages/${{ env.HEAD_SHA }}
+          key: desktop-1-${{ env.IMAGE }}-${{ env.HEAD_SHA }}
+      - id: need
+        run: |
+          if [ ! -e "work/packages/$BASE_SHA/LoomDesktop" ] || [ ! -e "work/packages/$HEAD_SHA/LoomDesktop" ]; then echo build=true >> "$GITHUB_OUTPUT"; fi
+      - id: rust
+        if: steps.need.outputs.build
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            work/cargo
+            work/loom/Devkit/gpui/target
+          key: desktop-rust-1-${{ env.IMAGE }}-${{ hashFiles('work/loom/Devkit/gpui/Cargo.lock', 'work/loom/Devkit/gpui/rust-toolchain.toml') }}
+          restore-keys: desktop-rust-1-${{ env.IMAGE }}-
+      - name: Build both commits
+        if: steps.need.outputs.build
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CARGO_HOME="$PWD/work/cargo" RUSTUP_HOME="$PWD/work/rustup"
+          curl --fail --silent --show-error --location -o rustup-init https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init
+          echo '20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c  rustup-init' | sha256sum --check
+          chmod +x rustup-init
+          ./rustup-init -y --no-modify-path --profile minimal --default-toolchain none
+          export PATH="$CARGO_HOME/bin:$PATH"
+          (cd work/loom/Devkit/gpui && rustup toolchain install)
+          python3 count_desktop.py build
+          rm -rf work/cargo/bin work/cargo/registry/src
+          find work/loom/Devkit/gpui/target/release -name '*loom_*' -prune -exec rm -rf {} +
+          du -sh work/cargo work/loom/Devkit/gpui/target work/packages/*
+      - if: steps.need.outputs.build && steps.base.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: work/packages/${{ env.BASE_SHA }}
+          key: desktop-1-${{ env.IMAGE }}-${{ env.BASE_SHA }}
+      - if: env.HEAD_SHA != env.BASE_SHA && steps.need.outputs.build && steps.head.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: work/packages/${{ env.HEAD_SHA }}
+          key: desktop-1-${{ env.IMAGE }}-${{ env.HEAD_SHA }}
+      - if: steps.need.outputs.build && steps.rust.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            work/cargo
+            work/loom/Devkit/gpui/target
+          key: ${{ steps.rust.outputs.cache-primary-key }}
+      - run: python3 pixels_desktop.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: result-pixels-desktop
+          path: out/
