@@ -1,2 +1,7 @@
 TelegramMessenger/telegram-macos/f67964f174faef4dc0c7a6f530389bc09e0bb34b/Telegram-Mac/Assets.xcassets/AppIcon.appiconset/Logo_1024.png
 TelegramMessenger/Loom/4bcf39afd1838794dfe051b1c9878a5ffe6f04f6/docs/tools/screenshots/editor/editor-after-diag-day.png
+KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/WaterBottle/glTF-Binary/WaterBottle.glb
+KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/Avocado/glTF-Binary/Avocado.glb
+KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/CesiumMan/glTF-Binary/CesiumMan.glb
+KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/Fox/glTF-Binary/Fox.glb
+KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/ChronographWatch/glTF-WEBP

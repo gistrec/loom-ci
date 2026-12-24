@@ -4,10 +4,10 @@ import LoomModelPayload
 
 func file(_ path: String) -> URL { URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(path) }
 
-func options(_ side: Int) -> GLTFImportOptions {
+func options(_ side: Int, folder: String? = nil) -> GLTFImportOptions {
     var limits = ModelPreviewLimits.standard
     limits.maxTextureDimension = side
-    return GLTFImportOptions(limits: limits)
+    return GLTFImportOptions(limits: limits) { name in folder.flatMap { try? Data(contentsOf: file($0 + "/" + name)) } }
 }
 
 func add(_ payload: ModelPreviewPayload, _ digest: inout Digest) {
@@ -48,6 +48,14 @@ func model(_ name: String, _ path: String, side: Int, isMetal: Bool = false) -> 
     } digest: { payload, digest in add(payload, &digest) }
 }
 
+func sample(_ name: String, _ path: String, side: Int) -> Workload {
+    Workload("\(name) \(side)", iterations: 1) {
+        let folder = path.contains("/") ? String(path.prefix { $0 != "/" }) : nil
+        let data = try Data(contentsOf: file(path)), options = options(side, folder: folder)
+        return { _ in try GLTFImporter.payload(from: data, options: options) }
+    } digest: { payload, digest in add(payload, &digest) }
+}
+
 try count([
     model("icon 1024", "Logo_1024.png", side: 1024),
     model("icon 1024", "Logo_1024.png", side: 512),
@@ -55,4 +63,11 @@ try count([
     model("icon 1024 with metal map", "Logo_1024.png", side: 512, isMetal: true),
     model("screenshot 2880x1776", "editor-after-diag-day.png", side: 1024),
     model("screenshot 2880x1776", "editor-after-diag-day.png", side: 512),
+    sample("WaterBottle PNG", "WaterBottle.glb", side: 1024),
+    sample("WaterBottle PNG", "WaterBottle.glb", side: 512),
+    sample("Avocado PNG", "Avocado.glb", side: 512),
+    sample("ChronographWatch WebP", "glTF-WEBP/ChronographWatch.gltf", side: 512),
+    sample("CesiumMan JPEG", "CesiumMan.glb", side: 512),
+    sample("Fox PNG", "Fox.glb", side: 512),
+    sample("Fox PNG", "Fox.glb", side: 1024),
 ])
