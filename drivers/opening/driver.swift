@@ -245,9 +245,11 @@ struct Doc {
 enum Step {
     case handle(String, [Value])
     case set([String: Value])
+    case layout
 
     init(_ value: Value) {
         let record = fields(value)
+        if record["layout"] != nil { self = .layout; return }
         if let name = record["handle"]?.asString { self = .handle(name, record["args"]?.asList ?? []) } else { self = .set(fields(record["set"])) }
     }
 }
@@ -345,7 +347,7 @@ final class Ready {
         feed.position = 0
         let session = make(document, given ?? state)
         start(session)
-        if steps { for step in doc.steps { perform(step, session.runtime) } }
+        if steps { for step in doc.steps { perform(step, session) } }
         lay(session)
         if steps, session.runtime.handle("appear", []) { lay(session) }
         if session.runAppearanceHandlers() { lay(session) }
@@ -356,10 +358,11 @@ final class Ready {
         LoomLayoutSession(document: document, state: state, measurer: ruler, environment: Shared.world, libraries: libraries, trust: .app, visibleRowsOnly: true)
     }
     @inline(never) func start(_ session: LoomLayoutSession) { session.runtime.activateSources() }
-    @inline(never) func perform(_ step: Step, _ runtime: LoomRuntime) {
+    @inline(never) func perform(_ step: Step, _ session: LoomLayoutSession) {
         switch step {
-        case let .handle(name, arguments): runtime.handle(name, arguments)
-        case let .set(values): for (name, value) in values.sorted(by: { $0.key < $1.key }) { runtime.set(name, value) }
+        case let .handle(name, arguments): session.runtime.handle(name, arguments)
+        case let .set(values): for (name, value) in values.sorted(by: { $0.key < $1.key }) { session.runtime.set(name, value) }
+        case .layout: lay(session)
         }
     }
     @inline(never) func lay(_ session: LoomLayoutSession) { _ = session.layout(in: doc.size) }
@@ -424,30 +427,42 @@ func all() throws -> [Doc] {
     ]
 }
 
-final class Chat {
-    let screen: Ready, history: Ready
-    let documents: (screen: Document, history: Document)
-    let letter = cased("chat-letter", "ChatUI").steps
+/// Opens a document and then goes on with the steps of other cases, each followed by a layout.
+final class Flow {
+    let parts: [(ready: Ready, document: Document)]
+    let more: [String: [Step]]
 
-    init() throws {
-        screen = try Ready(cased("chat-open", "ChatUI"))
-        history = try Ready(cased("history", "ChatUI"))
-        documents = (try screen.document(), try history.document())
+    init(_ ids: [(String, String)], more: [(String, String)] = []) throws {
+        parts = try ids.map { let ready = try Ready(cased($0.0, $0.1)); return (ready, try ready.document()) }
+        self.more = Dictionary(uniqueKeysWithValues: more.map { ($0.0, cased($0.0, $0.1).steps) })
     }
 
-    func open() -> (LoomLayoutSession, LoomLayoutSession) { (screen.open(documents.screen), history.open(documents.history)) }
-
-    func type(_ session: LoomLayoutSession) {
-        for step in letter { screen.perform(step, session.runtime) }
-        screen.lay(session)
+    func run(_ steps: [String]) -> [LoomLayoutSession] {
+        let sessions = parts.map { $0.ready.open($0.document) }
+        for name in steps {
+            for step in more[name]! { parts[0].ready.perform(step, sessions[0]) }
+            parts[0].ready.lay(sessions[0])
+        }
+        return sessions
     }
 
-    static func add(_ both: (LoomLayoutSession, LoomLayoutSession), _ digest: inout Digest) {
-        for session in [both.0, both.1] {
+    static func add(_ sessions: [LoomLayoutSession], _ digest: inout Digest) {
+        for session in sessions {
             scan(session.runtime.root, &digest)
             for slot in session.runtime.document.state { digest.add(String(describing: session.runtime.value(of: slot.name) ?? .null)) }
         }
     }
+}
+
+func flow(_ name: String, _ steps: [String], first: Bool = false, _ make: @escaping () throws -> Flow) -> Workload {
+    Workload(name, iterations: 4) {
+        let flow = try make()
+        for _ in 0..<3 { _ = flow.run(steps) }
+        return { _ in
+            if first { LoomDocumentCache.purge() }
+            return flow.run(steps)
+        }
+    } digest: { Flow.add($0, &$1) }
 }
 
 /// `hash` runs come after all counting: keep the profiles of the base for a closer look.
@@ -504,6 +519,9 @@ if CommandLine.arguments.count == 2, !FileManager.default.fileExists(atPath: fil
 }
 if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "hash" { keepProfiles() }
 
+let chat = { try Flow([("chat-screen", "ChatUI"), ("history", "ChatUI")], more: [("chat-letter", "ChatUI"), ("chat-later-letter", "ChatUI")]) }
+let find = { try Flow([("search", "ChatListUI")], more: [("search-letters", "ChatListUI"), ("search-rows", "ChatListUI")]) }
+
 try count(docs.flatMap { doc in
     [Workload("first-" + doc.id, iterations: 3) {
         let ready = try Ready(doc)
@@ -523,35 +541,11 @@ try count(docs.flatMap { doc in
         return { _ in ready.open(document, state: state, steps: false) }
     } digest: { scan($0.runtime.root, &$1) }]
 } + [
-    Workload("chat-open", iterations: 4) {
-        let chat = try Chat()
-        for _ in 0..<2 { chat.type(chat.open().0) }
-        return { _ in chat.open() }
-    } digest: { Chat.add($0, &$1) },
-    Workload("chat-open-and-letter", iterations: 4) {
-        let chat = try Chat()
-        for _ in 0..<2 { chat.type(chat.open().0) }
-        return { _ in
-            let opened = chat.open()
-            chat.type(opened.0)
-            return opened
-        }
-    } digest: { Chat.add($0, &$1) },
-    Workload("chat-letter-in-a-new-view", iterations: 4) {
-        let chat = try Chat()
-        chat.type(chat.open().0)
-        let opened = (0..<5).map { _ in chat.open() }
-        return { index in
-            chat.type(opened[index].0)
-            return opened[index]
-        }
-    } digest: { Chat.add($0, &$1) },
-    Workload("chat-letter-in-the-first-view", iterations: 1) {
-        let chat = try Chat()
-        let opened = (0..<2).map { _ in chat.open() }
-        return { index in
-            chat.type(opened[index].0)
-            return opened[index]
-        }
-    } digest: { Chat.add($0, &$1) },
+    flow("chat-open", [], chat),
+    flow("chat-open-and-letter", ["chat-letter"], chat),
+    flow("chat-open-and-ten-letters", ["chat-letter"] + [String](repeating: "chat-later-letter", count: 9), chat),
+    flow("chat-open-in-an-empty-cache", [], first: true, chat),
+    flow("search-open", [], find),
+    flow("search-open-and-letters", ["search-letters"], find),
+    flow("search-open-and-rows", ["search-rows"], find),
 ])
