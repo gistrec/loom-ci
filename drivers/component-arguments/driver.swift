@@ -212,6 +212,7 @@ func swapIsSeen() throws -> Bool {
         return digest.state
     }
     let document = try LoomCompiler.compile(source)
+    let changed = try LoomCompiler.compile(source.replacing("\"b\"", with: "\"c\""))
     var renumbered = document, swapped = document
     guard document.actions.count == 2 else { return false }
     swapped.actions.swapAt(0, 1)
@@ -221,7 +222,7 @@ func swapIsSeen() throws -> Bool {
         for index in node.props.indices { if case let .action(action) = node.props[index].value { node.props[index].value = .action(1 - action) } }
         return node
     }
-    return shown(swapped) != shown(document) && shown(renumbered) == shown(document)
+    return shown(changed) != shown(document) && shown(swapped) != shown(document) && shown(renumbered) == shown(document)
 }
 
 func scan(_ runtime: LoomRuntime, _ digest: inout Digest) { scan(runtime.root, Handlers.of(runtime), &digest) }
@@ -768,6 +769,13 @@ static func media(_ kind: String, _ count: Int) throws -> Value {
         row["title"] = .string("Document \(index).pdf")
         row["performer"] = "Artist"
         row["author"] = "Alice"
+        for name in ["fileProtected", "complete", "selected", "hasVideo"] { row[name] = false }
+        row["canForward"] = true
+        row["canDelete"] = true
+        row["uploadFlags"] = 0
+        row["progress"] = 0
+        row["hasNext"] = .bool(index + 1 < count)
+        row["position"] = .string(index == 0 ? "first" : index == count - 1 ? "last" : "inner")
         row["duration"] = .int(60 + index)
         row["postedAt"] = .int(1_790_000_000 - index * 40_000)
         row["bytes"] = .int(200_000 + index * 91_337)
@@ -832,6 +840,42 @@ static let latin = ["Olivia Bennett", "Marcus Reed", "Design Team", "Weekend Tri
 static let cyrillic = ["Мария Соколова", "Иван Петров", "Рабочий чат", "Книжный клуб", "Анна Ким", "Соседи по дому", "Олег Смирнов", "Поездка в Казань"]
 static func name(_ index: Int) -> String { (index % 3 == 0 ? cyrillic : latin)[index * 7 % 8] + " \(index * 37 % 1_000)" }
 static func id(_ index: Int) -> String { String(5_000_000_000 + index * 7_919) }
+
+struct Source {
+    let compile: () throws -> Document
+
+    init(_ path: String) throws {
+        let source = try text(path), parts = try LoomCompiler.PreparedPrelude(try preludeText())
+        let url = file(path).standardizedFileURL.resolvingSymlinksInPath()
+        let base = url.deletingLastPathComponent()
+        let registry = try CountDriver.libraries()
+        compile = {
+            try LoomCompiler.compile(source, prelude: parts, libraries: registry, resources: LoomSVG.fileResolver(base: base), modules: LoomScreenBuild.moduleFiles(root: base), sourceID: url.path)
+        }
+    }
+}
+
+static func names(_ document: Document, _ digest: inout Digest) {
+    digest.add(document.title)
+    for slot in document.state { digest.add(slot.name) }
+    for handler in document.handlers { digest.add(handler.name) }
+}
+
+static func building(_ name: String, _ path: String) -> Workload {
+    let title = "compile-" + name
+    return Workload(title, iterations: 2) {
+        let source = try Source(path)
+        return { _ in try source.compile() }
+    } digest: { names($0, &$1) }
+}
+
+static func reading(_ name: String, _ path: String) -> Workload {
+    let title = "read-" + name
+    return Workload(title, iterations: 4) {
+        let bytes = try Source(path).compile().encoded()
+        return { _ in try Document(data: bytes, limits: .bundled) }
+    } digest: { names($0, &$1) }
+}
 
 struct Fixture {
     let compile: () throws -> Document
@@ -1006,7 +1050,9 @@ static let deep = (1...8).reduce("component Deep0(d) { HStack { Text(d.text) Tex
 static let wide = "component Wide(" + (0..<40).map { "p\($0)" }.joined(separator: ", ") + ") { VStack {\n" + (0..<40).map { "Text(str(p\($0)))\nText(p\($0) == nil ? \"\" : str(p\($0)))" }.joined(separator: "\n") + "\n} }\n"
 static let branches = "component Leaf(d) { VStack { if d { Text(str(d)) } else { Text(\"none\") } } }\n" + (1...12).map { "component Level\($0)(d) { VStack { if n > \($0) { \($0 == 1 ? "Leaf" : "Level\($0 - 1)")(d: d) } else { \($0 == 1 ? "Leaf" : "Level\($0 - 1)")(d: label(n + \($0))) } } }\n" }.joined()
 
-static let all: [Workload] = [
+static let documents = [("settings", "fixtures/settings.root.loom"), ("chatlist", "fixtures/chatlist.list.loom"), ("history", "fixtures/chat.history.list.drawn.loom"), ("peer", "fixtures/peer.info.page.loom"),
+                 ("profile-page", "peer.info.page.loom"), ("invites", "invite.links.loom"), ("gifts", "StarsUI/Sources/StarsUI/Loom/stars.peer_gifts.loom"), ("files", "PeerMediaUI/Sources/PeerMediaUI/Loom/peermedia.list.loom")]
+static let all: [Workload] = documents.dropFirst(4).map { building($0.0, $0.1) } + documents.map { reading($0.0, $0.1) } + [
     compiling("settings", settings), compiling("chatlist", chats), compiling("history", history), compiling("peer", peer),
     opening("settings", settings), opening("chatlist", chats), opening("history", history), opening("peer", peer),
     updating("settings-republish", settings, republish("data")), updating("chatlist-republish", chats, republish("rows")),
@@ -1034,5 +1080,5 @@ static let all: [Workload] = [
 }
 
 setenv("TZ", "Europe/Moscow", 1)
-guard try swapIsSeen() else { fatalError("a swapped handler is not seen") }
+guard try swapIsSeen() else { fatalError("the digest misses a swapped handler or a changed text") }
 try count(People.all.map(\.workload) + Money.all + Fixed.all)
