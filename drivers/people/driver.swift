@@ -94,7 +94,8 @@ func scan(_ element: Element, _ digest: inout Digest) {
     digest.add(Double(element.frame.width)); digest.add(Double(element.frame.height))
     let style = element.style
     digest.add(style.text)
-    digest.add(Double(style.opacity)); digest.add(Double(style.offsetY))
+    digest.add(Double(style.opacity)); digest.add(Double(style.offsetY)); digest.add(Double(style.offsetX)); digest.add(Double(style.scale)); digest.add(Double(style.blur))
+    digest.add(Double(style.cornerRadius)); digest.add(style.value); digest.add(style.image); digest.add(style.hidden); digest.add(style.disabled)
     digest.add(style.id)
     digest.add(String(describing: style.background)); digest.add(String(describing: style.foreground))
     digest.add(element.children.count)
@@ -186,6 +187,7 @@ struct Screen {
 
     func open() -> LoomLayoutSession {
         let session = LoomLayoutSession(document: document, state: state, measurer: ruler, environment: environment, libraries: libraries, trust: .app, visibleRowsOnly: true)
+        session.runtime.activateSources()
         _ = session.layout(in: size)
         if session.runAppearanceHandlers() { _ = session.layout(in: size) }
         return session
@@ -260,7 +262,7 @@ struct Spec {
         let session = screen.open()
         for step in before { _ = stepper(screen, session, step)(0) }
         let run = stepper(screen, session, step)
-        for index in 0..<20 { _ = run(index) }
+        for index in 0..<60 { _ = run(index) }
         return (screen, run)
     }
 
