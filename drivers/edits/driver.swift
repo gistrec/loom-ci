@@ -23,6 +23,16 @@ struct Result {
     var numbers: [Int]
 }
 
+func stop(_ reason: String) -> Never {
+    FileHandle.standardError.write(Data((reason + "\n").utf8))
+    exit(5)
+}
+
+func checkHeap() {
+    guard let place = malloc(4_096), UInt(bitPattern: place) > 1 << 32 else { stop("the heap is too low") }
+    free(place)
+}
+
 func utf16Length(_ text: some StringProtocol) -> Int { text.unicodeScalars.reduce(0) { $0 + UTF16.width($1) } }
 
 func editing(_ name: String, _ text: String, iterations: Int = 40, limit: Int = 0, _ change: @escaping (inout LoomFieldEditor, Int) -> [Int]) -> Workload {
@@ -32,7 +42,7 @@ func editing(_ name: String, _ text: String, iterations: Int = 40, limit: Int = 
         editor.edit.select(caret..<caret)
         return { index in
             let numbers = change(&editor, index)
-            guard editor.edit.caret < 10_000, editor.edit.anchor < 10_000 else { fatalError("\(name): wrong caret") }
+            guard editor.edit.caret < 10_000, editor.edit.anchor < 10_000 else { stop("\(name): step \(index) caret \(editor.edit.caret) anchor \(editor.edit.anchor) length \(editor.edit.length) of \(utf16Length(editor.text))") }
             return Result(text: editor.text, numbers: numbers + [editor.edit.anchor, editor.edit.caret, editor.edit.undoDepth])
         }
     } digest: { result, digest in
@@ -138,15 +148,13 @@ let identity = Workload("identity", iterations: 11) {
     }
 }
 
-while let low = mmap(nil, 64 << 20, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0), low != MAP_FAILED, UInt(bitPattern: low) < 1 << 32 {}
 let done = DispatchSemaphore(value: 0)
+checkHeap()
 let thread = Thread {
+    checkHeap()
     let text = message(russian, 301) + String(CommandLine.arguments.count)
-    let place = malloc(4_096)
-    guard UInt(bitPattern: place) > 1 << 31 else { fatalError("the heap is too low") }
-    free(place)
     _ = text.utf16.index(text.startIndex, offsetBy: 200)
-    guard text.utf16.count == utf16Length(text) else { fatalError("wrong length \(text.utf16.count)") }
+    guard text.utf16.count == utf16Length(text) else { stop("wrong length \(text.utf16.count)") }
     var workloads = [identity]
     workloads += operations("empty", "", letter: "я")
     workloads += operations("ru12", message(russian, 12), letter: "я")
@@ -156,7 +164,7 @@ let thread = Thread {
     workloads += operations("emoji300", message(emoji, 300), letter: "я")
     workloads += operations("ru4000", message(russian, 4_000), letter: "я")
     workloads += operations("en4000", message(english, 4_000), letter: "a")
-    do { try count(workloads) } catch { fatalError("\(error)") }
+    do { try count(workloads) } catch { stop("\(error)") }
     done.signal()
 }
 thread.stackSize = 8 << 20
