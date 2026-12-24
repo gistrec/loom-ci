@@ -1,0 +1,59 @@
+title "Loom3D: stress"
+// Rigid-body boxes or thousands of instanced spinning nodes; nodes that share a mesh and material are one instanced draw
+import g3d
+import time
+
+state mode = 0
+state target = 600
+state wave = 0
+state now = 0 from time.frame()
+state frames = 0
+state since = 0
+state fps = 0
+
+on change(name) {
+    if name == "now" {
+        frames += 1
+        if now - since >= 500 { fps = round(frames * 1000 / max(1, now - since)); frames = 0; since = now }
+    }
+}
+
+on key(code, down) { if down && code == "space" { wave += 1 } }
+
+VStack(spacing: 12, alignment: .leading) {
+    VStack(spacing: 2, alignment: .leading) {
+        Text("Stress: many bodies and nodes").font(.title)
+        Text("Physics drops boxes into a bowl (Space or Drop for another wave) · Nodes spins thousands of instanced meshes · the readout is display frames per second").font(.caption).color(.secondary)
+    }
+    HStack(spacing: 12) {
+        Segments(titles: ["Physics", "Nodes"], selected: mode, compact: true).frame(width: 160, height: 28).onChange { mode = newValue }.id("s3d.mode")
+        Text("\(mode == 0 ? target : target * 5) \(mode == 0 ? "bodies" : "nodes")").font(.headline).monospaced("digits").frame(width: 110)
+        Slider(value: $target, min: 100, max: 2000, step: 100).frame(width: 130).id("s3d.count")
+        Button("Drop") { wave += 1 }.id("s3d.drop")
+        Spacer()
+        Text("\(fps) fps").font(size: 20, weight: "bold").color(fps >= 110 ? .green : (fps >= 55 ? .orange : .red)).monospaced("digits").frame(width: 100).id("s3d.fps")
+    }
+    Scene3D(camera: .perspective(fov: 50, position: [0, 16, 20], target: [0, 1, 0]), background: "#10141c", fog: [24, 60], fogColor: "#10141c") {
+        Light(.ambient, intensity: 0.45)
+        Light(.directional, intensity: 0.85, direction: [-0.4, -1, -0.5])
+        Mesh(.plane).size([60, 1, 60]).color("#2a3142").body3d(.static)
+        if mode == 0 {
+            Mesh(.box).size([16, 2, 0.5]).position([0, 1, -8]).color("#3a4356").body3d(.static)
+            Mesh(.box).size([16, 2, 0.5]).position([0, 1, 8]).color("#3a4356").body3d(.static)
+            Mesh(.box).size([0.5, 2, 16]).position([-8, 1, 0]).color("#3a4356").body3d(.static)
+            Mesh(.box).size([0.5, 2, 16]).position([8, 1, 0]).color("#3a4356").body3d(.static)
+            for i in range(target) key "\(wave)_\(i)" {
+                let p = [(i % 20) * 0.75 - 7.1, 3 + floor(i / 400) * 0.8 + random(i * 3, 10) * 0.12, (floor(i / 20) % 20) * 0.75 - 7.1]
+                if i % 3 == 0 {
+                    Mesh(.sphere).size(0.6).position(p).color(hsl((i * 7 + wave * 50) % 360, 65, 58)).body3d(.dynamic, restitution: 0.1)
+                } else {
+                    Mesh(.box).size(0.6).position(p).color(hsl((i * 7 + wave * 50) % 360, 65, 58)).body3d(.dynamic, restitution: 0.1)
+                }
+            }
+        } else {
+            for i in range(target * 5) key i {
+                Mesh(.box).size(0.3).position([(i % 70) * 0.5 - 17, 0.4 + floor(i / 4900) * 0.6, (floor(i / 70) % 70) * 0.5 - 17]).color(hsl((i * 3) % 360, 60, 60)).spin([0, 40 + i % 90, 30])
+            }
+        }
+    }.frame(height: 400).fillWidth().cornerRadius(14).clip().id("s3d.scene")
+}.padding(20)
