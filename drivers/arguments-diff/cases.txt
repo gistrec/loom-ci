@@ -661,3 +661,81 @@ VStack { inline for e in [["show": true, "d": info(n)], ["show": flag, "d": info
 component Card(d) { VStack { slot head(random(d.size)) { Text("none") } slot tail(probe.next(d.size)) { Text("none") } slot both(info(d.size)) { Text("none") } Text(d.name) Text(str(d.size)) } }
 component Twice(v) { HStack { Text(str(v)) Text(str(v)) Text(str(v) + "!") } }
 VStack { Card(d: info(n)) { slot head(r) { Text(str(r)) Text(str(r)) Twice(v: r) Twice(v: [r, load(n)]) } slot tail(t) { Text(str(t)) Twice(v: t) Twice(v: str(t) + str(load(n))) } slot both(b) { Text(b.name) Text(str(b.size)) Twice(v: b.size).onTap { n = n + 1; emit("both", b.size) } } } }
+### chain-load-6
+component C0(d) { VStack { Text(str(d)) Text(str(d)) HStack { C1(d: load(d)) } } }
+component C1(d) { VStack { Text(str(d)) Text(str(d)) HStack { C2(d: load(d)) } } }
+component C2(d) { VStack { Text(str(d)) Text(str(d)) HStack { C3(d: load(d)) } } }
+component C3(d) { VStack { Text(str(d)) Text(str(d)) HStack { C4(d: load(d)) } } }
+component C4(d) { VStack { Text(str(d)) Text(str(d)) HStack { C5(d: load(d)) } } }
+component C5(d) { VStack { Text(str(d)) Text(str(d)) HStack { C6(d: load(d)) } } }
+component C6(d) { Text(str(d)) }
+C0(d: load(n)).onTap { n = n + 1 }
+### chain-load-12
+component C0(d) { VStack { Text(str(d)) Text(str(d)) HStack { C1(d: load(d)) } } }
+component C1(d) { VStack { Text(str(d)) Text(str(d)) HStack { C2(d: load(d)) } } }
+component C2(d) { VStack { Text(str(d)) Text(str(d)) HStack { C3(d: load(d)) } } }
+component C3(d) { VStack { Text(str(d)) Text(str(d)) HStack { C4(d: load(d)) } } }
+component C4(d) { VStack { Text(str(d)) Text(str(d)) HStack { C5(d: load(d)) } } }
+component C5(d) { VStack { Text(str(d)) Text(str(d)) HStack { C6(d: load(d)) } } }
+component C6(d) { VStack { Text(str(d)) Text(str(d)) HStack { C7(d: load(d)) } } }
+component C7(d) { VStack { Text(str(d)) Text(str(d)) HStack { C8(d: load(d)) } } }
+component C8(d) { VStack { Text(str(d)) Text(str(d)) HStack { C9(d: load(d)) } } }
+component C9(d) { VStack { Text(str(d)) Text(str(d)) HStack { C10(d: load(d)) } } }
+component C10(d) { VStack { Text(str(d)) Text(str(d)) HStack { C11(d: load(d)) } } }
+component C11(d) { VStack { Text(str(d)) Text(str(d)) HStack { C12(d: load(d)) } } }
+component C12(d) { Text(str(d)) }
+C0(d: load(n)).onTap { n = n + 1 }
+### chain-load-20
+component C0(d) { VStack { Text(str(d)) Text(str(d)) HStack { C1(d: load(d)) } } }
+component C1(d) { VStack { Text(str(d)) Text(str(d)) HStack { C2(d: load(d)) } } }
+component C2(d) { VStack { Text(str(d)) Text(str(d)) HStack { C3(d: load(d)) } } }
+component C3(d) { VStack { Text(str(d)) Text(str(d)) HStack { C4(d: load(d)) } } }
+component C4(d) { VStack { Text(str(d)) Text(str(d)) HStack { C5(d: load(d)) } } }
+component C5(d) { VStack { Text(str(d)) Text(str(d)) HStack { C6(d: load(d)) } } }
+component C6(d) { VStack { Text(str(d)) Text(str(d)) HStack { C7(d: load(d)) } } }
+component C7(d) { VStack { Text(str(d)) Text(str(d)) HStack { C8(d: load(d)) } } }
+component C8(d) { VStack { Text(str(d)) Text(str(d)) HStack { C9(d: load(d)) } } }
+component C9(d) { VStack { Text(str(d)) Text(str(d)) HStack { C10(d: load(d)) } } }
+component C10(d) { VStack { Text(str(d)) Text(str(d)) HStack { C11(d: load(d)) } } }
+component C11(d) { VStack { Text(str(d)) Text(str(d)) HStack { C12(d: load(d)) } } }
+component C12(d) { VStack { Text(str(d)) Text(str(d)) HStack { C13(d: load(d)) } } }
+component C13(d) { VStack { Text(str(d)) Text(str(d)) HStack { C14(d: load(d)) } } }
+component C14(d) { VStack { Text(str(d)) Text(str(d)) HStack { C15(d: load(d)) } } }
+component C15(d) { VStack { Text(str(d)) Text(str(d)) HStack { C16(d: load(d)) } } }
+component C16(d) { VStack { Text(str(d)) Text(str(d)) HStack { C17(d: load(d)) } } }
+component C17(d) { VStack { Text(str(d)) Text(str(d)) HStack { C18(d: load(d)) } } }
+component C18(d) { VStack { Text(str(d)) Text(str(d)) HStack { C19(d: load(d)) } } }
+component C19(d) { VStack { Text(str(d)) Text(str(d)) HStack { C20(d: load(d)) } } }
+component C20(d) { Text(str(d)) }
+C0(d: load(n)).onTap { n = n + 1 }
+### chain-load-28
+component C0(d) { VStack { Text(str(d)) Text(str(d)) HStack { C1(d: load(d)) } } }
+component C1(d) { VStack { Text(str(d)) Text(str(d)) HStack { C2(d: load(d)) } } }
+component C2(d) { VStack { Text(str(d)) Text(str(d)) HStack { C3(d: load(d)) } } }
+component C3(d) { VStack { Text(str(d)) Text(str(d)) HStack { C4(d: load(d)) } } }
+component C4(d) { VStack { Text(str(d)) Text(str(d)) HStack { C5(d: load(d)) } } }
+component C5(d) { VStack { Text(str(d)) Text(str(d)) HStack { C6(d: load(d)) } } }
+component C6(d) { VStack { Text(str(d)) Text(str(d)) HStack { C7(d: load(d)) } } }
+component C7(d) { VStack { Text(str(d)) Text(str(d)) HStack { C8(d: load(d)) } } }
+component C8(d) { VStack { Text(str(d)) Text(str(d)) HStack { C9(d: load(d)) } } }
+component C9(d) { VStack { Text(str(d)) Text(str(d)) HStack { C10(d: load(d)) } } }
+component C10(d) { VStack { Text(str(d)) Text(str(d)) HStack { C11(d: load(d)) } } }
+component C11(d) { VStack { Text(str(d)) Text(str(d)) HStack { C12(d: load(d)) } } }
+component C12(d) { VStack { Text(str(d)) Text(str(d)) HStack { C13(d: load(d)) } } }
+component C13(d) { VStack { Text(str(d)) Text(str(d)) HStack { C14(d: load(d)) } } }
+component C14(d) { VStack { Text(str(d)) Text(str(d)) HStack { C15(d: load(d)) } } }
+component C15(d) { VStack { Text(str(d)) Text(str(d)) HStack { C16(d: load(d)) } } }
+component C16(d) { VStack { Text(str(d)) Text(str(d)) HStack { C17(d: load(d)) } } }
+component C17(d) { VStack { Text(str(d)) Text(str(d)) HStack { C18(d: load(d)) } } }
+component C18(d) { VStack { Text(str(d)) Text(str(d)) HStack { C19(d: load(d)) } } }
+component C19(d) { VStack { Text(str(d)) Text(str(d)) HStack { C20(d: load(d)) } } }
+component C20(d) { VStack { Text(str(d)) Text(str(d)) HStack { C21(d: load(d)) } } }
+component C21(d) { VStack { Text(str(d)) Text(str(d)) HStack { C22(d: load(d)) } } }
+component C22(d) { VStack { Text(str(d)) Text(str(d)) HStack { C23(d: load(d)) } } }
+component C23(d) { VStack { Text(str(d)) Text(str(d)) HStack { C24(d: load(d)) } } }
+component C24(d) { VStack { Text(str(d)) Text(str(d)) HStack { C25(d: load(d)) } } }
+component C25(d) { VStack { Text(str(d)) Text(str(d)) HStack { C26(d: load(d)) } } }
+component C26(d) { VStack { Text(str(d)) Text(str(d)) HStack { C27(d: load(d)) } } }
+component C27(d) { VStack { Text(str(d)) Text(str(d)) HStack { C28(d: load(d)) } } }
+component C28(d) { Text(str(d)) }
+C0(d: load(n)).onTap { n = n + 1 }
