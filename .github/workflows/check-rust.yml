@@ -46,7 +46,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb mesa-vulkan-drivers fonts-noto-color-emoji pkg-config \
+          sudo apt-get install -y -qq xvfb ffmpeg mesa-vulkan-drivers fonts-noto-color-emoji pkg-config \
             libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev
           case "$SIDE" in base|shared) sha=$BASE_SHA;; head) sha=$HEAD_SHA;; mutant) sha=$MUTANT;; esac
           mkdir -p out loom && cd loom && git init -q
