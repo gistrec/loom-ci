@@ -1,0 +1,506 @@
+import Foundation
+#if canImport(Glibc)
+import Glibc
+#endif
+import LoomCompiler
+import LoomCore
+import LoomTools
+@_spi(LoomTools) import LoomCore
+@_spi(LoomDesktop) import LoomTools
+
+typealias Fields = [String: Any]
+
+func file(_ path: String) -> URL { URL(fileURLWithPath: path, relativeTo: URL(fileURLWithPath: FileManager.default.currentDirectoryPath + "/")).absoluteURL }
+func text(_ path: String) throws -> String { try String(contentsOf: file(path), encoding: .utf8) }
+func json(_ path: String) throws -> Any { try JSONSerialization.jsonObject(with: Data(contentsOf: file(path))) }
+func sources(_ folder: String) throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: file(folder).path).filter { $0.hasSuffix(".loom") }.sorted() }
+
+func forwarding() throws -> String {
+    let links = (try json("contracts.json") as! Fields)["contracts"] as! [String: Fields]
+    func component(_ name: String) -> String { links[name]?["component"] as? String ?? name }
+    return links.sorted { $0.key < $1.key }.compactMap { name, link -> String? in
+        guard let base = link["base"] as? String, let parameters = link["parameters"] as? [String] else { return nil }
+        let map = link["map"] as? [String: String]
+        var arguments = parameters.map { parameter -> String in
+            let key = String(parameter.prefix { !" =:".contains($0) })
+            return "\(map?[key] ?? key): \(key)"
+        }
+        if let variant = link["variant"] as? String { arguments.append("variant: .\(variant)") }
+        let call = "\(component(base))(\(arguments.joined(separator: ", ")))" + (link["content"] as? Bool == true ? " { content }" : "")
+        return "component \(component(name))(\(parameters.joined(separator: ", "))) { \(call) }\n"
+    }.joined()
+}
+
+func preludeText() throws -> String {
+    for name in try sources("modules") { LoomHostModules.register("telegram:" + name.dropLast(5), text: try text("modules/" + name)) }
+    let families = try sources("families").map { LoomPreludeBundle.Family(name: String($0.dropLast(5)), text: try text("families/" + $0)) }
+    let core = try text("prelude.loom")
+    let whole = LoomPreludeBundle(core) != nil ? core : LoomPreludeBundle(core: core + "\n" + (try forwarding()), families: families).text
+    let alphas = [0.6] + (0...32).map { step -> Double in
+        let t = Double(step) / 32
+        return 0.6 * (1 - t * t * t * (t * (t * 6 - 15) + 10))
+    }
+    let colors = "[" + alphas.map { "color(.background, opacity: \($0))" }.joined(separator: ", ") + "]"
+    let stops = "[0.0, " + (0...32).map { String(0.4 + 0.6 * Double($0) / 32) }.joined(separator: ", ") + "]"
+    return whole.replacing("{{barFadeColors}}", with: colors).replacing("{{barFadeStops}}", with: stops)
+}
+
+func libraries() throws -> LoomLibraries {
+    let kinds: [String: LoomFunction.Kind] = ["action": .action, "async": .async, "pure": .pure, "source": .source]
+    let declared = LoomLibraries()
+    for library in LoomLibraries.standard.libraries.values { declared.declare(library) }
+    for entry in try json("TelegramLibraries.json") as! [Fields] where entry["scope"] as? String != "host" {
+        let library = entry["name"] as! String
+        let functions = (entry["functions"] as! [Fields]).map { function -> LoomFunction in
+            let name = function["name"] as! String
+            return LoomFunction(name.hasPrefix(library + ".") ? name : library + "." + name, function["parameters"] as? [String] ?? [],
+                                parameterTypes: function["parameterTypes"] as? [String] ?? [], optional: function["optional"] as? Int ?? 0,
+                                kind: kinds[function["kind"] as! String]!, access: LoomAccess.allCases.first { $0.name == function["access"] as! String }!,
+                                returnType: function["returnType"] as? String, summary: function["summary"] as! String)
+        }
+        declared.declare(LoomLibrary(name: library, summary: entry["summary"] as! String, functions: functions))
+    }
+    return LoomLibraries.standard.merged(with: declared)
+}
+
+
+final class Ruler: TextMeasurer {
+    private func advance(_ text: Substring, _ size: CGFloat) -> CGFloat {
+        var units = 0
+        for byte in text.utf8 where byte & 0xC0 != 0x80 { units += byte == 32 || byte == 105 || byte == 108 ? 4 : byte < 97 ? 9 : 8 }
+        return CGFloat(units) * size / 16
+    }
+
+    func measureText(_ element: Element, maxWidth: CGFloat) -> CGSize {
+        let style = element.style
+        let text = style.text
+        let size = style.font.size ?? 14
+        let line = (size * 1.25).rounded(.up)
+        guard maxWidth.isFinite, maxWidth > 0 else { return CGSize(width: advance(text[...], size).rounded(.up), height: line) }
+        var lines = 0
+        var width: CGFloat = 0
+        for part in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let whole = advance(part, size)
+            lines += max(1, Int((whole / maxWidth).rounded(.up)))
+            width = max(width, min(whole, maxWidth))
+        }
+        if style.lineLimit > 0 { lines = min(lines, style.lineLimit) }
+        return CGSize(width: width.rounded(.up), height: line * CGFloat(max(1, lines)))
+    }
+
+    func imageSize(_ element: Element) -> CGSize { CGSize(width: 20, height: 20) }
+}
+
+func scan(_ element: Element, _ digest: inout Digest) {
+    digest.add(Int(element.node))
+    digest.add(Double(element.frame.minX)); digest.add(Double(element.frame.minY))
+    digest.add(Double(element.frame.width)); digest.add(Double(element.frame.height))
+    let style = element.style
+    digest.add(style.text)
+    digest.add(Double(style.opacity)); digest.add(Double(style.offsetY))
+    digest.add(String(describing: style.background)); digest.add(String(describing: style.foreground))
+    digest.add(element.children.count)
+    for child in element.children { scan(child, &digest) }
+}
+
+func parsed(_ path: String) throws -> [String: Value] {
+    guard case let .record(record)? = LoomJSON.decodeUTF8(try Data(contentsOf: file(path)), maxBytes: 1_000_000, maxNodes: 100_000) else { fatalError(path) }
+    return Dictionary(uniqueKeysWithValues: zip(record.keys, record.values))
+}
+
+func fields(_ value: Value?) -> [String: Value] {
+    guard case let .record(record)? = value else { return [:] }
+    return Dictionary(uniqueKeysWithValues: zip(record.keys, record.values))
+}
+
+
+final class Strings: LoomEnvironment {
+    let loomLocale: Locale
+    let loomTimeZone = TimeZone(identifier: "Europe/Moscow")!
+    let strings: [String: String]
+
+    init(_ locale: String) throws {
+        loomLocale = Locale(identifier: locale)
+        strings = try json("strings.json") as! [String: String]
+    }
+
+    func localized(_ key: String) -> String { strings[key] ?? key }
+}
+
+
+struct Compiled {
+    static let declared = Result { try libraries() }
+    static let prelude = Result { try LoomCompiler.PreparedPrelude(try preludeText()) }
+    static let strings = Result { try Strings("en_US") }
+    let document: Document
+
+    init(_ address: URL, _ registry: LoomLibraries) throws {
+        let url = address.standardizedFileURL.resolvingSymlinksInPath()
+        let base = url.deletingLastPathComponent()
+        document = try LoomCompiler.compile(try String(contentsOf: url, encoding: .utf8), prelude: try Compiled.prelude.get(), libraries: registry,
+                                            resources: LoomSVG.fileResolver(base: base), modules: LoomScreenBuild.moduleFiles(root: base), sourceID: url.path)
+    }
+}
+
+func measured(_ ruler: Ruler, _ arguments: [Value]) -> Value {
+    var text = ""
+    if let spans = arguments.first?.asList { for span in spans { text += fields(span)["text"]?.asString ?? "" } } else { text = arguments.first?.text ?? "" }
+    let font = arguments.count > 1 ? arguments[1] : .null
+    let size = font.asDouble ?? fields(font)["size"]?.asDouble ?? 13
+    var units = 0
+    for byte in text.utf8 where byte & 0xC0 != 0x80 { units += byte == 32 || byte == 105 || byte == 108 ? 4 : byte < 97 ? 9 : 8 }
+    let whole = Double(units) * size / 16
+    let limit = arguments.count > 2 ? arguments[2].asDouble ?? .infinity : .infinity
+    var lines = limit.isFinite && limit > 0 ? max(1, Int((whole / limit).rounded(.up))) : 1
+    if arguments.count > 3, let most = arguments[3].asDouble, most > 0 { lines = min(lines, Int(most)) }
+    return .list([.double(min(whole, limit).rounded(.up)), .double((size * 1.25).rounded(.up) * Double(lines)), .int(lines)])
+}
+
+
+var media = 1000.0
+
+final class Clock {
+    let name: String
+    let arguments: [Value]
+    let seconds: Double
+    let fire: () -> Void
+    init(_ name: String, _ arguments: [Value], _ seconds: Double, _ fire: @escaping () -> Void) {
+        self.name = name
+        self.arguments = arguments
+        self.seconds = seconds
+        self.fire = fire
+    }
+}
+
+final class Holder {
+    var clocks: [Clock] = []
+    func add(_ clock: Clock) -> () -> Void {
+        clocks.append(clock)
+        return { [weak self] in self?.clocks.removeAll { $0 === clock } }
+    }
+}
+
+let start = 1_767_225_600.0
+
+final class Page: LoomTestScreen, LoomRuntimeDelegate {
+    let test: LoomTestState
+    let session: LoomLayoutSession
+    let size: CGSize
+    let holder = Holder()
+    var results: [UpdateResult] = []
+    var runtime: LoomRuntime { session.runtime }
+
+    init(_ document: Document, _ base: LoomLibraries, _ scenario: LoomScenario) throws {
+        test = try LoomTestState(scenario, for: document, registry: base, recordCalls: false)
+        size = test.size(for: document)
+        let libraries = LoomLibraries().merged(with: test.libraries(base, for: document))
+        let holder = self.holder
+        func scripted(_ name: String) -> Value? {
+            guard var value = scenario.libraries[name] else { return nil }
+            if let sequence = fields(value)["sequence"]?.asList { value = sequence.first ?? .null }
+            return fields(value)["value"] ?? value
+        }
+        for name in ["time.tick", "time.now", "time.frame"] where document.functions.contains(name) {
+            let first = scripted(name)
+            libraries.implementSource(name) { arguments, call, emit in
+                var current = first ?? call.current
+                if let first { emit(first) }
+                let running: Bool
+                let seconds: Double
+                switch name {
+                case "time.tick": (running, seconds) = (arguments.count > 3 ? arguments[3].isTruthy : true, max(33, arguments.first?.asDouble ?? 1000) / 1000)
+                case "time.now": (running, seconds) = (arguments.count > 1 ? arguments[1].isTruthy : true, max(33, arguments.first?.asDouble ?? 1000) / 1000)
+                default:
+                    let most = arguments.first?.asDouble ?? 0
+                    (running, seconds) = (arguments.count > 2 ? arguments[2].isTruthy : true, most > 0 ? 1 / most : 1 / 60)
+                }
+                guard running else { return {} }
+                let limit = name == "time.tick" && arguments.count > 1 ? arguments[1].asInt ?? 0 : 0
+                return holder.add(Clock(name, arguments, seconds) {
+                    switch name {
+                    case "time.tick":
+                        let next = (current.asInt ?? 0) + 1
+                        guard limit <= 0 || next <= limit else { return }
+                        current = .int(next)
+                    case "time.now": current = .double((current.asDouble ?? 0) > 1_000_000 ? current.asDouble! + seconds : start)
+                    default: current = .double((current.asDouble ?? 0) + seconds * 1000)
+                    }
+                    emit(current)
+                })
+            }
+        }
+        session = LoomLayoutSession(document: document, state: scenario.state, measurer: Ruler(), environment: try Compiled.strings.get(), libraries: libraries, trust: .app, visibleRowsOnly: true)
+        test.installClocks(on: runtime)
+        let mocked = runtime.developerTimerClock
+        runtime.developerTimerClock = { kind, seconds, fire in
+            let cancel = mocked?(kind, seconds, fire)
+            guard kind == .every else { return cancel }
+            let remove = holder.add(Clock("every", [], seconds, fire))
+            return { cancel?(); remove() }
+        }
+        session.flushed = { [weak self] result, _ in self?.results.append(result) }
+        runtime.delegate = self
+        update()
+        if session.runAppearanceHandlers() { update() }
+        results.removeAll()
+    }
+
+    func loomRuntime(_ runtime: LoomRuntime, emitted name: String, args: [Value]) { test.record(name, args) }
+    func loomRuntimeNeedsFlush(_ runtime: LoomRuntime) {}
+    func loomRuntimeWillScheduleActions(_ runtime: LoomRuntime) {}
+
+    func update() { _ = session.layout(in: size) }
+    func settle() { update() }
+    func pinShift(_ element: Element) -> CGFloat { 0 }
+    func isVisible(_ element: Element) -> Bool { true }
+    func hiddenReason(_ element: Element) -> String? { nil }
+    func tapProblem(_ element: Element) -> String? { nil }
+
+    func tap(_ element: Element, at local: CGPoint?) -> Bool {
+        guard let target = sequence(first: element, next: { $0.parent }).first(where: { $0.style.onTap != nil }), let action = target.style.onTap else { return false }
+        runtime.perform(action: action, on: target)
+        return true
+    }
+
+    func enter(_ text: String, into element: Element) -> Bool {
+        let value = Value.string(element.style.text + text)
+        if element.style.binding != nil { runtime.writeBinding(element, value) } else if let action = element.style.onChange { runtime.perform(action: action, on: element, arguments: [value]) } else { return false }
+        return true
+    }
+
+    func openMenu(of element: Element, at local: CGPoint?) -> Bool { false }
+    func focus(on element: Element) {}
+    func press(_ key: String) -> Bool { false }
+    func scroll(_ element: Element, by distance: Double) {
+        element.scrollOffset.y = max(0, min(element.maxScrollOffset, element.scrollOffset.y + distance))
+    }
+    func select(_ index: Int, in element: Element) -> Bool { false }
+    func move(_ element: Element, to index: Int) -> String? { nil }
+
+    func digest() -> Digest {
+        var digest = Digest()
+        if let root = runtime.root { scan(root, &digest) }
+        return digest
+    }
+
+    var elements: Int {
+        var count = 1
+        runtime.root?.forEachDescendant { _ in count += 1 }
+        return count
+    }
+}
+
+func makeRegistry(_ screen: URL) throws -> LoomLibraries {
+    let base = LoomLibraries().merged(with: try LoomPortableCheck.fixtureRegistry(for: screen, base: try Compiled.declared.get()))
+    let ruler = Ruler()
+    for name in ["text.measure", "text.size", "text.drawingSize", "text.containerSize"] where base.function(name, kind: .pure) != nil { base.implement(name) { measured(ruler, $0) } }
+    base.implement("text.font") { arguments in
+        let size = arguments.first?.asDouble ?? fields(arguments.first)["size"]?.asDouble ?? 13
+        return ["ascender": .double(size * 0.95), "descender": .double(size * -0.24), "leading": 0, "capHeight": .double(size * 0.7), "xHeight": .double(size * 0.5)]
+    }
+    base.implement("time.media") { _ in .double(media) }
+    return base
+}
+
+/// Expectations need the fonts of the Mac, so the tests keep only what they do.
+func stripped(_ source: String) -> String {
+    let bytes = Array(source.utf8)
+    var out: [UInt8] = []
+    var at = 0, line = true
+    let word = Array("expect".utf8)
+    while at < bytes.count {
+        if line, bytes[at] == 32 || bytes[at] == 9 { out.append(bytes[at]); at += 1; continue }
+        if line, at + 6 < bytes.count, Array(bytes[at..<at + 6]) == word {
+            while bytes[at] != 40 { at += 1 }
+            var depth = 0, quoted = false
+            repeat {
+                if quoted {
+                    if bytes[at] == 92 { at += 1 } else if bytes[at] == 34 { quoted = false }
+                } else if bytes[at] == 34 { quoted = true } else if bytes[at] == 40 { depth += 1 } else if bytes[at] == 41 { depth -= 1 }
+                at += 1
+            } while depth > 0 && at < bytes.count
+            continue
+        }
+        line = bytes[at] == 10
+        out.append(bytes[at])
+        at += 1
+    }
+    return String(decoding: out, as: UTF8.self)
+}
+
+let work = FileManager.default.temporaryDirectory.appendingPathComponent("ticks-\(getpid())")
+
+/// The screen with its tests in a folder of this process.
+func copied(_ test: URL) throws -> URL {
+    let folder = test.deletingLastPathComponent()
+    let target = work.appendingPathComponent(folder.path.split(separator: "/").suffix(4).joined(separator: "-"))
+    if !FileManager.default.fileExists(atPath: target.path) {
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: folder, to: target)
+        for name in try FileManager.default.contentsOfDirectory(atPath: target.path) where name.hasSuffix(".test.loom") {
+            let url = target.appendingPathComponent(name)
+            try stripped(String(contentsOf: url, encoding: .utf8)).write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
+    return target.appendingPathComponent(test.lastPathComponent)
+}
+
+func names(_ test: URL) throws -> [String] {
+    try String(contentsOf: test, encoding: .utf8).split(separator: "\n").compactMap { line in
+        guard line.hasPrefix("test \"") else { return nil }
+        let rest = line.dropFirst(6)
+        return rest.lastIndex(of: "\"").map { String(rest[..<$0]) }
+    }
+}
+
+struct Opened {
+    let document: Document
+    let registry: LoomLibraries
+
+    init(_ screen: URL) throws {
+        registry = try makeRegistry(screen)
+        document = try Compiled(screen, registry).document
+    }
+
+    func play(_ test: URL, _ name: String) throws -> (Page, String) {
+        var pages: [Page] = []
+        let report = try LoomTestReport.run(test, filter: name, scenario: nil) { _ in
+            { scenario in
+                let page = try Page(document, registry, scenario)
+                pages.append(page)
+                return page
+            }
+        }
+        guard let index = report.tests.firstIndex(where: { $0.name == name }), pages.count == report.tests.count else {
+            throw Failure(report.tests.first?.error ?? "no page")
+        }
+        return (pages[index], report.tests[index].error ?? "")
+    }
+}
+
+
+struct Failure: Error, CustomStringConvertible {
+    let description: String
+    init(_ text: String) { description = text }
+}
+
+func testFiles() throws -> [URL] {
+    var out: [URL] = []
+    let root = file(".")
+    for name in try FileManager.default.contentsOfDirectory(atPath: root.path).sorted() where name.hasSuffix("UI") || name.hasSuffix("Rows") || name.hasSuffix("Bubbles") || name.hasSuffix("Screen") {
+        out += LoomPortableCheck.walk(root.appendingPathComponent(name)) { $0.lastPathComponent.hasSuffix(".test.loom") }
+    }
+    return out
+}
+
+func now() -> UInt64 {
+    var time = timespec()
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time)
+    return UInt64(time.tv_sec) * 1_000_000_000 + UInt64(time.tv_nsec)
+}
+
+func note(_ name: String, _ text: String) {
+    let path = "../../out/\(name)-\(getpid()).tsv"
+    if !FileManager.default.fileExists(atPath: path) { FileManager.default.createFile(atPath: path, contents: nil) }
+    guard let handle = FileHandle(forWritingAtPath: path) else { return }
+    handle.seekToEndOfFile()
+    handle.write(Data((text + "\n").utf8))
+    try? handle.close()
+}
+
+func flat(_ text: String) -> String { String(text.map { $0 == "\n" || $0 == "\t" ? " " : $0 }.prefix(160)) }
+
+func describe(_ clock: Clock) -> String { "\(clock.name)(\(clock.arguments.map(\.text).joined(separator: ",")))" }
+
+func tick(_ page: Page, _ index: Int) -> Bool {
+    guard index < page.holder.clocks.count else { return false }
+    let clock = page.holder.clocks[index]
+    media += clock.seconds
+    clock.fire()
+    return true
+}
+
+func survey() throws {
+    for source in try testFiles() {
+        let label = source.lastPathComponent.replacing(".test.loom", with: "")
+        let screen = source.deletingPathExtension().deletingPathExtension().appendingPathExtension("loom")
+        guard let text = try? String(contentsOf: screen, encoding: .utf8), text.contains("time.") || text.contains("every(") else { continue }
+        do {
+            let test = try copied(source)
+            let opened = try Opened(test.deletingPathExtension().deletingPathExtension().appendingPathExtension("loom"))
+            for name in try names(source) {
+                let (page, problem) = try opened.play(test, name)
+                let count = page.holder.clocks.count
+                note("tests", [label, flat(name), "\(count)", flat(problem)].joined(separator: "\t"))
+                for index in 0..<count {
+                    let (page, _) = try opened.play(test, name)
+                    guard index < page.holder.clocks.count else { continue }
+                    let clock = page.holder.clocks[index], rate = 1 / clock.seconds, title = flat(describe(clock))
+                    guard tick(page, index) else { continue }
+                    page.update()
+                    guard tick(page, index) else { continue }
+                    page.update()
+                    var best = (UInt64.max, UInt64.max), evaluations = 0, changed = 0, laid = 0, same = 0, ticks = 0
+                    let elements = page.elements
+                    for step in 0..<24 {
+                        let before = step < 8 ? page.digest().state : 0
+                        page.results.removeAll()
+                        let work = page.runtime.stats.evaluations
+                        let from = now()
+                        guard tick(page, index) else { break }
+                        let middle = now()
+                        page.update()
+                        let to = now()
+                        best = (min(best.0, middle - from), min(best.1, to - middle))
+                        evaluations += page.runtime.stats.evaluations - work
+                        changed += page.results.reduce(0) { $0 + $1.changed.count }
+                        laid += page.results.contains(where: \.needsLayout) ? 1 : 0
+                        if step < 8, page.digest().state == before { same += 1 }
+                        ticks += 1
+                    }
+                    guard ticks > 0 else { continue }
+                    var idle = UInt64.max
+                    for _ in 0..<5 {
+                        let from = now()
+                        page.update()
+                        idle = min(idle, now() - from)
+                    }
+                    let row: [String] = [label, flat(name), title, String(format: "%.1f", rate), "\(elements)", "\(ticks)", "\(best.0 / 1000)", "\(best.1 / 1000)", "\(idle / 1000)",
+                                         "\(evaluations / ticks)", "\(changed / ticks)", "\(laid)", "\(same)", page.runtime.exceeded ?? "no"]
+                    note("ticks", row.joined(separator: "\t"))
+                }
+            }
+        } catch { note("tests", [label, "FAILED", "0", flat(String(describing: error))].joined(separator: "\t")) }
+    }
+}
+
+let hashing = CommandLine.arguments.count > 1 && CommandLine.arguments[1] == "hash"
+
+/// name, screen, test, number of the clock
+func cases() throws -> [Workload] {
+    try text("cases.txt").split(separator: "\n").map { line in
+        let parts = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        return Workload(parts[0], iterations: 10) {
+            guard let source = try testFiles().first(where: { $0.lastPathComponent == parts[1] + ".test.loom" }) else { throw Failure(parts[1]) }
+            let test = try copied(source)
+            let opened = try Opened(test.deletingPathExtension().deletingPathExtension().appendingPathExtension("loom"))
+            let (page, _) = try opened.play(test, parts[2])
+            let index = Int(parts[3])!
+            for _ in 0..<12 { _ = tick(page, index); page.update() }
+            return { _ in
+                _ = tick(page, index)
+                page.update()
+                return page
+            }
+        } digest: { page, digest in
+            if let root = page.runtime.root { scan(root, &digest) }
+        }
+    }
+}
+
+setenv("TZ", "Europe/Moscow", 1)
+
+try count([Workload("survey", iterations: 1) {
+    if hashing { try survey() }
+    return { $0 }
+} digest: { $1.add($0) }] + cases())

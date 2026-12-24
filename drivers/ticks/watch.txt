@@ -54,7 +54,6 @@ VMStack\.
 LoomAppearanceTracker
 LoomHeaderPins
 KArr\.gather
-Digest\.|scan\(_:_:\)
 LoomRuntime\.propagate|propPlan|LoomRuntime\.buildPropPlan
 LayoutEngine\.measure
 LayoutEngine\.place
@@ -75,6 +74,3 @@ LoomRecordLiteral
 String\.init|String\._from
 Kernel\.execute
 LoomPath|PathParser|SVGPath
-LoomRuntime\.kernelMissed
-LoomRuntime\.buildKernel
-LoomRuntime\.adoptKernel
