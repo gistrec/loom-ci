@@ -634,10 +634,12 @@ static func sets(_ name: String, _ values: [Value]) -> Step {
     { _, session, index in session.runtime.set(name, values[index % values.count]) }
 }
 static func scrolls(_ step: CGFloat, bound: String? = nil) -> Step {
-    { screen, session, index in
-        var best: Element?
-        session.runtime.root.forEachDescendant { if $0.kind == .scroll, $0.maxScrollOffset > (best?.maxScrollOffset ?? 0) { best = $0 } }
-        guard let best else { fatalError("no list") }
+    var found: Element?
+    return { screen, session, index in
+        if found == nil {
+            session.runtime.root.forEachDescendant { if $0.kind == .scroll, $0.maxScrollOffset > (found?.maxScrollOffset ?? 0) { found = $0 } }
+        }
+        guard let best = found else { fatalError("no list") }
         let end = best.maxScrollOffset
         let y = (CGFloat(index + 1) * step).truncatingRemainder(dividingBy: max(1, end))
         best.scrollOffset = CGPoint(x: 0, y: y)
