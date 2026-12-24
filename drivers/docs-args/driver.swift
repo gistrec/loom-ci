@@ -160,6 +160,38 @@ func grown(_ value: Value, _ path: ArraySlice<String>, _ count: Int) -> Value {
     }
 }
 
+/// The same value with one small change, as an update from the account brings it.
+func nudged(_ value: Value, _ step: Int) -> Value? {
+    switch value {
+    case let .bool(flag): return .bool(flag != (step % 2 == 0))
+    case let .int(number): return .int(number + 1 + step % 2)
+    case let .double(number): return .double(number + 1 + Double(step % 2))
+    case let .list(items):
+        let middle = items.count / 2
+        guard items.indices.contains(middle), let changed = nudged(items[middle], step) else { return nil }
+        var next = items
+        next[middle] = changed
+        return .list(next)
+    case let .record(record):
+        let pairs = Array(zip(record.keys, record.values))
+        func size(_ value: Value) -> Int { if case let .list(items) = value { items.count } else { 0 } }
+        let largest = pairs.indices.max { size(pairs[$0].1) < size(pairs[$1].1) }
+        let order = (largest.map { size(pairs[$0].1) > 0 ? [$0] : [] } ?? [])
+            + pairs.indices.filter { ["title", "bytes", "activityDate", "seconds", "unread", "percent", "total", "localized"].contains(pairs[$0].0) }
+            + pairs.indices.filter { if case .int = pairs[$0].1 { true } else if case .double = pairs[$0].1 { true } else { false } }
+            + pairs.indices.filter { if case .bool = pairs[$0].1 { pairs[$0].0 != "ready" && pairs[$0].0 != "loaded" && pairs[$0].0 != "loading" } else { false } }
+        for index in order {
+            let changed: Value? = if case let .string(text) = pairs[index].1 { .string(text + (step % 2 == 0 ? " a" : " b")) } else { nudged(pairs[index].1, step) }
+            guard let changed else { continue }
+            var next = pairs
+            next[index].1 = changed
+            return .record(LoomRecord(pairs: next))
+        }
+        return nil
+    default: return nil
+    }
+}
+
 enum Shared {
     nonisolated(unsafe) static let world = World()
     nonisolated(unsafe) static let registry = try! libraries()
@@ -271,6 +303,12 @@ final class Kit {
                 }
             }
         }
+        for name in ["time.now", "time.tick", "time.frame"] where answers[name] == nil && registry.function(name, kind: .source) != nil {
+            registry.implementSource(name) { _, _, emit in
+                emit(name == "time.now" ? 1_800_000_000 : 0)
+                return {}
+            }
+        }
         for (name, response) in answers {
             let value = answer(response)
             if registry.function(name, kind: .source) != nil {
@@ -326,6 +364,7 @@ final class Page {
             guard let scroll = first({ $0.kind == .scroll && $0.maxScrollOffset > 0 }) else { return }
             let next = scroll.scrollOffset.y + distance
             scroll.scrollOffset = CGPoint(x: 0, y: next > scroll.maxScrollOffset ? 0 : next)
+        case let .nudge(name, index): runtime.set(name, nudged(runtime.value(of: name) ?? .null, index) ?? .null)
         case .layout: layout()
         }
     }
@@ -349,6 +388,7 @@ enum Step {
     case source(String, Value)
     case tap(String)
     case scroll(Double)
+    case nudge(String, Int)
     case layout
 
     init(_ value: Value) {
@@ -357,6 +397,7 @@ enum Step {
         else if let name = record["source"]?.asString { self = .source(name, record["value"] ?? .null) }
         else if let id = record["tap"]?.asString { self = .tap(id) }
         else if let distance = record["scroll"]?.asDouble { self = .scroll(distance) }
+        else if let name = record["nudge"]?.asString { self = .nudge(name, record["step"]?.asInt ?? 0) }
         else if record["layout"] != nil { self = .layout }
         else { self = .set(fields(record["set"]).sorted { $0.key < $1.key }) }
     }
@@ -457,18 +498,24 @@ func replay() throws {
             let scenario = fields(scenarios[test["scenario"]?.asString ?? "default"])
             func open(_ moved: Bool) throws -> Page { Page(try cached(path, moved), state: fields(scenario["state"]), kit: try Kit(answers: fields(scenario["libraries"])), size: CGSize(width: 400, height: 700)) }
             let old = try open(false), new = try open(true)
-            var same = old.whole == new.whole, screens = Set([old.shown]), least = (Double.infinity, Double.infinity)
+            var same = old.whole == new.whole, screens = Set([old.shown]), least = (Double.infinity, Double.infinity), differs = ""
             for step in steps {
                 old.perform(step); old.layout(); new.perform(step); new.layout()
                 same = same && old.whole == new.whole
                 screens.insert(old.shown)
             }
-            for _ in 0..<3 {
-                let x = try open(false), y = try open(true)
-                least.0 = min(least.0, milliseconds { for step in steps { x.perform(step); x.layout() } })
-                least.1 = min(least.1, milliseconds { for step in steps { y.perform(step); y.layout() } })
+            if old.shown != new.shown { differs += " screen" }
+            if String(describing: old.listener.events) != String(describing: new.listener.events) { differs += " events" }
+            for slot in old.session.runtime.document.state {
+                let x = old.session.runtime.value(of: slot.name) ?? .null, y = new.session.runtime.value(of: slot.name) ?? .null
+                if String(describing: x) != String(describing: y) { differs += " \(slot.name) \("\(x)".prefix(60)) \("\(y)".prefix(60))" }
             }
-            lines.append([path, test["name"]?.asString ?? "", same ? "same" : "DIFFERENT", "\(steps.count) steps", "\(screens.count) screens", String(format: "%.4f\t%.4f\t%+.1f", least.0, least.1, (least.1 / least.0 - 1) * 100)].joined(separator: "\t"))
+            for turn in 0..<8 {
+                let moved = turn % 2 == 1, page = try open(moved)
+                let taken = milliseconds { for step in steps { page.perform(step); page.layout() } }
+                if moved { least.1 = min(least.1, taken) } else { least.0 = min(least.0, taken) }
+            }
+            lines.append([path, test["name"]?.asString ?? "", same ? "same" : "DIFFERENT", "\(steps.count) steps", "\(screens.count) screens", String(format: "%.4f\t%.4f\t%+.1f", least.0, least.1, (least.1 / least.0 - 1) * 100), differs].joined(separator: "\t"))
         }
         try write("tests.tsv", lines)
     }
