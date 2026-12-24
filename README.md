@@ -43,14 +43,21 @@ gh workflow run check-package.yml -R gistrec/loom-ci --ref check-package -f id=N
 
 | Job | What must be true |
 |---|---|
-| `lint` | With the base's `tools/lint-linux`, on a Mac with Swift 6.2.3: the package is incomplete on the base and complete on the head, every recorded module still compiles, and the head's baseline is what `--update-baseline` writes |
-| `linux` | Every module of the package is a SwiftPM target on Linux, the package builds, a program with all its library modules links and runs, and its tests pass |
+| `lint` | With the base's `tools/lint-linux`, on a Mac with Swift 6.2.3: the package is complete on the head, every recorded module still compiles, and the head's baseline is what `--update-baseline` writes |
+| `linux` | With SwiftPM on both commits. On the head every module is a target on Linux, the package builds, a program with all its library modules links and runs, and its tests pass. On the base that must fail for a reason in the code |
 | `mac` | The package's whole test suite runs on the base and the head. No test newly fails, is skipped, never finishes or disappears |
 
 The artifact `result-check-package` holds `result.json`. Its `verdict` is `pass`, `fail` or `upstream`:
 
 - `errors` are faults of the head or of the run itself, for example a job that stopped or left no result. One is enough for `fail`.
 - `upstream` lists faults that the base already has, such as a wrong `total` in `tools/lint-linux.baseline.json`. Such a run is red too. The other lint checks then use a copy with the right number.
+
+`proof` says what the base lacked on Linux:
+
+- `proven`: `reasons` names it, for example a module without a target, a compile error in the package or in a file the head changes, or a test that fails twice.
+- `partial`: the base builds whole and the head runs more tests there. It counts only when the Mac ran some of these tests on the base already (`ported_tests`), else the verdict has `already_complete`.
+- `whole`: nothing was left to port, `already_complete`.
+- `unclear`: the base failed, but maybe because of the machine, the network or a timeout. That is the error `base_unclear`, never a proof. `first_errors` has the first messages.
 
 The `native` job builds every native library from the base, because `tools/lint-linux` skips modules whose headers are missing. It keeps them for 30 days as an artifact, and later runs with the same inputs take it from there. On Linux tgcalls isn't built, so a package that links it can't pass the `linux` job.
 
