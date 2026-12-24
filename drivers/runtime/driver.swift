@@ -126,7 +126,7 @@ struct Prepared {
         var state = fields(mocked["state"])
         if let scenario { for (key, value) in fields(fields(fields(mocked["scenarios"])[scenario])["state"]) { state[key] = value } }
         self.state = state
-        size = CGSize(width: mocked["width"]?.asDouble ?? defaults.width, height: mocked["height"]?.asDouble ?? defaults.height)
+        size = CGSize(width: mocked["width"]?.asDouble ?? Double(defaults.width), height: mocked["height"]?.asDouble ?? Double(defaults.height))
         let answers = fields(mocked["libraries"])
         for (name, answer) in answers {
             let table = fields(fields(answer)["byArgument"])
@@ -142,20 +142,20 @@ struct Prepared {
     }
 }
 
-func opening(_ name: String, _ iterations: Int = 10, _ prepare: @escaping () throws -> Prepared) -> Workload {
-    Workload("open-" + name, iterations: iterations) {
+func opening(_ name: String, _ prepare: @escaping () throws -> Prepared) -> Workload {
+    Workload("open-" + name, iterations: 10) {
         let prepared = try prepare()
         for _ in 0..<3 { _ = prepared.open() }
-        return { _ in prepared.open() }
+        return { _ -> LoomLayoutSession in prepared.open() }
     } digest: { scan($0.runtime.root, &$1) }
 }
 
-func updating(_ name: String, _ iterations: Int = 20, _ prepare: @escaping () throws -> Prepared, _ change: @escaping (LoomRuntime, Int) -> Void) -> Workload {
-    Workload("update-" + name, iterations: iterations) {
+func updating(_ name: String, _ prepare: @escaping () throws -> Prepared, _ change: @escaping (LoomRuntime, Int) -> Void) -> Workload {
+    Workload("update-" + name, iterations: 20) {
         let prepared = try prepare()
         let session = prepared.open()
         for step in 0..<20 { change(session.runtime, step); _ = session.layout(in: prepared.size) }
-        return { step in
+        return { step -> LoomLayoutSession in
             change(session.runtime, step + 20)
             _ = session.layout(in: prepared.size)
             return session
@@ -169,8 +169,9 @@ final class Stage: SceneStage {
     var size: CGSize
 
     init(_ scenario: Scenario) throws {
-        data = SeededData(seed: scenario.seed)
-        let state = scenario.state(&data)
+        var seeded = SeededData(seed: scenario.seed)
+        let state = scenario.state(&seeded)
+        data = seeded
         size = scenario.size
         session = LoomLayoutSession(document: try scenario.document(), state: state, measurer: Ruler(), trust: .app, visibleRowsOnly: true)
         _ = session.layout(in: size)
@@ -208,7 +209,7 @@ func scene(_ scenario: Scenario) -> Workload {
     Workload("scene-" + scenario.name, iterations: 60) {
         let stage = try Stage(scenario)
         for index in 0..<30 { stage.frame(scenario, index) }
-        return { index in stage.frame(scenario, index + 30); return stage }
+        return { index -> Stage in stage.frame(scenario, index + 30); return stage }
     } digest: { scan($0.session.runtime.root, &$1) }
 }
 
@@ -274,11 +275,11 @@ func snapshots(_ name: String, _ slot: String, rows: Int = 1, _ change: @escapin
             _ = stage.session.layout(in: stage.size)
         }
         for index in 0..<20 { step(index) }
-        return { index in step(index + 20); return stage }
+        return { index -> Stage in step(index + 20); return stage }
     } digest: { scan($0.session.runtime.root, &$1) }
 }
 
-try count([
+let documents: [Workload] = [
     updating("chatlist-badge", chats, rowChange("rows", ["rest"]) { with($0, ["badge": .string("\($1)")]) }),
     updating("chatlist-text", chats, rowChange("rows", ["rest"]) { with($0, ["text": .list([.record(["text": .string("Message \($1)")])]), "date": .string("10:\($1)")]) }),
     updating("chatlist-all-dates", chats, rowChange("rows", ["rest"], rows: 6) { with($0, ["date": .string("10:\($1)")]) }),
@@ -300,4 +301,5 @@ try count([
     updating("history-republish", history, republish("rows")),
     updating("chatlist-select", chats) { runtime, step in runtime.set("selected", .string("chat-\(step % 5 + 1)")) },
     updating("chat-recipe-draft", chat) { runtime, step in runtime.set("draft", .string("Hello \(step)")) },
-] + Scenario.all.map(scene))
+]
+try count(documents + Scenario.all.map(scene))
