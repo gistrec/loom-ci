@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Compile every module of tools/lint-linux.baseline.json on Windows, with the code of tools/lint-linux itself.
+
+The tool only knows Linux toolchains. This loads its source from W/t, exchanges the lines that depend on
+Linux, and calls it. Each exchanged line must still be there, so an upstream change stops the check
+instead of silently changing its meaning.
+"""
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import types
+
+W = pathlib.Path(os.environ["W"]).resolve()
+ROOT = W / "t"
+OUT = pathlib.Path("out").resolve()
+
+EXCHANGES = [
+    ('return (not names or "linux" in names)', 'return (not names or "windows" in names)'),
+    ('HOST_VIEW = {"packages/Loom"}', 'HOST_VIEW = {os.path.join("packages", "Loom")}'),
+    ('    if linux or macos or "TELEGRAM_ENGINE" in source:\n        source = view(source, "Linux" if linux else "macOS")',
+     '    source = view(source, "Windows" if linux else "macOS")'),
+    ("        place = scratch + folder\n", "        place = scratch + os.path.splitdrive(folder)[1]\n"),
+    ('manifest = json.loads(done.stdout.replace(json.dumps(os.path.realpath(scratch))[1:-1], "").replace(json.dumps(scratch)[1:-1], ""))',
+     'manifest = json.loads(relocated(done.stdout, scratch, folder))'),
+    ('return relative[len("packages/"):] if relative.startswith("packages" + os.sep) else relative',
+     'return relative[len("packages/"):] if relative.startswith("packages" + os.sep) else relative.replace(os.sep, "/")'),
+    ('handle.write("\\n".join(json.dumps(argument) for argument in command[1:]))',
+     'handle.write("\\n".join(json.dumps(argument.replace(os.sep, "/")) for argument in command[1:]))'),
+    ("def uses_kernel_headers(path):", "def uses_kernel_headers(path):\n    return False\n\n\ndef unused_kernel_headers(path):"),
+]
+
+
+def relocated(text, scratch, folder):
+    drive = os.path.splitdrive(folder)[0]
+    for name in {os.path.realpath(scratch), scratch}:
+        for spelling in (json.dumps(name)[1:-1], name.replace(os.sep, "/")):
+            text = re.sub(re.escape(spelling), lambda _: drive, text, flags=re.I)
+    return text
+
+
+class Toolchain:
+    def __init__(self, architecture):
+        self.swiftc = shutil.which("swiftc")
+        self.clang = str(pathlib.Path(self.swiftc).with_name("clang.exe"))
+        self.flags = []
+        sdk = os.environ["SDKROOT"].rstrip("\\/")
+        self.clang_flags = ["-isystem", os.path.join(sdk, "usr", "lib", "swift"), "-isystem", os.path.join(sdk, "usr", "include"), "-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"]
+        self.has_kernel_headers = True
+        self.version = subprocess.run([self.swiftc, "--version"], capture_output=True, text=True, check=True).stdout.splitlines()[0]
+
+
+def webp_headers():
+    target = ROOT / "submodules/libwebp/SharedHeaders/libwebp/include"
+    if not target.is_dir():
+        target.mkdir(parents=True)
+        with tarfile.open(ROOT / "core-xprojects/libwebp/libwebp-1.6.0.tar.gz") as archive:
+            for member in archive.getmembers():
+                if re.search(r"/src/webp/\w+\.h$", member.name):
+                    (target / pathlib.PurePosixPath(member.name).name).write_bytes(archive.extractfile(member).read())
+
+
+def main():
+    OUT.mkdir(exist_ok=True)
+    webp_headers()
+    path = ROOT / "tools/lint-linux"
+    source = path.read_text(encoding="utf-8")
+    for old, new in EXCHANGES:
+        if source.count(old) != 1:
+            raise SystemExit(f"check_modules: tools/lint-linux has changed, look at {old[:60]!r}")
+        source = source.replace(old, new)
+    tool = types.ModuleType("lint_linux")
+    tool.__file__ = str(path)
+    exec(compile(source, str(path), "exec"), tool.__dict__)
+    tool.relocated = relocated
+    tool.Toolchain = Toolchain
+    tool.Graph.check_allowlist = lambda self, cache: set()
+    saved = sys.stdout
+    names = os.environ.get("PACKAGES", "").split()
+    with open(OUT / "modules.json", "w", encoding="utf-8") as sys.stdout:
+        code = tool.main(["--ci", "--json", "--errors", "0", "--jobs", "3", "--cache", str(W / "c"), "--engine", str(W / "e"), *names])
+    sys.stdout = saved
+    text = (OUT / "modules.json").read_text(encoding="utf-8")
+    try:
+        found = json.loads(text)
+    except ValueError:
+        print(text)
+        raise SystemExit(2)
+    recorded = json.loads((ROOT / "tools/lint-linux.baseline.json").read_text(encoding="utf-8"))["modules"]
+    lines, counts = ["| Module | State | Why |", "| --- | --- | --- |"], {}
+    for package, modules in recorded.items():
+        for name in modules:
+            result = found["packages"].get(package, {}).get(name)
+            if names and package not in names and name not in names:
+                continue
+            state = result["state"] if result else "not in the graph"
+            counts[state] = counts.get(state, 0) + 1
+            if state != "passed":
+                why = "; ".join((result or {}).get("errors", [])[:4]) or "blocked by " + ", ".join((result or {}).get("by", []))
+                lines.append(f"| {package}/{name} | {state} | {why[:900].replace('|', chr(92) + '|')} |")
+    for name, errors in found["outside"].items():
+        lines.append(f"| outside: {name} | failed | {'; '.join(errors[:4])[:900]} |")
+    lines += ["", f"{found['toolchain']}: " + ", ".join(f"{count} {state}" for state, count in sorted(counts.items()))]
+    print("\n".join(lines))
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a", encoding="utf-8") as file:
+            file.write("\n".join(lines) + "\n")
+    print("exit code of lint-linux:", code)
+
+
+if __name__ == "__main__":
+    main()

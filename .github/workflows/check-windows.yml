@@ -23,10 +23,14 @@ on:
         description: Also run tools/test-linux-parsers, the suites upstream runs on Windows
         type: boolean
         default: false
+      modules:
+        description: Also compile every recorded module on its own, as tools/lint-linux does for Linux
+        type: boolean
+        default: true
   # A workflow outside the default branch can only be started by hand once it has run. This push does that with four packages.
   push:
     branches: [check-windows]
-    paths: [.github/workflows/check-windows.yml, check_windows.py]
+    paths: [.github/workflows/check-windows.yml, check_windows.py, check_modules.py]
 
 permissions:
   contents: read
@@ -124,6 +128,35 @@ jobs:
         if: always()
         with:
           name: windows-${{ matrix.name }}
+          path: out/
+
+  modules:
+    needs: engine
+    if: github.event_name == 'push' || inputs.modules
+    runs-on: windows-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: echo "W=${GITHUB_WORKSPACE:0:2}/w" >> "$GITHUB_ENV"
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-${{ env.SWIFT }}-release
+          swift-build: ${{ env.SWIFT }}-RELEASE
+      - run: python check_windows.py fetch
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ env.W }}/e
+          key: ${{ needs.engine.outputs.key }}
+          fail-on-cache-miss: true
+      - env:
+          PYTHONUTF8: "1"
+        run: python check_modules.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: modules
           path: out/
 
   suites:
