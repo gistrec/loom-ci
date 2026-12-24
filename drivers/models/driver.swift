@@ -72,7 +72,7 @@ try count([
     scenario("write") {
         try FileManager.default.createDirectory(at: file("payloads"), withIntermediateDirectories: true)
         for name in models {
-            let payload = try LoomGLTF.encodedPayload(from: try Data(contentsOf: file(name)))
+            let payload = try GLTFImporter.encodedPayload(from: try Data(contentsOf: file(name)))
             try payload.write(to: file("payloads/" + name))
             print(name, payload.count)
         }
