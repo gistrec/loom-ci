@@ -1,0 +1,7 @@
+P2World\.castBox
+P2ShapeCast\.
+P2Tree\.query
+stepSprites
+stepCamera
+P2World\.step\(
+showBodies

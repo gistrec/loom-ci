@@ -1,0 +1,10 @@
+import p2d
+state crowd = range(24)
+state crates = range(40)
+Physics(gravity: [0, 1100], bounds: true, layers: ["hero", "ground"], world: [1008, 192], camera: .follow("m0", smoothing: 0.12)) {
+    Tilemap("level", scale: 2, layer: "ground")
+    for i in crates key i { Rect().frame(width: 10, height: 10).offset(x: 120 + (i % 20) * 40, y: 10 + floor(i / 20) * 14).body(.dynamic, collidesWith: ["ground"]).id("c\(i)") }
+    for i in crowd key i {
+        Sprite("hero", scale: 2).offset(x: 40 + i * 38, y: 60).body(.platformer, layer: "hero", collidesWith: ["ground"], speed: 90 + i * 5, jumpHeight: 40 + i, keys: false).id("m\(i)")
+    }
+}.frame(width: 600, height: 240)
