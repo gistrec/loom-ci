@@ -144,9 +144,9 @@ struct Screen {
     let outlets = Outlets()
     let ruler = Ruler()
 
-    init(_ name: String, state: [String: Value] = [:], sources: [String: Value] = [:], skin: [String: String] = [:], edits: [(String, String)] = [], size: CGSize = CGSize(width: 420, height: 720)) throws {
+    init(_ name: String, state: [String: Value] = [:], sources: [String: Value] = [:], skin: [String: String] = [:], edits: [(String, String)] = [], size: CGSize = CGSize(width: 420, height: 720), written: String? = nil) throws {
         let path = name + ".loom"
-        var source = try text(path)
+        var source = try written ?? text(path)
         for (old, new) in edits {
             guard source.contains(old) else { fatalError("nothing to edit: \(old)") }
             source = source.replacing(old, with: new)
@@ -225,6 +225,7 @@ struct Spec {
     let before: [Step]
     let step: Step?
     let make: () throws -> Screen
+    var compiles = false
 
     func stepper(_ screen: Screen, _ session: LoomLayoutSession, _ step: Step) -> (Int) -> LoomLayoutSession {
         let run: (Int) -> Void
@@ -262,6 +263,7 @@ struct Spec {
     func prepared() throws -> (Screen, (Int) -> LoomLayoutSession) {
         let screen = try make()
         guard let step else {
+            if compiles { return (screen, { _ in try! make().open() }) }
             for _ in 0..<3 { _ = screen.open() }
             return (screen, { _ in screen.open() })
         }
@@ -601,7 +603,21 @@ func found(row: Int) -> Value {
 }
 let switcher = { try Screen("quick.switcher", sources: ["peers.discovery": found(0)], size: CGSize(width: 360, height: 480)) }
 
+func written(_ body: String) -> () throws -> Screen { { try Screen("folder.sharing", written: body) } }
+let onceEach = written("state n = 0\nstate items = [1, 2, 3, 4, 5, 6, 7, 8]\n" + (0..<60).map { "func f\($0)() = filter(items, x => x > n + \($0 % 4))\n" }.joined()
+    + "VStack {\n" + (0..<60).map { "Text(n % 2 == 0 ? str(count(f\($0)())) : str(count(f\($0)()) + 1))\n" }.joined() + "}\n")
+let smallRows = written("state n = 0\nstate items = [1, 2, 3]\nfunc f() = filter(items, x => x > n % 2)\nVStack { for i in range(100) key i { Text(i % 2 == 0 ? str(count(f())) : str(count(f()) + i)) } }\n")
+let writes = written("state n = 0\nstate total = 0\nstate items = [1, 2, 3, 4]\nfunc f() = filter(items, x => x > total % 3)\non go(k) { for i in range(100) { total = total + count(f()); total = total + count(f()) + k } }\nVStack { Text(str(total)) }\n")
+
 let specs: [Spec] = [
+    open("worst-once", onceEach),
+    update("worst-once", .put("n") { .int($0) }, onceEach),
+    open("worst-rows", smallRows),
+    update("worst-rows", .put("n") { .int($0) }, smallRows),
+    update("worst-writes", .handle("go") { [.int($0 + 1)] }, writes),
+    Spec(name: "compile-roster", before: [], step: nil, make: people, compiles: true),
+    Spec(name: "compile-link", before: [], step: nil, make: folderLink, compiles: true),
+    Spec(name: "compile-share", before: [], step: nil, make: sharing, compiles: true),
     open("folder-link", folderLink),
     update("folder-link-pick", .handle("pick") { _ in [key(3)] }, folderLink),
     update("folder-link-all", .handle("toggleAll") { _ in [] }, folderLink),
