@@ -92,7 +92,6 @@ final class Ruler: TextMeasurer {
 }
 
 func scan(_ element: Element, _ digest: inout Digest) {
-    digest.add(Int(element.node))
     digest.add(Double(element.frame.minX)); digest.add(Double(element.frame.minY))
     digest.add(Double(element.frame.width)); digest.add(Double(element.frame.height))
     let style = element.style
@@ -134,10 +133,10 @@ struct Compiled {
     static let strings = Result { try Strings("en_US") }
     let document: Document
 
-    init(_ address: URL, _ registry: LoomLibraries) throws {
+    init(_ address: URL, _ registry: LoomLibraries, _ edit: (String) -> String = { $0 }) throws {
         let url = address.standardizedFileURL.resolvingSymlinksInPath()
         let base = url.deletingLastPathComponent()
-        document = try LoomCompiler.compile(try String(contentsOf: url, encoding: .utf8), prelude: try Compiled.prelude.get(), libraries: registry,
+        document = try LoomCompiler.compile(edit(try String(contentsOf: url, encoding: .utf8)), prelude: try Compiled.prelude.get(), libraries: registry,
                                             resources: LoomSVG.fileResolver(base: base), modules: LoomScreenBuild.moduleFiles(root: base), sourceID: url.path)
     }
 }
@@ -174,12 +173,14 @@ final class Clock {
 
 final class Holder {
     var clocks: [Clock] = []
+    var emitters: [String: (Value) -> Void] = [:]
     func add(_ clock: Clock) -> () -> Void {
         clocks.append(clock)
         return { [weak self] in self?.clocks.removeAll { $0 === clock } }
     }
 }
 
+let fed = ["calls.levels"]
 let start = 1_767_225_600.0
 
 final class Page: LoomTestScreen, LoomRuntimeDelegate {
@@ -227,6 +228,12 @@ final class Page: LoomTestScreen, LoomRuntimeDelegate {
                     }
                     emit(current)
                 })
+            }
+        }
+        for name in fed where document.functions.contains(name) && scenario.libraries[name] == nil {
+            libraries.implementSource(name) { _, _, emit in
+                holder.emitters[name] = emit
+                return {}
             }
         }
         session = LoomLayoutSession(document: document, state: scenario.state, measurer: Ruler(), environment: try Compiled.strings.get(), libraries: libraries, trust: .app, visibleRowsOnly: true)
@@ -330,6 +337,11 @@ func stripped(_ source: String) -> String {
     return String(decoding: out, as: UTF8.self)
 }
 
+/// Tests of ours for one document, after a line `// name`.
+func more(_ name: String) throws -> String {
+    try text("more.loom").components(separatedBy: "// ").filter { $0.hasPrefix(name + "\n") }.map { "\n" + $0.dropFirst(name.count + 1) }.joined()
+}
+
 let work = FileManager.default.temporaryDirectory.appendingPathComponent("ticks-\(getpid())")
 
 /// The screen with its tests in a folder of this process.
@@ -341,7 +353,7 @@ func copied(_ test: URL) throws -> URL {
         try FileManager.default.copyItem(at: folder, to: target)
         for name in try FileManager.default.contentsOfDirectory(atPath: target.path) where name.hasSuffix(".test.loom") {
             let url = target.appendingPathComponent(name)
-            try stripped(String(contentsOf: url, encoding: .utf8)).write(to: url, atomically: true, encoding: .utf8)
+            try (stripped(String(contentsOf: url, encoding: .utf8)) + more(name)).write(to: url, atomically: true, encoding: .utf8)
         }
     }
     return target.appendingPathComponent(test.lastPathComponent)
@@ -359,9 +371,9 @@ struct Opened {
     let document: Document
     let registry: LoomLibraries
 
-    init(_ screen: URL) throws {
+    init(_ screen: URL, _ edit: (String) -> String = { $0 }) throws {
         registry = try makeRegistry(screen)
-        document = try Compiled(screen, registry).document
+        document = try Compiled(screen, registry, edit).document
     }
 
     func play(_ test: URL, _ name: String) throws -> (Page, String) {
@@ -478,7 +490,7 @@ func survey() throws {
 
 let hashing = CommandLine.arguments.count > 1 && CommandLine.arguments[1] == "hash"
 
-/// name, screen, test, number of the clock
+/// name, screen, test, a part of the description of the clock, ticks before the count
 func cases() throws -> [Workload] {
     try text("cases.txt").split(separator: "\n").map { line in
         let parts = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
@@ -486,13 +498,19 @@ func cases() throws -> [Workload] {
             guard let source = try testFiles().first(where: { $0.lastPathComponent == parts[1] + ".test.loom" }) else { throw Failure(parts[1]) }
             let test = try copied(source)
             let opened = try Opened(test.deletingPathExtension().deletingPathExtension().appendingPathExtension("loom"))
-            let (page, _) = try opened.play(test, parts[2])
-            let index = Int(parts[3])!
-            for _ in 0..<12 { _ = tick(page, index); page.update() }
+            var (page, _) = try opened.play(test, parts[2])
+            guard let index = page.holder.clocks.firstIndex(where: { describe($0).contains(parts[3]) }) else { throw Failure("no clock \(parts[3])") }
+            for _ in 0..<Int(parts[4])! { _ = tick(page, index); page.update() }
+            if hashing {
+                count(parts[0], page) { _ in _ = tick(page, index); page.update() }
+                (page, _) = try opened.play(test, parts[2])
+                for _ in 0..<Int(parts[4])! { _ = tick(page, index); page.update() }
+            }
+            let played = page
             return { _ in
-                _ = tick(page, index)
-                page.update()
-                return page
+                _ = tick(played, index)
+                played.update()
+                return played
             }
         } digest: { page, digest in
             if let root = page.runtime.root { scan(root, &digest) }
@@ -501,11 +519,19 @@ func cases() throws -> [Workload] {
 }
 
 
+func count(_ name: String, _ page: Page, _ operation: (Int) -> Void) {
+    let before = page.runtime.stats
+    page.results.removeAll()
+    for index in 0..<10 { operation(index) }
+    let after = page.runtime.stats
+    note("counts", "\(name)\televaluations \((after.evaluations - before.evaluations) / 10)\telements \(page.elements)\tchanged \(page.results.reduce(0) { $0 + $1.changed.count } / 10)\texceeded \(page.runtime.exceeded ?? "no")")
+}
+
 /// `ProfileGiftOrbitDriver.render` for one display frame: three handlers, then one update.
-func orbit(_ name: String, gifts: Int, glass: Bool) -> Workload {
+func orbit(_ name: String, gifts: Int, glass: Bool, _ edit: @escaping (String) -> String = { $0 }) -> Workload {
     Workload(name, iterations: 10) {
         let screen = file("PeerInfoUI/Sources/PeerInfoUI/Loom/peer.info.gift.orbit.loom")
-        let opened = try Opened(screen)
+        let opened = try Opened(screen, edit)
         var scenario = LoomScenario()
         (scenario.width, scenario.height) = (431, 250)
         let page = try Page(opened.document, opened.registry, scenario)
@@ -536,7 +562,71 @@ func orbit(_ name: String, gifts: Int, glass: Bool) -> Workload {
             return page
         }
         for index in 0..<20 { _ = render(index) }
-        return { render(20 + $0) }
+        if hashing { count(name, page) { _ = render(20 + $0) } }
+        return { render(30 + $0) }
+    } digest: { page, digest in
+        if let root = page.runtime.root { scan(root, &digest) }
+        digest.add(page.elements)
+    }
+}
+
+/// `GroupCallRoom` sends the levels of the people who speak ten times a second, and the own level as often.
+func groupCall(_ name: String, members count: Int, speaking: Int) -> Workload {
+    Workload(name, iterations: 10) {
+        let screen = file("GroupCallScreenUI/Sources/GroupCallScreenUI/Loom/calls.groupcall.loom")
+        let opened = try Opened(screen)
+        var scenario = try LoomScenarioFile.load(beside: screen).resolve("default")
+        guard case var .record(data)? = scenario.state["data"], case let .record(member)? = data["members"]?.asList?.first, case let .record(facts)? = data["callMembers"]?.asList?.first else { throw Failure("no data") }
+        func people(_ base: LoomRecord) -> Value {
+            .list((0..<count).map { index in
+                var person = base
+                person["key"] = .string("m\(index)")
+                person["peerId"] = .string("\(1000 + index)")
+                person["index"] = .int(index)
+                for field in ["title", "compactTitle"] { person[field] = .string("Member \(index)") }
+                person["isSpeaking"] = .bool(index < speaking)
+                return .record(person)
+            })
+        }
+        data["members"] = people(member)
+        data["callMembers"] = people(facts)
+        data["memberCount"] = .int(count)
+        data["participantCount"] = .int(count)
+        data["isMuted"] = false
+        scenario.state["data"] = .record(data)
+        let page = try Page(opened.document, opened.registry, scenario)
+        guard let emit = page.holder.emitters["calls.levels"] else { throw Failure("no levels") }
+        func send(_ index: Int) -> Page {
+            let levels = (0..<speaking).map { person in ("\(1000 + person)", Value.double(0.5 + 0.4 * sin(Double(index) * 0.7 + Double(person)))) }
+            emit(["own": .double(0.3 + 0.2 * sin(Double(index))), "peers": .record(LoomRecord(Dictionary(uniqueKeysWithValues: levels)))])
+            page.update()
+            return page
+        }
+        for index in 0..<20 { _ = send(index) }
+        if hashing { count(name, page) { _ = send(20 + $0) } }
+        return { send(30 + $0) }
+    } digest: { page, digest in
+        if let root = page.runtime.root { scan(root, &digest) }
+        digest.add(page.elements)
+    }
+}
+
+/// `PeerCallSurface` writes the level of the other side into a slot.
+func peerCall(_ name: String) -> Workload {
+    Workload(name, iterations: 10) {
+        let screen = file("PrivateCallScreen/Sources/Loom/call.peer.loom")
+        let opened = try Opened(screen)
+        let scenario = try LoomScenarioFile.load(beside: screen).resolve("connected")
+        let page = try Page(opened.document, opened.registry, scenario)
+        try page.playScenario()
+        func send(_ index: Int) -> Page {
+            page.runtime.set("level", .double(0.5 + 0.4 * sin(Double(index) * 0.7)))
+            page.update()
+            return page
+        }
+        for index in 0..<20 { _ = send(index) }
+        if hashing { count(name, page) { _ = send(20 + $0) } }
+        return { send(30 + $0) }
     } digest: { page, digest in
         if let root = page.runtime.root { scan(root, &digest) }
         digest.add(page.elements)
@@ -546,6 +636,11 @@ func orbit(_ name: String, gifts: Int, glass: Bool) -> Workload {
 setenv("TZ", "Europe/Moscow", 1)
 
 try count([Workload("survey", iterations: 1) {
-    if hashing { try survey() }
+    if hashing, FileManager.default.fileExists(atPath: "survey.on") { try survey() }
     return { $0 }
-} digest: { $1.add($0) }] + cases() + [orbit("orbit-bubbles-12", gifts: 12, glass: false), orbit("orbit-glass-12", gifts: 12, glass: true), orbit("orbit-glass-6", gifts: 6, glass: true)])
+} digest: { $1.add($0) }] + cases() + [orbit("orbit-bubbles-12", gifts: 12, glass: false), orbit("orbit-bubbles-12-direct", gifts: 12, glass: false) { source in
+        let direct = source.replacing("ProfileGiftBubble(b: hidden ? [...spec, \"opacity\": 0] : spec)", with: "ProfileGiftBubble(b: spec)")
+        precondition(direct != source)
+        return direct
+    }, orbit("orbit-glass-12", gifts: 12, glass: true), orbit("orbit-glass-6", gifts: 6, glass: true),
+    groupCall("levels-40", members: 40, speaking: 3), groupCall("levels-8", members: 8, speaking: 2), peerCall("level-peer")])

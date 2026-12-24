@@ -1,0 +1,27 @@
+// chat.screen.test.loom
+
+test "speakers of a running voice chat" {
+    scenario("speakerFrames")
+    set(parts: ["call": ["layoutWidth": 380, "membersMeasurementWidth": 380, "backingScale": 2, "textBackingScale": 2, "participantCount": 214, "isLive": true, "hasLocalCall": false,
+        "now": 1700000000.5, "dates": ["h12": true, "monthFirst": true, "separator": "/"], "title": "Voice Chat",
+        "avatars": [["key": "15"], ["key": "31"], ["key": "47"]], "speakerIds": ["15", "31", "47"], "pulseSeed": 11]])
+    handle("groupCallModel", args: ["call", parts.call, false])
+}
+
+test "recording a voice message" {
+    set(doc: ["on": true, "height": 102])
+    handle("compose", args: [["w": 600, "attach": 40, "send": 40, "actions": 88, "kind": "normal", "minimum": 40, "maximum": 160, "measured": 40, "accessoryH": 36, "h": 98], ["duration": 0, "curve": "easeOut"], nil])
+    handle("composerSync", args: [["w": 600, "h": 300, "top": 200, "motion": ["duration": 0.2, "curve": "easeOut"],
+        "exits": [:], "parts": [["key": "send", "kind": "sendcluster", "role": "send", "st": [:]], ["key": "accessory", "kind": "accessory", "role": "accessory", "st": ["acc": ["content": "", "title": ""]]]]]])
+    handle("composerSettle")
+    set(composerParts: [["key": "rec", "kind": "recording.panel", "role": "recording", "x": 60, "y": 212, "w": 400, "h": 40, "vh": 40, "o": 1, "od": 0, "oc": "easeOut", "d": 0, "c": "easeOut",
+        "st": ["s": ["w": 400, "h": 40, "m": 0, "mode": "plain", "bar": ["on": true, "x": 0, "y": 0, "w": 348, "s": ["w": 348, "desc": "Release outside of circle to cancel", "barMinX": 0, "scale": 2, "statusWidth": 18, "descW": 220, "fade": 0]], "del": ["on": false], "trim": ["on": false]],
+            "clock": ["duration": 3.21, "running": true, "at": 5], "blink": 1, "position": 0]]])
+}
+
+// chat.input.recording.panel.test.loom
+
+test "recording runs" {
+    scenario("recording")
+    handle("clock", args: [["duration": 3.21, "running": true, "at": 5]])
+}
