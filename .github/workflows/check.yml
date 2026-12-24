@@ -10,12 +10,42 @@ on:
         required: true
       repo:
         default: TelegramMessenger/telegram-macos
+      suites:
+        description: suites of tools/test-linux-parsers, separated by spaces; empty runs the lint
+        default: ""
 
 permissions:
   contents: read
 
 jobs:
+  suites:
+    if: inputs.suites != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      HEAD_SHA: ${{ inputs.head }}
+      SOURCE: ${{ inputs.repo }}
+      SUITES: ${{ inputs.suites }}
+      SWIFT_IMAGE: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+    steps:
+      - name: Sources
+        run: |
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          git init -q .
+          git remote add origin "https://github.com/$SOURCE.git"
+          git fetch -q --depth 1 origin "$HEAD_SHA"
+          git checkout -q FETCH_HEAD
+          read -ra suites <<< "$SUITES"
+          mapfile -t modules < <(tools/test-linux-parsers --submodules "${suites[@]}")
+          if [ ${#modules[@]} -ne 0 ]; then git submodule update --init --depth 1 -- "${modules[@]}"; fi
+      - name: Build and test
+        run: |
+          docker pull --quiet "$SWIFT_IMAGE"
+          read -ra suites <<< "$SUITES"
+          tools/test-linux-parsers "${suites[@]}" --prefix "docker run --rm --network none --user $(id -u):$(id -g) --env HOME=/tmp --volume $PWD:$PWD --workdir $PWD $SWIFT_IMAGE"
+
   lint:
+    if: inputs.suites == ''
     runs-on: ubuntu-latest
     container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
     timeout-minutes: 120
