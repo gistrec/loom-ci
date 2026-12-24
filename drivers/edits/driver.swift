@@ -147,4 +147,16 @@ workloads += operations("en300", message(english, 300), letter: "a")
 workloads += operations("emoji300", message(emoji, 300), letter: "я")
 workloads += operations("ru4000", message(russian, 4_000), letter: "я")
 workloads += operations("en4000", message(english, 4_000), letter: "a")
-try count(workloads)
+
+let reserved = mmap(nil, 32 << 30, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0)
+guard reserved != MAP_FAILED else { fatalError("no address space") }
+let done = DispatchSemaphore(value: 0)
+let thread = Thread {
+    let text = message(russian, 301) + String(CommandLine.arguments.count)
+    guard text.utf16.count == utf16Length(text) else { fatalError("wrong length \(text.utf16.count)") }
+    do { try count(workloads) } catch { fatalError("\(error)") }
+    done.signal()
+}
+thread.stackSize = 8 << 20
+thread.start()
+done.wait()
