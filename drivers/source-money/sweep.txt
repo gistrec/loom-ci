@@ -1,0 +1,103 @@
+CallsUI/Sources/CallsUI/Loom/calls.displayas	
+CallsUI/Sources/CallsUI/Loom/calls.feedback	
+CallsUI/Sources/CallsUI/Loom/calls.groupinvitelink	
+CallsUI/Sources/CallsUI/Loom/calls.joinconference	
+CallsUI/Sources/CallsUI/Loom/calls.joinvoicechat	
+CallsUI/Sources/CallsUI/Loom/calls.navigationbar	flush
+CallsUI/Sources/CallsUI/Loom/calls.recent	
+CallsUI/Sources/CallsUI/Loom/calls.settings	picked
+EntertainmentUI/Sources/EntertainmentUI/Loom/entertainment.emojies	panel
+EntertainmentUI/Sources/EntertainmentUI/Loom/entertainment.gifs	searching
+EntertainmentUI/Sources/EntertainmentUI/Loom/entertainment.panel	premium-night
+EntertainmentUI/Sources/EntertainmentUI/Loom/entertainment.sidebar	
+EntertainmentUI/Sources/EntertainmentUI/Loom/media.stickerpreview	caption
+EntertainmentUI/Sources/EntertainmentUI/Loom/premium.status	tabs
+EntertainmentUI/Sources/EntertainmentUI/Loom/stickers.packtitle	
+EntertainmentUI/Sources/EntertainmentUI/Loom/stickers.set	emoji-packs
+GalleryUI/Sources/GalleryUI/Loom/gallery.caption	quotes
+GalleryUI/Sources/GalleryUI/Loom/gallery.controls	noDate
+GalleryUI/Sources/GalleryUI/Loom/gallery.image.progress	
+GalleryUI/Sources/GalleryUI/Loom/gallery.public-photo	
+GalleryUI/Sources/GalleryUI/Loom/gallery.recognition	translated
+GalleryUI/Sources/GalleryUI/Loom/gallery.save	
+GalleryUI/Sources/GalleryUI/Loom/gallery.sponsored-button	
+GalleryUI/Sources/GalleryUI/Loom/gallery.video	sponsor
+GroupCallScreenUI/Sources/GroupCallScreenUI/Loom/calls.groupsettings	pushToTalk
+GroupCallScreenUI/Sources/GroupCallScreenUI/Loom/calls.rtmpstart	
+PeerMediaUI/Sources/PeerMediaUI/Loom/peermedia.list	paging
+PremiumUI/Sources/PremiumUI/Loom/premium.boarding	gift
+PremiumUI/Sources/PremiumUI/Loom/premium.features	
+PremiumUI/Sources/PremiumUI/Loom/premium.privacy_upsell	
+StarsUI/Sources/StarsUI/Loom/affiliate.link	single
+StarsUI/Sources/StarsUI/Loom/affiliate.program	
+StarsUI/Sources/StarsUI/Loom/affiliate.programs	none
+StarsUI/Sources/StarsUI/Loom/affiliate.start	
+StarsUI/Sources/StarsUI/Loom/payments.card	done
+StarsUI/Sources/StarsUI/Loom/payments.checkout	error
+StarsUI/Sources/StarsUI/Loom/payments.receipt	flex
+StarsUI/Sources/StarsUI/Loom/payments.selectmethod	
+StarsUI/Sources/StarsUI/Loom/payments.shippinginfo	error
+StarsUI/Sources/StarsUI/Loom/payments.shippingmethod	
+StarsUI/Sources/StarsUI/Loom/payments.web	
+StarsUI/Sources/StarsUI/Loom/premium.gifting	error
+StarsUI/Sources/StarsUI/Loom/stars.auction.acquired	
+StarsUI/Sources/StarsUI/Loom/stars.auction.info	
+StarsUI/Sources/StarsUI/Loom/stars.auction.list	
+StarsUI/Sources/StarsUI/Loom/stars.auctionbid	error
+StarsUI/Sources/StarsUI/Loom/stars.auctionpreview	
+StarsUI/Sources/StarsUI/Loom/stars.gift.add_message	tinted
+StarsUI/Sources/StarsUI/Loom/stars.gift.craft	intro
+StarsUI/Sources/StarsUI/Loom/stars.gift.nft	hosted-table
+StarsUI/Sources/StarsUI/Loom/stars.gift.preview	auction
+StarsUI/Sources/StarsUI/Loom/stars.gift.remove_original_details_footer	details
+StarsUI/Sources/StarsUI/Loom/stars.gift.sell	price-updated
+StarsUI/Sources/StarsUI/Loom/stars.gift.transfer.confirm	
+StarsUI/Sources/StarsUI/Loom/stars.gift_model_builder	unique
+StarsUI/Sources/StarsUI/Loom/stars.gift_offer	error
+StarsUI/Sources/StarsUI/Loom/stars.gifting.confirm	transfer
+StarsUI/Sources/StarsUI/Loom/stars.gifting	pending
+StarsUI/Sources/StarsUI/Loom/stars.list	history
+StarsUI/Sources/StarsUI/Loom/stars.marketplace	market
+StarsUI/Sources/StarsUI/Loom/stars.marketplace.picker	backdrops
+StarsUI/Sources/StarsUI/Loom/stars.nft_value	average
+StarsUI/Sources/StarsUI/Loom/stars.peer_gifts	collections
+StarsUI/Sources/StarsUI/Loom/stars.purchase	
+StarsUI/Sources/StarsUI/Loom/stars.reaction	live
+StarsUI/Sources/StarsUI/Loom/stars.selfauction	backdrop
+StarsUI/Sources/StarsUI/Loom/stars.subscription	
+StarsUI/Sources/StarsUI/Loom/stars.ton_withdrawal_destination	
+StarsUI/Sources/StarsUI/Loom/stars.transaction	uniqueTable
+StoriesUI/Sources/StoriesUI/Loom/stories.creation	blur
+StoriesUI/Sources/StoriesUI/Loom/stories.live.starmessage	
+StoriesUI/Sources/StoriesUI/Loom/stories.media.albumname	
+StoriesUI/Sources/StoriesUI/Loom/stories.media.albums	
+StoriesUI/Sources/StoriesUI/Loom/stories.media.bar	
+StoriesUI/Sources/StoriesUI/Loom/stories.media.grid	rows
+StoriesUI/Sources/StoriesUI/Loom/stories.media.panel	
+StoriesUI/Sources/StoriesUI/Loom/stories.privacy	blockedFailed
+StoriesUI/Sources/StoriesUI/Loom/stories.select	smooth
+StoriesUI/Sources/StoriesUI/Loom/stories.stealthmode	
+StoriesUI/Sources/StoriesUI/Loom/stories.stream.messages	
+StoriesUI/Sources/StoriesUI/Loom/stories.viewer-volume	
+StoriesUI/Sources/StoriesUI/Loom/stories.viewer.chrome	captionRevealed
+StoriesUI/Sources/StoriesUI/Loom/stories.viewer.input	liveStars
+StoriesUI/Sources/StoriesUI/Loom/stories.viewer	prevHover
+StoriesUI/Sources/StoriesUI/Loom/stories.viewer.recording	overlayRed
+StoriesUI/Sources/StoriesUI/Loom/stories.viewers	search
+WalletUI/Sources/WalletUI/Loom/ton.add_funds	
+WalletUI/Sources/WalletUI/Loom/wallet.card	transfer
+WalletUI/Sources/WalletUI/Loom/wallet.chatCard	
+WalletUI/Sources/WalletUI/Loom/wallet.connectedApp	
+WalletUI/Sources/WalletUI/Loom/wallet.connectedApps	
+WalletUI/Sources/WalletUI/Loom/wallet.home	collectibleStatesWide
+WalletUI/Sources/WalletUI/Loom/wallet.info	
+WalletUI/Sources/WalletUI/Loom/wallet.password	
+WalletUI/Sources/WalletUI/Loom/wallet.receive	
+WalletUI/Sources/WalletUI/Loom/wallet.recipient	
+WalletUI/Sources/WalletUI/Loom/wallet.recipientInfo	linked
+WalletUI/Sources/WalletUI/Loom/wallet.replace	
+WalletUI/Sources/WalletUI/Loom/wallet.send	peer
+WalletUI/Sources/WalletUI/Loom/wallet.sendComment	
+WalletUI/Sources/WalletUI/Loom/wallet.settings	pendingPrevious
+WalletUI/Sources/WalletUI/Loom/wallet.staking	
+WalletUI/Sources/WalletUI/Loom/wallet.words	
