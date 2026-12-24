@@ -1,0 +1,68 @@
+name: check-rust
+run-name: ${{ inputs.id || 'check-rust' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        required: true
+      base:
+        description: Full hash of the parent of the change
+        required: true
+      head:
+        description: Full hash of a commit in TelegramMessenger/Loom or gistrec/Loom
+        required: true
+      mutate:
+        description: Optional sed script for Devkit/gpui/src/desktop/stage/soft.rs of the head, whose tests must then fail
+        default: ""
+  # A workflow outside the default branch can only be started by hand once it has run. This push does that.
+  push:
+    branches: [check-rust]
+    paths: [.github/workflows/check-rust.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  gpui:
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head, mutant]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      BASE_SHA: ${{ inputs.base }}
+      HEAD_SHA: ${{ inputs.head }}
+      MUTATE: ${{ inputs.mutate }}
+      SIDE: ${{ matrix.side }}
+    steps:
+      - if: github.event_name == 'workflow_dispatch' && (matrix.side != 'mutant' || inputs.mutate != '')
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb mesa-vulkan-drivers fonts-noto-color-emoji pkg-config \
+            libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev
+          sha=$HEAD_SHA; [ "$SIDE" = base ] && sha=$BASE_SHA
+          mkdir -p out loom && cd loom && git init -q
+          git fetch -q --depth 1 https://github.com/TelegramMessenger/Loom.git "$sha" || git fetch -q --depth 1 https://github.com/gistrec/Loom.git "$sha"
+          git checkout -q --detach FETCH_HEAD
+          if [ "$SIDE" = mutant ]; then
+            sed -i "$MUTATE" Devkit/gpui/src/desktop/stage/soft.rs
+            git diff --exit-code && { echo "the mutation changed nothing"; exit 1; }
+          fi
+          cd Devkit/gpui
+          rustup toolchain install
+          export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_DEBUG=0
+          cargo test --release --features capture --locked --no-run
+          code=0
+          xvfb-run -a cargo test --release --features capture --locked 2>&1 | tee "$GITHUB_WORKSPACE/out/$SIDE.log" || code=${PIPESTATUS[0]}
+          grep -E '^test result|FAILED|panicked' "$GITHUB_WORKSPACE/out/$SIDE.log" >> "$GITHUB_STEP_SUMMARY" || true
+          if [ "$SIDE" = mutant ]; then [ "$code" != 0 ]; else exit "$code"; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && github.event_name == 'workflow_dispatch'
+        with:
+          name: result-check-rust-${{ matrix.side }}
+          path: out/
+          if-no-files-found: ignore
