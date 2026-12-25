@@ -22,6 +22,9 @@ on:
         required: true
       package:
         default: ""
+      mac:
+        type: boolean
+        default: true
       linux:
         type: boolean
         default: false
@@ -48,7 +51,7 @@ env:
 
 jobs:
   mac:
-    if: inputs.driver == ''
+    if: inputs.driver == '' && inputs.mac
     runs-on: xcode-27
     timeout-minutes: 90
     steps:
