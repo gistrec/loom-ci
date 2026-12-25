@@ -450,8 +450,8 @@ final class Flow {
     }
 }
 
-func flow(_ name: String, _ steps: [String], used: Int = 0, first: Bool = false, _ make: @escaping () throws -> Flow) -> Workload {
-    Workload(name, iterations: 4) {
+func flow(_ steps: [String], used: Int = 0, first: Bool = false, _ make: @escaping () throws -> Flow) -> () throws -> (Int) throws -> [LoomLayoutSession] {
+    return {
         let flow = try make()
         for _ in 0..<2 { _ = flow.run([String](repeating: flow.usual, count: used)) }
         for _ in 0..<3 { _ = flow.run(steps) }
@@ -459,8 +459,19 @@ func flow(_ name: String, _ steps: [String], used: Int = 0, first: Bool = false,
             if first { LoomDocumentCache.purge() }
             return flow.run(steps)
         }
-    } digest: { Flow.add($0, &$1) }
+    }
 }
+
+func again(_ doc: Doc) -> () throws -> (Int) throws -> LoomLayoutSession {
+    return {
+        let ready = try Ready(doc)
+        let document = try ready.document()
+        for _ in 0..<2 { _ = ready.open(document) }
+        return { _ in ready.open(document) }
+    }
+}
+
+func look(_ session: LoomLayoutSession, _ digest: inout Digest) { scan(session.runtime.root, &digest) }
 
 /// `hash` runs come after all counting: keep the profiles of the base for a closer look.
 func keepProfiles() {
@@ -530,21 +541,31 @@ if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "hash" { keepPr
 let chat = { try Flow([("chat-screen", "ChatUI"), ("history", "ChatUI")], more: [("chat-letter", "ChatUI"), ("chat-later-letter", "ChatUI"), ("chat-in-use", "ChatUI")]) }
 let find = { try Flow([("search", "ChatListUI")], more: [("search-letters", "ChatListUI"), ("search-rows", "ChatListUI")]) }
 
-try count(docs.flatMap { doc in
-    [Workload("again-" + doc.id, iterations: 4) {
-        let ready = try Ready(doc)
-        let document = try ready.document()
-        for _ in 0..<2 { _ = ready.open(document) }
-        return { _ in ready.open(document) }
-    } digest: { scan($0.runtime.root, &$1) }]
-} + [
-    flow("chat-open", [], chat),
-    flow("chat-open-and-letter", ["chat-letter"], chat),
-    flow("chat-open-and-ten-letters", ["chat-letter"] + [String](repeating: "chat-later-letter", count: 9), chat),
-    flow("chat-open-in-an-empty-cache", [], first: true, chat),
-    flow("chat-open-after-use", [], used: 30, chat),
-    flow("chat-open-and-letter-after-use", ["chat-letter"], used: 30, chat),
-    flow("chat-open-and-ten-letters-after-use", ["chat-letter"] + [String](repeating: "chat-later-letter", count: 9), used: 30, chat),
-    flow("search-open", [], find),
-    flow("search-open-and-rows", ["search-rows"], find),
+let doc = Dictionary(uniqueKeysWithValues: docs.map { ($0.id, $0) })
+
+try count([
+    Workload("again-chatlist", iterations: 4, again(doc["chatlist"]!), digest: look),
+    Workload("again-history", iterations: 4, again(doc["history"]!), digest: look),
+    Workload("again-chat-screen", iterations: 4, again(doc["chat-screen"]!), digest: look),
+    Workload("again-message-menu", iterations: 4, again(doc["message-menu"]!), digest: look),
+    Workload("again-search", iterations: 4, again(doc["search"]!), digest: look),
+    Workload("again-reactions", iterations: 4, again(doc["reactions"]!), digest: look),
+    Workload("again-profile", iterations: 4, again(doc["profile"]!), digest: look),
+    Workload("again-settings", iterations: 4, again(doc["settings"]!), digest: look),
+    Workload("again-contacts", iterations: 4, again(doc["contacts"]!), digest: look),
+    Workload("again-share", iterations: 4, again(doc["share"]!), digest: look),
+    Workload("again-emoji", iterations: 4, again(doc["emoji"]!), digest: look),
+    Workload("again-gifs", iterations: 4, again(doc["gifs"]!), digest: look),
+    Workload("again-sticker-set", iterations: 4, again(doc["sticker-set"]!), digest: look),
+    Workload("again-notifications", iterations: 4, again(doc["notifications"]!), digest: look),
+    Workload("again-gallery", iterations: 4, again(doc["gallery"]!), digest: look),
+    Workload("chat-open", iterations: 4, flow([], chat), digest: Flow.add),
+    Workload("chat-open-and-letter", iterations: 4, flow(["chat-letter"], chat), digest: Flow.add),
+    Workload("chat-open-and-ten-letters", iterations: 4, flow(["chat-letter"] + [String](repeating: "chat-later-letter", count: 9), chat), digest: Flow.add),
+    Workload("chat-open-in-an-empty-cache", iterations: 4, flow([], first: true, chat), digest: Flow.add),
+    Workload("chat-open-after-use", iterations: 4, flow([], used: 30, chat), digest: Flow.add),
+    Workload("chat-open-and-letter-after-use", iterations: 4, flow(["chat-letter"], used: 30, chat), digest: Flow.add),
+    Workload("chat-open-and-ten-letters-after-use", iterations: 4, flow(["chat-letter"] + [String](repeating: "chat-later-letter", count: 9), used: 30, chat), digest: Flow.add),
+    Workload("search-open", iterations: 4, flow([], find), digest: Flow.add),
+    Workload("search-open-and-rows", iterations: 4, flow(["search-rows"], find), digest: Flow.add),
 ])
