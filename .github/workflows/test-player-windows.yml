@@ -2,7 +2,7 @@ name: test-player-windows
 
 on:
   push:
-    branches: [test-player-windows]
+    branches: [test-player-windows-2]
 
 permissions:
   contents: read
@@ -94,6 +94,11 @@ jobs:
           path: ${{ env.W }}/e
           key: ${{ needs.engine.outputs.key }}
           fail-on-cache-miss: true
+      - name: Take the line that has landed on beta (#3860) and is not on loom yet
+        run: |
+          f="$W/t/packages/TelegramMedia/Tests/TelegramMediaTests/MediaFetchPolicy/MediaFetchPolicyTests.swift"
+          sed -i 's/usleep(UInt32(round % 100) \* 10)/Thread.sleep(forTimeInterval: TimeInterval(round % 100) * 0.000_01)/' "$f"
+          grep -n 'Thread.sleep(forTimeInterval: TimeInterval(round' "$f"
       - env:
           PACKAGES: ${{ matrix.packages }}
           PYTHONUTF8: "1"
