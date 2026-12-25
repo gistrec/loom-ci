@@ -1,63 +1,15 @@
-name: check-windows
-run-name: ${{ inputs.id || 'check-windows' }}
+name: test-player-windows
 
 on:
-  workflow_dispatch:
-    inputs:
-      id:
-        required: true
-      repo:
-        type: choice
-        default: TelegramMessenger/telegram-macos
-        options: [TelegramMessenger/telegram-macos, gistrec/telegram-macos]
-      commit:
-        description: Full hash of a telegram-macos commit
-        required: true
-      packages:
-        description: Package names separated by spaces, empty for every package of tools/lint-linux.baseline.json
-        default: ""
-      swift:
-        description: The version of isolated-parsers-windows.yml is 6.4.4
-        default: 6.4.4
-      suites:
-        description: Suites of tools/test-linux-parsers separated by spaces, "all" for every one upstream runs on Windows
-        default: ""
-      native:
-        description: Link the Rust library of the engine into the tests by hand
-        type: boolean
-        default: false
-      strict:
-        description: Fail the summary job unless every package builds whole and passes its tests
-        type: boolean
-        default: false
-      isolated:
-        description: Run every test in a process of its own, so that a crash does not hide the tests after it
-        type: boolean
-        default: false
-      modules:
-        description: Also compile every recorded module on its own, as tools/lint-linux does for Linux
-        type: boolean
-        default: true
-      probes:
-        description: Only compile the modules, with stand-ins for the lower ones that fail, to see what fails above them
-        type: boolean
-        default: false
-      crlf:
-        description: Git for Windows checks files out with CRLF line ends by default, "false" keeps LF
-        type: choice
-        default: "true"
-        options: ["true", "false"]
-  # A workflow outside the default branch can only be started by hand once it has run. This push does that with four packages.
   push:
-    branches: [check-windows]
-    paths: [.github/workflows/check-windows.yml, check_windows.py, check_modules.py]
+    branches: [test-player-windows]
 
 permissions:
   contents: read
 
 env:
-  REPO: ${{ inputs.repo || 'TelegramMessenger/telegram-macos' }}
-  COMMIT: ${{ inputs.commit || '2aef8245c8bf724b44696c3b70e014b6720dc2be' }}
+  REPO: gistrec/telegram-macos
+  COMMIT: 43cbd92965388b505921f07d184c0d5836889bfc
   SWIFT: ${{ inputs.swift || '6.4.4' }}
   CRLF: ${{ inputs.crlf || 'true' }}
 
@@ -77,7 +29,7 @@ jobs:
           persist-credentials: false
       - id: plan
         env:
-          PACKAGES: ${{ github.event_name == 'push' && 'FoundationUtils Strings NumberPluralization TelegramLinks' || inputs.packages }}
+          PACKAGES: TelegramMedia
         run: python3 check_windows.py plan | tee -a "$GITHUB_OUTPUT"
 
   engine:

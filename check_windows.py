@@ -122,7 +122,7 @@ def ios_folders():
     if ios.is_dir():
         ios.rmdir()
     run(["git", "clone", "--quiet", "--depth", "1", "--filter=blob:none", "--sparse", "--branch", IOS_BRANCH, IOS_URL, str(ios)], tries=3)
-    run(["git", "sparse-checkout", "set", *IOS_FOLDERS], ios, 3)
+    run(["git", "sparse-checkout", "set", *IOS_FOLDERS, "submodules/MediaPlayer"], ios, 3)
 
 
 def engine():
