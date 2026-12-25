@@ -1,0 +1,35 @@
+name: test-studio-mac
+on:
+  push:
+    branches: [test-studio-mac-2]
+permissions:
+  contents: read
+  actions: read
+env:
+  ID: test-studio-mac
+  BASE_SHA: 1aa86d958bf899037041cbbb8f14bb383beb907a
+  HEAD_SHA: 45ff3440fb6b03e18814b2db8f2aff7d2e980c60
+  PACKAGE: AssistantStudio
+  SYSTEM: linux
+  BREAKAGE: ""
+jobs:
+  mac:
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: native-chat-1f84c768232c86044178
+          run-id: 51724467766
+          github-token: ${{ github.token }}
+          path: artifact/libraries
+      - run: python3 -u check_package.py libraries
+      - run: python3 -u check_package.py mac
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: part-mac
+          path: out/
