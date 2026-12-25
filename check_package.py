@@ -738,6 +738,21 @@ def linux_side(tree, label, engine_folder, environment):
     return side
 
 
+CALL_HEADER = "packages/TelegramCallsCore/Sources/CCallEngine/include/call_engine.h"
+
+
+def stand_in_for_calls(tree):
+    """An empty libcall_engine.so, so that packages that only link the calls can be tested. Every function returns zero; no call works with it."""
+    names = sorted(set(re.findall(r"^CALL_ENGINE_API .*?\b(call_engine_\w+)\(", (tree.root / CALL_HEADER).read_text(), re.M)))
+    if not names:
+        raise SystemExit("check: the header of the call engine names no function")
+    source = pathlib.Path("call_engine_stand_in.c")
+    source.write_text("".join(f"long {name}(void) {{ return 0; }}\n" for name in names))
+    folder = check.run(["gcc", "-print-multiarch"]).stdout.strip()
+    check.run(["gcc", "-shared", "-fPIC", "-Wl,-soname,libcall_engine.so", "-o", f"/usr/lib/{folder}/libcall_engine.so", str(source)])
+    return len(names)
+
+
 def linux(part, tree):
     if sys.platform != "linux":
         raise SystemExit("check: this job needs Linux")
@@ -754,6 +769,7 @@ def linux(part, tree):
             part.data["telegram_ios"] = tree.ios()
         if label == "head":
             tree.damage()
+        part.data["call_engine_stand_in"] = stand_in_for_calls(tree)
         sides[label] = linux_side(tree, label, engine_folder, environment)
         part.data.update({f"{label}_{key}" if label == "base" or key == "suite" else key: value for key, value in sides[label].items()})
         part.write()
