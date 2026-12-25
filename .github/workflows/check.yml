@@ -25,6 +25,10 @@ on:
       linux:
         type: boolean
         default: false
+      mac:
+        description: Off repeats only the Linux part
+        type: boolean
+        default: true
       native:
         description: Native libraries for a telegram-macos package that depends on SharedCore
         type: choice
@@ -45,6 +49,7 @@ env:
 
 jobs:
   mac:
+    if: inputs.mac
     runs-on: xcode-27
     timeout-minutes: 90
     steps:

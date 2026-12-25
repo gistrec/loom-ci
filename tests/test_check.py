@@ -1,3 +1,4 @@
+import gzip
 import pathlib
 import sys
 import tempfile
@@ -26,6 +27,14 @@ class ParseTests(unittest.TestCase):
         text = "◇ Test ranges() started.\n✔ Test ranges() passed after 0.001 seconds.\n✘ Test other() failed after 0.1 seconds with 1 issue.\n✘ Test run with 2 tests failed after 0.1 seconds.\n"
         result = check.parse_tests(text, 1)
         self.assertEqual((result["passed"], result["failed"]), (["ranges()"], ["other()"]))
+
+    def test_a_run_of_swift_testing_is_no_test(self):
+        begun, ended = "◇ Test run started.\n", "✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.\n"
+        case = "Test Case 'A.testX' passed (0.1 seconds)\n"
+        self.assertEqual(check.parse_tests(case + begun + ended + begun + ended, 0), {"exit": 0, "passed": ["A.testX"], "failed": [], "skipped": []})
+        self.assertEqual(check.parse_tests(case + begun + ended + begun, 0)["failed"], [check.PROCESS])
+        self.assertEqual(check.parse_tests("Test Case 'A.testY' failed (0.1 seconds)\n" + begun, 1)["failed"], ["A.testY", check.PROCESS])
+        self.assertEqual(check.parse_tests("◇ Test run() started.\n✔ Test run() passed after 0.001 seconds.\n", 0)["passed"], ["run()"])
 
     def test_crash_blames_the_unfinished_test(self):
         text = "Test Case 'A.testX' passed (0.1 seconds)\nTest Case 'A.testY' started at now\nFatal error: overflow\n"
@@ -63,6 +72,17 @@ class WholePackageTests(unittest.TestCase):
                 check.require_all(self.found(code, passed=[*self.LISTED, "C.testNew"]), self.LISTED)
         with self.assertRaises(SystemExit):
             check.require_all(self.found(0, passed=["A.testX", "A.testY"]), self.LISTED)
+
+    def test_two_hosted_runs_of_platform_services(self):
+        for run, passed in ((51811949584, 2549), (51811956416, 2557)):
+            with self.subTest(run=run):
+                listing, log = (gzip.decompress((pathlib.Path(__file__).parent / f"runs/{run}-{name}.log.gz").read_bytes()).decode() for name in ("green-list", "green"))
+                listed = check.listed_tests(listing)
+                found = check.require_all(check.parse_tests(log, 0), listed)
+                self.assertEqual((len(listed), len(found["passed"]), found["failed"], len(found["skipped"])), (passed + 9, passed, [], 9))
+                cut = log[:log.index("Test Suite 'All tests' passed")]
+                with self.assertRaises(SystemExit):
+                    check.require_all(check.parse_tests(cut, 0), listed)
 
     def test_a_target_that_never_started_does_not_hide_behind_a_failure(self):
         self.assertEqual(check.require_all(self.found(1, passed=["A.testX"], failed=["A.testY"]), self.LISTED)["failed"], ["A.testY", check.PROCESS])

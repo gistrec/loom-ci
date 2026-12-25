@@ -19,7 +19,8 @@ import native
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 XCTEST = re.compile(r"Test Case '(?:-\[(?:\w+\.)?(\w+) (\w+)\]|(?:\w+\.)?(\w+)\.(\w+))' (started|passed|failed|skipped)")
-SWIFT_TESTING = re.compile(r"^\S+\s+Test (?!run with |Case |Suite )(.+?) (started|passed|failed|skipped)\b")
+SWIFT_TESTING = re.compile(r"^\S+\s+Test (?!run with |run started\.|Case |Suite )(.+?) (started|passed|failed|skipped)\b")
+SWIFT_TESTING_RUN = re.compile(r"^\S+\s+Test run (?:(started)\.|with \d+ tests?\b.* (?:passed|failed)\b)", re.M)
 SHA = re.compile(r"[0-9a-f]{40}")
 REPOS = {"gistrec/Loom": "TelegramMessenger/Loom", "gistrec/telegram-macos": "TelegramMessenger/telegram-macos"}
 PROCESS = "<process>"
@@ -28,8 +29,8 @@ UNSAFE_SCRIPT = "scripts/unsafe-diff.sh"
 
 def parse_tests(text, exit_code):
     """Outcomes by test name. A test that started and never ended crashed."""
-    last = {}
-    for line in ANSI.sub("", text).splitlines():
+    last, text = {}, ANSI.sub("", text)
+    for line in text.splitlines():
         match = XCTEST.search(line)
         if match:
             name = f"{match[1] or match[3]}.{match[2] or match[4]}"
@@ -44,7 +45,8 @@ def parse_tests(text, exit_code):
     result = {"exit": exit_code, "passed": [], "failed": [], "skipped": []}
     for name, outcome in sorted(last.items()):
         result["failed" if outcome == "started" else outcome].append(name)
-    if exit_code != 0 and not result["failed"]:
+    runs = [match[1] for match in SWIFT_TESTING_RUN.finditer(text)]
+    if exit_code != 0 and not result["failed"] or runs.count("started") > runs.count(None):
         result["failed"].append(PROCESS)
     return result
 
