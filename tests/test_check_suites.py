@@ -18,7 +18,7 @@ ERROR = "/x/source/packages/Demo/Tests/A.swift:3:8: error: cannot find 'fade' in
 
 class ValueTests(unittest.TestCase):
     def test_the_inputs(self):
-        for changes, expected in (({}, ["base", "head"]), ({"MAC": "true"}, ["base", "head"]), ({"RED_SHA": "c" * 40}, ["red"]), ({"MUTANT_SHA": "d" * 40}, ["mutant"]), ({"RED_SHA": "c" * 40, "MUTANT_SHA": "d" * 40}, ["red", "mutant"])):
+        for changes, expected in (({}, ["base", "head"]), ({"MAC": "true"}, ["base", "head"]), ({"RED_SHA": "c" * 40}, ["head", "red"]), ({"MUTANT_SHA": "d" * 40}, ["head", "mutant"]), ({"RED_SHA": "c" * 40, "MUTANT_SHA": "d" * 40}, ["head", "red", "mutant"])):
             self.assertEqual(cs.sides(cs.read_values({**GOOD, **changes})), expected)
         for changes in ({"BASE_SHA": ""}, {"HEAD_SHA": "b" * 39}, {"HEAD_SHA": "a" * 40}, {"RED_SHA": "main"}, {"RED_SHA": "b" * 40}, {"RED_SHA": "c" * 40, "MUTANT_SHA": "c" * 40}, {"PACKAGE": "../x"}, {"PACKAGE": ""}, {"MAC": ""}, {"MAC": "true", "RED_SHA": "c" * 40},
                         {"MAC": "true", "MUTANT_SHA": "c" * 40}):
@@ -79,9 +79,9 @@ class RunTests(unittest.TestCase):
 
         with mock.patch.object(cp, "run_suite", suite), mock.patch.object(cs.check, "run", lambda *a, **k: types.SimpleNamespace(stdout="Swift 6\n")):
             cs.run_sides(part, tree, lambda label: ((label,), {}))
-        self.assertEqual(asked, [("red", ("red",), {}, True), ("mutant", ("mutant",), {}, True)])
+        self.assertEqual(asked, [(side, (side,), {}, True) for side in ("head", "red", "mutant")])
         kept = json.loads((self.out / "linux.json").read_text())
-        self.assertEqual([suite["build_exit"] for suite in kept["sides"].values()], [1, 0])
+        self.assertEqual([suite["build_exit"] for suite in kept["sides"].values()], [0, 1, 0])
         self.assertEqual(kept["sides"]["mutant"]["targets"]["T"]["failed_twice"], [])
         self.assertFalse(pathlib.Path("build-red").exists())
 
@@ -94,6 +94,33 @@ class RunTests(unittest.TestCase):
         first.write_text("Test Case '-[DemoTests.T a]' failed (0.1 seconds).\n")
         self.assertEqual(cs.failed_twice({"failed": ["T.a"], "exits": [1, 1]}, first, again), ["T.a"])
         self.assertEqual(cs.failed_twice({"failed": []}, self.out / "none.log", self.out / "none.log"), [])
+
+    def test_one_empty_call_engine_for_all_sides(self):
+        values = cs.read_values({**GOOD, "RED_SHA": "c" * 40})
+        header = "#define CALL_ENGINE_API\nCALL_ENGINE_API CallEngineID call_engine_call(int a);\nCALL_ENGINE_API void call_engine_start(int a);\n// call_engine_old()\n"
+        ran = []
+
+        def tree(package="Demo", marks=("1", "1"), text=header):
+            blobs = dict(zip((values["base"], values["head"]), marks))
+            return types.SimpleNamespace(values={**values, "package": package}, out=self.out, package=self.out, clone=lambda: {}, checkout=lambda label: None, submodules=lambda without: [], ios=lambda: {},
+                                         git=lambda command, place: text if command == "show" else blobs.get(place.partition(":")[0], "x"))
+
+        def run(links, **more):
+            place = tree(**more)
+            part = cp.Part("linux", values, self.out)
+            answers = lambda command, **k: types.SimpleNamespace(stdout='"path" : "/x/source/packages/TelegramCallsCore"' if links and command[0] == "swift" else "multi\n") if not ran.append(command) else None
+            with mock.patch.object(cs.sys, "platform", "linux"), mock.patch.object(cp, "unpack_engine", lambda: "engine"), mock.patch.object(cs.check, "run", answers), mock.patch.object(cs, "run_sides", lambda part, tree, prepare: [prepare(label) for label in cs.sides(tree.values)]):
+                cs.linux(part, place)
+            return part.data
+
+        data = run(True)
+        self.assertEqual((data["call_engine_stand_in"]["functions"], data["links_calls"]), (2, {"head": True, "red": True}))
+        self.assertEqual(pathlib.Path("call_engine_stand_in.c").read_text(), "long call_engine_call(void) { return 0; }\nlong call_engine_start(void) { return 0; }\n")
+        self.assertEqual(sum("-shared" in command for command in ran), 1)
+        self.assertEqual((run(False)["call_engine_stand_in"], sum("-shared" in command for command in ran)), (None, 1))
+        for more in ({"package": "TelegramCallsCore"}, {"marks": ("1", "2")}, {"text": "none"}):
+            with self.assertRaises(SystemExit, msg=more):
+                run(True, **more)
 
     def test_a_submodule_that_does_not_arrive_stops_the_run(self):
         values = cs.read_values({**GOOD, "RED_SHA": "c" * 40})

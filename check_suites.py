@@ -4,9 +4,10 @@
 One command per job: `engine`, `native`, `linux`, `mac`. `libraries` unpacks the native libraries for `mac`.
 Reads BASE_SHA, HEAD_SHA, RED_SHA, MUTANT_SHA, PACKAGE and MAC from the environment.
 
-With RED_SHA or MUTANT_SHA the tests run on those commits, which must lie on top of the head. Without them they run on the base and the head.
+With RED_SHA or MUTANT_SHA the tests run on the head and on those commits, which must lie on top of it. Without them they run on the base and the head.
 This script judges nothing: a failed test or a file that does not compile is a result, and the job is green. It is red when it does not know what happened.
 """
+import hashlib
 import os
 import pathlib
 import platform
@@ -32,7 +33,7 @@ def read_values(environment):
 
 
 def sides(values):
-    return [key for key in ("red", "mutant") if values[key]] or ["base", "head"]
+    return ["head", *(key for key in ("red", "mutant") if values[key])] if values["red"] or values["mutant"] else ["base", "head"]
 
 
 class Tree(cp.Tree):
@@ -81,10 +82,33 @@ def run_sides(part, tree, prepare):
     part.data["swift"] = check.run(["swift", "--version"]).stdout.strip().splitlines()[0]
 
 
+CALLS = "TelegramCallsCore"
+CALL_HEADER = f"packages/{CALLS}/Sources/CCallEngine/include/call_engine.h"
+
+
+def stand_in_for_calls(tree):
+    """An empty libcall_engine.so, so that the tests of packages that only link the calls can run. Every function returns zero, so no call works.
+
+    One library for all sides, made from the header of the base."""
+    if tree.git("rev-parse", f"{tree.values['base']}:{CALL_HEADER}") != tree.git("rev-parse", f"{tree.values['head']}:{CALL_HEADER}"):
+        raise SystemExit("check: the commit changes the header of the call engine, and one empty library can't stand in for both")
+    names = sorted(set(re.findall(r"^CALL_ENGINE_API .*?\b(call_engine_\w+)\(", tree.git("show", f"{tree.values['base']}:{CALL_HEADER}"), re.M)))
+    if not names:
+        raise SystemExit("check: the header of the call engine names no function")
+    text = "".join(f"long {name}(void) {{ return 0; }}\n" for name in names)
+    source = pathlib.Path("call_engine_stand_in.c")
+    source.write_text(text)
+    folder = check.run(["gcc", "-print-multiarch"]).stdout.strip()
+    check.run(["gcc", "-shared", "-fPIC", "-Wl,-soname,libcall_engine.so", "-o", f"/usr/lib/{folder}/libcall_engine.so", str(source)])
+    return {"functions": len(names), "sha256": hashlib.sha256(text.encode()).hexdigest()}
+
+
 def linux(part, tree):
     if sys.platform != "linux":
         raise SystemExit("check: this job needs Linux")
-    part.data.update(tree.clone(), absent={}, uses_engine={})
+    if tree.values["package"] == CALLS:
+        raise SystemExit("check: the tests of the calls need the real call engine, which nothing builds here")
+    part.data.update(tree.clone(), absent={}, uses_engine={}, links_calls={}, call_engine_stand_in=None)
     folder = cp.unpack_engine()
     environment = {**os.environ, "TELEGRAM_ENGINE": str(folder)}
 
@@ -98,6 +122,9 @@ def linux(part, tree):
             part.data["telegram_ios"] = tree.ios()
         found = check.run(["swift", "package", "--package-path", str(tree.package), "--scratch-path", str(pathlib.Path(f"build-{label}").resolve()), "show-dependencies", "--format", "json"], env=environment).stdout
         part.data["uses_engine"][label] = str(folder) in found
+        part.data["links_calls"][label] = f"/packages/{CALLS}\"" in found
+        if part.data["links_calls"][label] and not part.data["call_engine_stand_in"]:
+            part.data["call_engine_stand_in"] = stand_in_for_calls(tree)
         if not part.data["uses_engine"][label]:
             return (), environment
         return (), {**environment, "LD_LIBRARY_PATH": ":".join(filter(None, [str(cp.native_engine(folder)), environment.get("LD_LIBRARY_PATH")]))}
