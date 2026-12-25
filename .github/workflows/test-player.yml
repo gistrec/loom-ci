@@ -1,0 +1,61 @@
+name: test-player
+on:
+  push:
+    branches: [test-player-linux]
+permissions:
+  contents: read
+  actions: read
+env:
+  ID: test-player
+  BASE_SHA: 55e0b7df9be60cf5ad952edbb1186e0f967ba872
+  HEAD_SHA: 43cbd92965388b505921f07d184c0d5836889bfc
+  PACKAGE: TelegramMedia
+  SYSTEM: linux
+  BREAKAGE: ""
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: apt-get update -qq && apt-get install -y -qq python3 curl unzip zstd xz-utils ca-certificates patch
+      - run: git config --global --add safe.directory '*'
+      - run: python3 -u check_package.py engine
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: engine
+          path: out/engine.tar.gz
+          compression-level: 0
+          retention-days: 3
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: part-engine
+          path: |
+            out/*.json
+            out/*.log
+
+  linux:
+    needs: engine
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: apt-get update -qq && apt-get install -y -qq python3 curl ca-certificates gcc g++ make nasm pkg-config libasound2-dev zlib1g-dev
+      - run: git config --global --add safe.directory '*'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: engine
+          path: artifact/engine
+      - run: python3 -u check_package.py linux
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: part-linux
+          path: out/
