@@ -252,7 +252,11 @@ def lint_verdict(part, package, base, head, system="linux"):
         if wrong:
             record("baseline_total", f"{BASELINE} of the {side['label']} says {wrong[0]} modules and lists {wrong[1]}; {TOOL} refuses such a file. The other checks here ran on a copy with the right number")
     known = drift(base["baseline"], base["generated"])
-    for text in sorted(drift(head["baseline"], head["generated"])):
+    # Upstream records new modules late, and its tool accepts that. Only the checked package must be recorded in full.
+    late = {text for text in known if text.endswith(" is not recorded") and not text.startswith((f"module {package}/", f"package {package} "))}
+    found = drift(head["baseline"], head["generated"])
+    part.data["unrecorded_on_base"] = sorted(text.removesuffix(" is not recorded") for text in found & late)
+    for text in sorted(found - late):
         (part.upstream if text in known else part.error)("baseline_content", text + (" (the base has the same fault)" if text in known else ""))
 
     before, after = package_state(base["report"], package), package_state(head["report"], package)

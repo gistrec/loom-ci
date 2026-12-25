@@ -62,11 +62,39 @@ class LintTests(PartCase):
         self.judge(head=side("head", self.OLD, self.NEW, Demo={"A": "passed", "B": "passed"}, Other={"X": "passed"}))
         self.assertEqual([row["text"] for row in self.part.data["errors"]], ["module Demo/B is not recorded", "package Demo is not recorded"])
 
-    def test_drift_that_the_base_has_too_is_upstream(self):
-        grown = baseline(Demo=["A"], Other=["X", "Y"])
-        both = baseline(packages=["Demo"], Demo=["A", "B"], Other=["X", "Y"])
-        self.judge(side("base", self.OLD, grown, Demo={"A": "passed", "B": "failed"}, Other={"X": "passed"}), side("head", self.NEW, both, Demo={"A": "passed", "B": "passed"}, Other={"X": "passed"}))
-        self.assertEqual((self.codes(), self.codes("upstream")), ([], ["baseline_content"]))
+    BASE_STATES, HEAD_STATES = dict(Demo={"A": "passed", "B": "failed"}, Other={"X": "passed"}), dict(Demo={"A": "passed", "B": "passed"}, Other={"X": "passed"})
+
+    def drifted(self, base_text, base_generated, head_text, head_generated, head_states=None):
+        """The codes when both sides may have a baseline that is not what --update-baseline writes."""
+        self.judge(side("base", base_text, base_generated, **self.BASE_STATES), side("head", head_text, head_generated, **(head_states or self.HEAD_STATES)))
+        return self.codes(), self.codes("upstream"), self.part.data["unrecorded_on_base"]
+
+    def test_what_both_sides_have_not_recorded_is_only_reported(self):
+        base, head = baseline(packages=["Other"], Demo=["A"], Other=["X", "Y"]), baseline(packages=["Demo", "Other"], Demo=["A", "B"], Other=["X", "Y"])
+        self.assertEqual(self.drifted(self.OLD, base, self.NEW, head), ([], [], ["module Other/Y", "package Other"]))
+
+    def test_late_records_do_not_hide_a_wrong_total(self):
+        base, head = baseline(Demo=["A"], Other=["X", "Y"]), baseline(packages=["Demo"], Demo=["A", "B"], Other=["X", "Y"])
+        self.assertEqual(self.drifted(baseline(9, Demo=["A"], Other=["X"]), base, baseline(9, ["Demo"], Demo=["A", "B"], Other=["X"]), head), (["baseline_total"], ["baseline_total"], ["module Other/Y"]))
+
+    def test_late_records_do_not_hide_a_broken_or_deleted_module(self):
+        base, head = baseline(Demo=["A"], Other=["X", "Y"]), baseline(packages=["Demo"], Demo=["A", "B"], Other=["X", "Y"])
+        for state in ({"X": "failed"}, {}):
+            self.part.data["errors"].clear()
+            self.assertEqual(self.drifted(self.OLD, base, self.NEW, head, {**self.HEAD_STATES, "Other": state}), (["recorded_module"], [], ["module Other/Y"]))
+
+    def test_another_layout_on_both_sides_is_red(self):
+        self.assertEqual(self.drifted(json.dumps(json.loads(self.OLD)), self.OLD, json.dumps(json.loads(self.NEW)), self.NEW), ([], ["baseline_content"], []))
+
+    def test_what_only_the_head_forgot_is_red(self):
+        base, head = baseline(Demo=["A"], Other=["X", "Y"]), baseline(packages=["Demo"], Demo=["A", "B"], Other=["X", "Y", "Z"])
+        self.assertEqual(self.drifted(self.OLD, base, self.NEW, head), (["baseline_content"], [], ["module Other/Y"]))
+        self.assertEqual([row["text"] for row in self.part.data["errors"]], ["module Other/Z is not recorded"])
+
+    def test_the_checked_package_must_be_recorded_even_when_the_base_forgot_it(self):
+        grown = baseline(packages=["Demo"], Demo=["A", "B"], Other=["X"])
+        self.assertEqual(self.drifted(self.OLD, grown, self.OLD, grown), ([], ["baseline_content"], []))
+        self.assertEqual([row["text"].split(" (")[0] for row in self.part.data["upstream"]], ["module Demo/B is not recorded", "package Demo is not recorded"])
 
     def test_other_layout_of_the_same_list(self):
         self.assertTrue(cp.drift(self.NEW, json.dumps(json.loads(self.NEW))))

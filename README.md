@@ -51,6 +51,7 @@ The artifact `result-check-package` holds `result.json`. Its `verdict` is `pass`
 
 - `errors` are faults of the head or of the run itself, for example a job that stopped or left no result. One is enough for `fail`.
 - `upstream` lists faults that the base already has, such as a wrong `total` in `tools/lint-linux.baseline.json`. Such a run is red too. The other lint checks then use a copy with the right number.
+- `jobs.lint.unrecorded_on_base` lists modules and packages that compile and that neither commit has recorded. Upstream records them late, so they are only reported, unless they belong to the checked package.
 
 `proof` says what the base lacked on Linux:
 
