@@ -657,7 +657,10 @@ def base_proof(package, changed, base, head):
 
 def linux_verdict(part, package, changed, base, head, system="linux"):
     """The head must be whole. The base must not be, for a reason in the code; for a port to Windows it must be whole too."""
-    for name in head["targets"]["missing"]:
+    # A port to Windows must lose nothing on Linux. What the base lacks there too is only reported.
+    lacking = set(base["targets"]["missing"]) if system == "windows" else set()
+    part.data["missing_on_both"] = sorted(lacking & set(head["targets"]["missing"]))
+    for name in sorted(set(head["targets"]["missing"]) - lacking):
         part.error("no_linux_target", f"SwiftPM has no target {name} on Linux, so it is neither built nor linked there")
     suite, linked = head["suite"], head["link"]
     if head["stopped_at"]:

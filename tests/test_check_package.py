@@ -268,6 +268,13 @@ class LinuxTests(PartCase):
         self.assertEqual(self.judge(broken(OWN), system="windows")[2], ["not_complete_yet"])
         self.assertEqual(self.judge(broken(), system="windows")[2], ["base_unclear"])
 
+    def test_a_port_to_windows_may_lack_on_linux_only_what_the_base_lacks(self):
+        self.assertEqual(self.judge(linux(missing=["DemoUI"]), linux(missing=["DemoUI"]), system="windows"), ("whole", [], []))
+        self.assertEqual(self.part.data["missing_on_both"], ["DemoUI"])
+        self.assertEqual(self.judge(linux(missing=["DemoUI"]), linux(missing=["DemoUI", "New"]), system="windows")[2], ["no_linux_target"])
+        self.assertEqual(self.judge(WHOLE, linux(missing=["DemoUI"]), system="windows")[2], ["no_linux_target"])
+        self.assertEqual(self.judge(linux(missing=["DemoUI"]), linux(missing=["DemoUI"]))[2], ["already_complete", "no_linux_target"])
+
     def test_a_test_that_disappears(self):
         self.assertEqual(self.judge(linux(suite(DemoTests={"passed": ["S.a", "S.old"]}), missing=["DemoUI"]))[2], ["disappeared"])
 
