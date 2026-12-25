@@ -1,0 +1,296 @@
+shader giftDropBody """
+float giftHash(float2 v) {
+    float2 p = fract(v * float2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+float giftNoise(float2 p) {
+    float2 i = floor(p);
+    float2 f = fract(p);
+    float2 w = f * f * (3.0 - 2.0 * f);
+    return mix(mix(giftHash(i), giftHash(i + float2(1.0, 0.0)), w.x), mix(giftHash(i + float2(0.0, 1.0)), giftHash(i + float2(1.0, 1.0)), w.x), w.y);
+}
+float giftClouds(float2 v) {
+    float2 p = v;
+    float sum = 0.0;
+    float amp = 0.5;
+    for (int k = 0; k < 3; k++) {
+        sum += amp * giftNoise(p);
+        p = float2(1.6 * p.x - 1.2 * p.y, 1.2 * p.x + 1.6 * p.y) + float2(1.7, 9.2);
+        amp *= 0.5;
+    }
+    return sum;
+}
+float4 giftDrop(float2 q, float radius, float flow, float wobble, float2 pull, float2 squash) {
+    float pullLength = length(pull);
+    float2 way = pullLength > 0.01 ? pull / pullLength : float2(1.0, 0.0);
+    float2 side = float2(-way.y, way.x);
+    float st = min(pullLength / radius, 0.8);
+    float along = 1.0 + 0.7 * st;
+    float across = 1.0 + 0.3 * st;
+    float ur = (dot(q, way) - 0.45 * pullLength) / radius / along;
+    ur -= 0.12 * st * ur * ur;
+    float vr = dot(q, side) / radius * across;
+    float2 p = (ur * way + vr * side) * radius;
+    float ju = (1.0 - 0.24 * st * ur) / along;
+    float dent = length(squash);
+    if (dent > 0.001) {
+        float2 toward = squash / dent;
+        float bump = smoothstep(0.2, 1.0, dot(p, toward) / radius);
+        p += toward * radius * dent * (1.6 * bump) - p * dent * 0.25;
+    }
+    float len = length(p);
+    float a = atan2(p.y, p.x);
+    float r = radius * (1.0 + wobble * (0.050 * sin(2.0 * a + 0.90 * flow) + 0.032 * sin(3.0 * a - 1.30 * flow + 1.0) + 0.008 * sin(4.0 * a + 1.70 * flow + 2.0)));
+    float2 n = len > 0.001 ? p / len : float2(0.0, -1.0);
+    float grad = max(length(float2(dot(n, way) * ju, dot(n, side) * across)), 0.3);
+    return float4(p, (len - r) / grad, r);
+}
+float giftCoverage(float d) {
+    float width = max(fwidth(d), 0.0001);
+    return 1.0 - smoothstep(-width, width, d);
+}
+float4 giftSmoke(float2 p, float radius, float flow, float rho, float3 tint) {
+    float2 uv = p / radius;
+    float drift = flow * 0.35;
+    float2 warp = float2(giftClouds(uv * 1.7 + float2(0.0, drift)), giftClouds(uv * 1.7 + float2(5.2, -drift)));
+    float cloud = smoothstep(0.35, 0.80, giftClouds(uv * 2.2 + warp * 1.5 - drift * 0.6));
+    float3 color = mix(tint, mix(tint, float3(1.0), 0.18), warp.y);
+    return float4(color, saturate(pow(smoothstep(0.30, 1.0, rho), 1.6) * 0.75 + cloud * (0.30 + 0.45 * rho)));
+}
+float2 giftInner(float2 q, float2 p, float radius, float rho, float2 pull, float time) {
+    float pullLength = length(pull);
+    float2 way = pullLength > 0.01 ? pull / pullLength : float2(1.0, 0.0);
+    float2 side = float2(-way.y, way.x);
+    float2 e = q - pull * 0.45;
+    e += side * dot(e, side) * 0.1 * min(pullLength / radius, 0.8);
+    e *= 0.98 + 0.02 * rho * rho;
+    return e + float2(sin(p.y / radius * 2.8 + time * 1.1), cos(p.x / radius * 2.5 + time * 0.9)) * radius * 0.01;
+}
+float4 giftStars(float2 e, float layer, float3 tint, constant LoomUniforms &u, LoomShaderInputs inputs) {
+    float4 out = float4(0.0);
+    int count = int(u.args[0].w);
+    for (int i = 0; i < min(count, 16); i++) {
+        float row = (float(i) + 0.5) / 16.0;
+        float2 d = e - float2(inputs.sample0(float2(0.0625, row)).r, inputs.sample0(float2(0.1875, row)).r);
+        float size = inputs.sample0(float2(0.3125, row)).r;
+        float reach = size * 1.3;
+        if (max(abs(d.x), abs(d.y)) <= reach && inputs.sample0(float2(0.9375, row)).r == layer) {
+            float h = saturate(1.0 - length(d) / reach);
+            float halo = inputs.sample0(float2(0.8125, row)).r * h * h;
+            float cs = inputs.sample0(float2(0.4375, row)).r;
+            float sn = inputs.sample0(float2(0.5625, row)).r;
+            float2 local = float2(cs * d.x + sn * d.y, cs * d.y - sn * d.x) / size + 0.5;
+            float icon = 0.0;
+            if (min(local.x, local.y) > 0.0 && max(local.x, local.y) < 1.0) {
+                float px = size * u.scale;
+                float level = px > 32.0 ? 0.0 : (px > 16.0 ? 1.0 : 2.0);
+                float side = 64.0 / exp2(level);
+                icon = float(inputs.sample1((0.5 + local * (side - 1.0)) / side, level).a) * inputs.sample0(float2(0.6875, row)).r;
+            }
+            float4 star = float4(float3(icon), icon) + float4(tint * halo, halo) * (1.0 - icon);
+            out = star + out * (1.0 - star.a);
+        }
+    }
+    return out;
+}
+LOOM_FILL(giftDropBody) {
+    float2 q = position - u.args[0].xy;
+    float radius = u.args[0].z;
+    float flow = u.args[1].y;
+    float dim = u.args[1].w;
+    float2 pull = u.args[2].xy;
+    float3 tint = u.args[3].rgb;
+    float fill = u.args[3].w;
+    float glow = u.args[4].x;
+    float4 s = giftDrop(q, radius, flow, u.args[1].z, pull, u.args[2].zw);
+    float inside = giftCoverage(s.z);
+    float haloWidth = clamp(radius * 0.12, 2.0, 4.5);
+    if (s.z > haloWidth * 5.0) {
+        return half4(0);
+    }
+    float halo = exp(-max(s.z, 0.0) / (haloWidth * (1.0 + 1.2 * glow))) * (0.18 + 0.18 * glow) * (1.0 - inside) * (1.0 - smoothstep(haloWidth * 3.0, haloWidth * 5.0, s.z));
+    if (inside <= 0.0) {
+        return half4(half3(tint * halo), half(halo));
+    }
+    float rho = saturate(length(s.xy) / s.w);
+    float4 smoke = giftSmoke(s.xy, radius, flow, rho, tint);
+    float a = min(smoke.a * 0.9 * fill, 0.95);
+    float3 color = smoke.rgb * a * (1.0 - dim) + smoke.rgb * glow * (0.07 + 0.11 * (1.0 - rho * rho));
+    float alpha = 1.0 - (1.0 - a) * (1.0 - dim);
+    float4 back = giftStars(giftInner(q, s.xy, radius, rho, pull, u.args[1].x), 0.0, tint, u, inputs);
+    color = mix(back.rgb, smoke.rgb * back.a, min(smoke.a * 0.45 * fill, 0.7)) + color * (1.0 - back.a);
+    alpha = back.a + alpha * (1.0 - back.a);
+    float3 shown = color * inside + tint * halo;
+    return half4(half3(shown), half(max(alpha * inside + halo, max(shown.r, max(shown.g, shown.b)))));
+}
+"""
+shader giftDropFront """
+float giftHash(float2 v) {
+    float2 p = fract(v * float2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+float giftNoise(float2 p) {
+    float2 i = floor(p);
+    float2 f = fract(p);
+    float2 w = f * f * (3.0 - 2.0 * f);
+    return mix(mix(giftHash(i), giftHash(i + float2(1.0, 0.0)), w.x), mix(giftHash(i + float2(0.0, 1.0)), giftHash(i + float2(1.0, 1.0)), w.x), w.y);
+}
+float giftClouds(float2 v) {
+    float2 p = v;
+    float sum = 0.0;
+    float amp = 0.5;
+    for (int k = 0; k < 3; k++) {
+        sum += amp * giftNoise(p);
+        p = float2(1.6 * p.x - 1.2 * p.y, 1.2 * p.x + 1.6 * p.y) + float2(1.7, 9.2);
+        amp *= 0.5;
+    }
+    return sum;
+}
+float4 giftDrop(float2 q, float radius, float flow, float wobble, float2 pull, float2 squash) {
+    float pullLength = length(pull);
+    float2 way = pullLength > 0.01 ? pull / pullLength : float2(1.0, 0.0);
+    float2 side = float2(-way.y, way.x);
+    float st = min(pullLength / radius, 0.8);
+    float along = 1.0 + 0.7 * st;
+    float across = 1.0 + 0.3 * st;
+    float ur = (dot(q, way) - 0.45 * pullLength) / radius / along;
+    ur -= 0.12 * st * ur * ur;
+    float vr = dot(q, side) / radius * across;
+    float2 p = (ur * way + vr * side) * radius;
+    float ju = (1.0 - 0.24 * st * ur) / along;
+    float dent = length(squash);
+    if (dent > 0.001) {
+        float2 toward = squash / dent;
+        float bump = smoothstep(0.2, 1.0, dot(p, toward) / radius);
+        p += toward * radius * dent * (1.6 * bump) - p * dent * 0.25;
+    }
+    float len = length(p);
+    float a = atan2(p.y, p.x);
+    float r = radius * (1.0 + wobble * (0.050 * sin(2.0 * a + 0.90 * flow) + 0.032 * sin(3.0 * a - 1.30 * flow + 1.0) + 0.008 * sin(4.0 * a + 1.70 * flow + 2.0)));
+    float2 n = len > 0.001 ? p / len : float2(0.0, -1.0);
+    float grad = max(length(float2(dot(n, way) * ju, dot(n, side) * across)), 0.3);
+    return float4(p, (len - r) / grad, r);
+}
+float giftCoverage(float d) {
+    float width = max(fwidth(d), 0.0001);
+    return 1.0 - smoothstep(-width, width, d);
+}
+float4 giftSmoke(float2 p, float radius, float flow, float rho, float3 tint) {
+    float2 uv = p / radius;
+    float drift = flow * 0.35;
+    float2 warp = float2(giftClouds(uv * 1.7 + float2(0.0, drift)), giftClouds(uv * 1.7 + float2(5.2, -drift)));
+    float cloud = smoothstep(0.35, 0.80, giftClouds(uv * 2.2 + warp * 1.5 - drift * 0.6));
+    float3 color = mix(tint, mix(tint, float3(1.0), 0.18), warp.y);
+    return float4(color, saturate(pow(smoothstep(0.30, 1.0, rho), 1.6) * 0.75 + cloud * (0.30 + 0.45 * rho)));
+}
+float2 giftInner(float2 q, float2 p, float radius, float rho, float2 pull, float time) {
+    float pullLength = length(pull);
+    float2 way = pullLength > 0.01 ? pull / pullLength : float2(1.0, 0.0);
+    float2 side = float2(-way.y, way.x);
+    float2 e = q - pull * 0.45;
+    e += side * dot(e, side) * 0.1 * min(pullLength / radius, 0.8);
+    e *= 0.98 + 0.02 * rho * rho;
+    return e + float2(sin(p.y / radius * 2.8 + time * 1.1), cos(p.x / radius * 2.5 + time * 0.9)) * radius * 0.01;
+}
+float4 giftStars(float2 e, float layer, float3 tint, constant LoomUniforms &u, LoomShaderInputs inputs) {
+    float4 out = float4(0.0);
+    int count = int(u.args[0].w);
+    for (int i = 0; i < min(count, 16); i++) {
+        float row = (float(i) + 0.5) / 16.0;
+        float2 d = e - float2(inputs.sample0(float2(0.0625, row)).r, inputs.sample0(float2(0.1875, row)).r);
+        float size = inputs.sample0(float2(0.3125, row)).r;
+        float reach = size * 1.3;
+        if (max(abs(d.x), abs(d.y)) <= reach && inputs.sample0(float2(0.9375, row)).r == layer) {
+            float h = saturate(1.0 - length(d) / reach);
+            float halo = inputs.sample0(float2(0.8125, row)).r * h * h;
+            float cs = inputs.sample0(float2(0.4375, row)).r;
+            float sn = inputs.sample0(float2(0.5625, row)).r;
+            float2 local = float2(cs * d.x + sn * d.y, cs * d.y - sn * d.x) / size + 0.5;
+            float icon = 0.0;
+            if (min(local.x, local.y) > 0.0 && max(local.x, local.y) < 1.0) {
+                float px = size * u.scale;
+                float level = px > 32.0 ? 0.0 : (px > 16.0 ? 1.0 : 2.0);
+                float side = 64.0 / exp2(level);
+                icon = float(inputs.sample1((0.5 + local * (side - 1.0)) / side, level).a) * inputs.sample0(float2(0.6875, row)).r;
+            }
+            float4 star = float4(float3(icon), icon) + float4(tint * halo, halo) * (1.0 - icon);
+            out = star + out * (1.0 - star.a);
+        }
+    }
+    return out;
+}
+LOOM_FILL(giftDropFront) {
+    float2 q = position - u.args[0].xy;
+    float radius = u.args[0].z;
+    float flow = u.args[1].y;
+    float2 pull = u.args[2].xy;
+    float3 tint = u.args[3].rgb;
+    float fill = u.args[3].w;
+    float4 s = giftDrop(q, radius, flow, u.args[1].z, pull, u.args[2].zw);
+    float inside = giftCoverage(s.z);
+    if (inside <= 0.0) {
+        return half4(0);
+    }
+    float2 p = s.xy;
+    float rho = saturate(length(p) / s.w);
+    float4 front = giftStars(giftInner(q, p, radius, rho, pull, u.args[1].x), 1.0, tint, u, inputs);
+    float3 body = front.rgb;
+    if (front.a > 0.0) {
+        float4 smoke = giftSmoke(p, radius, flow, rho, tint);
+        body = mix(body, smoke.rgb * front.a, min(smoke.a * 0.45 * fill, 0.7));
+    }
+    float edge = max(-s.z, 0.0);
+    float held = saturate(fill - 1.0);
+    float2 dir = normalize(p + float2(0.0, -0.0001));
+    float lit = saturate(dot(dir, float2(-0.552380, -0.833592)) * 0.5 + 0.5);
+    lit *= lit;
+    float width = mix(clamp(radius * 0.06, 1.3, 2.2), 2.0, held);
+    float middle = width * 0.5;
+    float rim = smoothstep(0.0, middle, edge) * (1.0 - smoothstep(middle, middle + width, edge)) * (0.06 + 0.2 * lit) * (1.0 - 0.35 * held);
+    float groove = smoothstep(middle, width, edge) * (1.0 - smoothstep(width, width * 2.7, edge));
+    float glint = smoothstep(width * 0.7, width * 1.3, edge) * (1.0 - smoothstep(width * 1.3, width * 3.0, edge)) * lit * lit * 0.1 * (1.0 - 0.6 * held);
+    float2 h = p + float2(0.42, 0.55) * s.w;
+    h = float2((h.x * 0.8 + h.y * 0.6) / 1.5, h.y * 0.8 - h.x * 0.6);
+    float hr = clamp(s.w * 0.1, 1.8, mix(5.0, 3.5, held));
+    float spec = exp(-dot(h, h) / (hr * hr)) * mix(0.22, 0.14, held);
+    float2 b = p - float2(0.42, 0.52) * s.w;
+    float br = clamp(s.w * 0.22, 3.0, 10.0);
+    float bounce = exp(-dot(b, b) / (br * br)) * 0.05;
+    float shine = rim + glint + spec + bounce + exp(-edge / 5.0) * 0.06 * (1.0 - 0.5 * held);
+    float shade = 0.1 * rho * rho * saturate(dot(dir, float2(0.45, 0.89))) + 0.05 * groove * (1.0 - 0.6 * lit);
+    float3 color = (body + shine) * (1.0 - u.args[1].w) + tint * u.args[4].x * (0.18 * exp(-rho * rho * 2.5) + 0.04) * (1.0 - 0.7 * front.a);
+    float alpha = max(max(color.r, max(color.g, color.b)), 1.0 - (1.0 - front.a) * (1.0 - shade));
+    return half4(half3(color * inside), half(alpha * inside));
+}
+"""
+shader giftRim """
+LOOM_FILL(giftRim) {
+    float2 p = position - u.size * 0.5;
+    float len = length(p);
+    float sd = len - u.size.x * 0.5 + 7.0;
+    float band = exp(-pow(abs(sd + 0.9) / 1.1, 2.0));
+    float inner = exp(-max(-sd, 0.0) / 14.0) * (1.0 - smoothstep(-0.6, 0.2, sd));
+    if (band < 0.004 && inner < 0.004) {
+        return half4(0);
+    }
+    float2 n = p / max(len, 0.001);
+    float3 light = float3(0.0);
+    float3 wash = float3(0.0);
+    for (int i = 0; i < 8; i++) {
+        float4 drop = u.args[i];
+        if (drop.w <= 0.0) {
+            break;
+        }
+        float red = floor(drop.w / 65536.0);
+        float green = floor((drop.w - red * 65536.0) / 256.0);
+        float3 tint = float3(red, green, drop.w - red * 65536.0 - green * 256.0) / 255.0;
+        float facing = dot(n, drop.xy);
+        light += tint * smoothstep(cos(drop.z), 1.0, facing);
+        wash += tint * smoothstep(cos(drop.z + 0.4), 1.0, facing);
+    }
+    float3 c = saturate(light) * band * 1.8 + saturate(wash) * inner * 0.4;
+    return half4(half3(c), half(saturate(max(c.r, max(c.g, c.b)))));
+}
+"""

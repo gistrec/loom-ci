@@ -1,24 +1,16 @@
-name: check-desktop
-run-name: ${{ inputs.id || 'check-desktop' }}
+name: gift-glass
+run-name: ${{ inputs.id || 'gift-glass' }}
 
 on:
   workflow_dispatch:
     inputs:
       id:
         required: true
-      base:
-        description: Full hash of a commit in TelegramMessenger/Loom or gistrec/Loom, the parent of the change
+      loom:
         required: true
-      head:
-        description: Full hash of a commit in TelegramMessenger/Loom or gistrec/Loom
-        required: true
-      filter:
-        description: Regular expression over Module.Class/test
-        required: true
-  # A workflow outside the default branch can only be started by hand once it has run. This push does that with Loom#3050.
+        default: 4fb9f3c9496807342d10e802cbc0b94e20bfe360
   push:
-    branches: [check-desktop]
-    paths: [.github/workflows/check-desktop.yml, check_desktop.py, keep_pictures.c]
+    branches: [gift-glass]
 
 permissions:
   contents: read
@@ -29,11 +21,11 @@ jobs:
     container:
       image: swift:6.2.3-noble@sha256:6dd90eb2359663a2cde8f03e9951f488b23134b3b8fce20e9dcb6cada75dd803
       options: --shm-size=1g
-    timeout-minutes: 180
+    timeout-minutes: 120
     env:
-      BASE_SHA: ${{ inputs.base || 'd6fefeadf8ef97061dfdeaa0c930199764e81d29' }}
-      HEAD_SHA: ${{ inputs.head || '96dcfc2e54b7edd3e4340719bb89443c58c8d51f' }}
-      FILTER: ${{ inputs.filter || 'ScenePanelTests|ConfettiAndLettersTests' }}
+      BASE_SHA: ${{ inputs.loom || '4fb9f3c9496807342d10e802cbc0b94e20bfe360' }}
+      HEAD_SHA: ${{ inputs.loom || '4fb9f3c9496807342d10e802cbc0b94e20bfe360' }}
+      FILTER: GiftGlass
       IMAGE: 6.2.3-6dd90eb2
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -44,6 +36,13 @@ jobs:
           apt-get update -qq
           apt-get install -y -qq curl ffmpeg g++ make python3 xauth xvfb mesa-vulkan-drivers fonts-noto-color-emoji pkg-config \
             libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev
+      - name: Run the formulas of the Metal file
+        run: |
+          python3 gift/prepare.py out/gift
+          cp gift/shaders.loom out/gift/
+          python3 gift/reference.py gift/ProfileGiftDrop.metal > out/reference.cpp
+          clang++ -std=c++17 -O2 -DMAC -Wno-everything -o reference out/reference.cpp
+          ./reference out/gift/cases.txt out/gift
       - id: keys
         run: python3 check_desktop.py fetch
       - id: base
@@ -51,14 +50,8 @@ jobs:
         with:
           path: work/libraries/${{ steps.keys.outputs.base }}
           key: desktop-library-1-${{ env.IMAGE }}-${{ steps.keys.outputs.base }}
-      - id: head
-        if: steps.keys.outputs.head != steps.keys.outputs.base
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: work/libraries/${{ steps.keys.outputs.head }}
-          key: desktop-library-1-${{ env.IMAGE }}-${{ steps.keys.outputs.head }}
       - name: Build the host library
-        if: steps.base.outputs.cache-hit != 'true' || steps.keys.outputs.head != steps.keys.outputs.base && steps.head.outputs.cache-hit != 'true'
+        if: steps.base.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -76,14 +69,9 @@ jobs:
         with:
           path: work/libraries/${{ steps.keys.outputs.base }}
           key: desktop-library-1-${{ env.IMAGE }}-${{ steps.keys.outputs.base }}
-      - if: steps.keys.outputs.head != steps.keys.outputs.base && steps.head.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: work/libraries/${{ steps.keys.outputs.head }}
-          key: desktop-library-1-${{ env.IMAGE }}-${{ steps.keys.outputs.head }}
-      - run: python3 check_desktop.py test
+      - run: python3 gift/run.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: result-check-desktop
+          name: gift-glass
           path: out/
