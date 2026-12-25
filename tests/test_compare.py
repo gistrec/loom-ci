@@ -83,6 +83,51 @@ class CompareTests(unittest.TestCase):
             self.assertEqual(sorted(found["crashed"]), ["One.testB", "Two.testE"])
             self.assertTrue(all(reason in words for words in found["crashed"].values()), found["crashed"])
 
+    def checkout(self, box, packages, links=("submodules/engine",)):
+        """A tree with these packages. Each names others by path."""
+        root = pathlib.Path(box).resolve()
+        for name, needs in packages.items():
+            (root / name).mkdir(parents=True)
+            (root / name / "Package.swift").write_text("\n".join(needs))
+        (root / "submodules/engine").mkdir(parents=True, exist_ok=True)
+        tree = compare.Tree(root, root, "gistrec/telegram-macos", ".", "Money")
+        tree.git = lambda *arguments: "".join(f"160000 commit {'0' * 40}\t{link}\n" for link in links)
+        tree.package_command = lambda folder, *arguments, **options: {"dependencies": [{"fileSystem": [{"path": str(folder / need)}]} for need in (folder / "Package.swift").read_text().split()] + [{"sourceControl": [{}]}]}
+        return tree
+
+    def test_only_a_submodule_that_is_not_here_makes_a_package_unreachable(self):
+        engine = "../../submodules/engine/Core"
+        for packages, links, wanted in (
+                ({"packages/Money": ["../Words"], "packages/Words": [engine, "../Money"]}, ("submodules/engine",), ["submodules/engine/Core"]),
+                ({"packages/Money": ["../Words"], "packages/Words": []}, ("submodules/engine",), []),
+                ({"packages/Money": [engine], "submodules/engine/Core": []}, ("submodules/engine",), []),
+                ({"packages/Money": [engine], "submodules/engine/Other": []}, ("submodules/engine",), []),
+                ({"packages/Money": [engine]}, (), []),
+                ({"packages/Money": ["../Gone"]}, ("submodules/engine",), []),
+                ({"packages/Money": ["../Gone", engine]}, ("submodules/engine",), []),
+                ({"packages/Money": ["../../../outside"]}, ("submodules/engine",), [])):
+            with tempfile.TemporaryDirectory() as box:
+                self.assertEqual(self.checkout(box, packages, links).unreachable(), wanted, packages)
+
+    def test_the_portable_build_is_chosen_only_when_every_commit_needs_it(self):
+        for found, wanted in (({"a": ["x"], "b": ["x"], "c": ["x"]}, {"missing": ["x"], "sources": {}}), ({"a": [], "b": [], "c": []}, None), ({"a": [], "b": ["x"], "c": []}, SystemExit),
+                              ({"a": ["x"], "b": ["x"], "c": []}, SystemExit), ({"a": ["x"], "b": ["x", "y"], "c": ["x"]}, SystemExit)):
+            tree, places = compare.Tree(pathlib.Path(), pathlib.Path(), "gistrec/telegram-macos", ".", "Money"), []
+            tree.checkout, tree.unreachable = places.append, lambda: found[places[-1]]
+            if wanted is SystemExit:
+                self.assertRaises(SystemExit, tree.choose_portable, ["a", "b", "c"])
+                self.assertFalse(tree.portable)
+            else:
+                self.assertEqual((tree.choose_portable(["a", "b", "c"]), tree.portable), (wanted, wanted is not None))
+
+    def test_the_environment_of_the_runner_does_not_choose_the_manifest(self):
+        tree, seen = compare.Tree(pathlib.Path(), pathlib.Path(), "gistrec/telegram-macos", ".", "Money"), []
+        with mock.patch.dict(compare.os.environ, {"LOOM_PORTABLE": "1", "TELEGRAM_ENGINE": "/engine"}), \
+                mock.patch.object(compare.check, "run", lambda *a, env=None, **o: seen.append((env.get("LOOM_PORTABLE"), env.get("TELEGRAM_ENGINE"))) or mock.Mock(stdout='{"targets": [{"path": "Sources/Money", "sources": ["B.swift", "A.swift"]}]}')):
+            tree.package_command("packages/Money", "dump-package")
+            self.assertEqual(tree.portable_sources(), ["packages/Money/Sources/Money/A.swift", "packages/Money/Sources/Money/B.swift"])
+        self.assertEqual(seen, [(None, None), ("1", None)])
+
     def test_a_test_that_never_reports_is_named(self):
         found = self.suite(["ATests.One/testA", "ATests.One/testB"], lambda line, attempt: "passed" if line.endswith("A") else "")
         self.assertEqual((found["passed"], found["failed"], found["not_run"], found["crashed"]), (["One.testA"], [], ["One.testB"], {}))

@@ -280,17 +280,61 @@ def settle(lines, play, whole_classes=False):
     return found, crashed, died
 
 
+def local_dependencies(manifest):
+    """The folders of the packages that a dumped manifest names by path."""
+    return [pathlib.Path(place["path"]) for dependency in manifest["dependencies"] for place in dependency.get("fileSystem", [])]
+
+
 class Tree(check.Checkout):
     def checkout(self, sha):
         self.git("checkout", "--quiet", "--force", "--detach", sha)
         if self.telegram:
             self.git(*HTTPS, "submodule", "update", "--init", "--depth", "1", "--", "packages/Loom")
 
+    def package_command(self, folder, *arguments, portable=False):
+        environment = {key: value for key, value in os.environ.items() if key not in ("LOOM_PORTABLE", "TELEGRAM_ENGINE")}
+        return json.loads(check.run(["swift", "package", "--package-path", str(folder), *arguments], cwd=self.root, env={**environment, **({"LOOM_PORTABLE": "1"} if portable else {})}).stdout)
+
+    def unreachable(self):
+        """Packages that the normal manifest needs, directly or through others, and that lie in a submodule that is not here.
+
+        Empty as well when any other package is missing: then the normal build has to fail."""
+        links = [line.split("\t", 1)[1] for line in self.git("ls-tree", "-r", "HEAD").splitlines() if line.startswith("160000 ")]
+        absent = [self.root / link for link in links if not any((self.root / link).glob("*"))]
+        seen, missing, level = set(), set(), [(self.root / "packages" / self.package).resolve()]
+        with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+            while level:
+                seen.update(level)
+                missing.update(folder for folder in level if not (folder / "Package.swift").is_file())
+                found = pool.map(lambda folder: local_dependencies(self.package_command(folder, "dump-package")), [folder for folder in level if folder not in missing])
+                level = sorted({folder.resolve() for folders in found for folder in folders} - seen)
+        if not all(any(folder.is_relative_to(link) for link in absent) for folder in missing):
+            return []
+        return sorted(str(folder.relative_to(self.root)) for folder in missing)
+
+    def portable_sources(self):
+        """The files of the package that its portable build compiles."""
+        place = pathlib.PurePosixPath("packages", self.package)
+        described = self.package_command(self.root / place, "describe", "--type", "json", portable=True)
+        return sorted(str(place / target["path"] / source) for target in described["targets"] for source in target["sources"])
+
+    def choose_portable(self, commits):
+        """What the normal manifest cannot reach, when every commit agrees on it. Then the Mac tests run on the portable build."""
+        found = {}
+        for sha in commits:
+            self.checkout(sha)
+            found[sha] = self.unreachable()
+        if len({tuple(paths) for paths in found.values()}) != 1:
+            raise SystemExit(f"compare: the commits need different packages outside the checkout: {found}")
+        missing = found[commits[0]]
+        self.portable = bool(missing)
+        return {"missing": missing, "sources": {}} if missing else None
+
     def test(self, label):
         """Build the tests once and run them part by part. A name that has two outcomes keeps the worst.
 
         Some tests measure time and fail on a busy machine. One that fails or takes its process down runs three times more, and counts as passed and unsteady when it passes every time."""
-        environment = {**os.environ, **({"LOOM_PORTABLE": "1"} if self.portable else {})}
+        environment = {**{key: value for key, value in os.environ.items() if key != "TELEGRAM_ENGINE"}, **({"LOOM_PORTABLE": "1"} if self.portable else {})}
         place = ["--package-path", str(self.root / "packages" / self.package)] if self.telegram else []
         nothing = {"compiled": False, "passed": [], "failed": [], "skipped": [], "not_run": [], "unsteady": [], "crashed": {}}
         with open(self.out / f"{label}.log", "w+", errors="replace") as log:
@@ -337,11 +381,17 @@ def tests():
     tree.git("fetch", "--quiet", "--filter=blob:none", "upstream", values["BASE_SHA"])
     tree.git("fetch", "--quiet", "--filter=blob:none", "origin", values["HEAD_SHA"])
     result = {"base": values["BASE_SHA"], "head": values["HEAD_SHA"], "tests": values["TESTS"], "package": values["PACKAGE"], "os": "mac" if sys.platform == "darwin" else "linux",
-              "system": platform.platform(), "swift": check.run(["swift", "--version"]).stdout.strip().splitlines()[0], "sides": {}}
+              "system": platform.platform(), "swift": check.run(["swift", "--version"]).stdout.strip().splitlines()[0], "portable": None, "sides": {}}
+    if tree.telegram and sys.platform == "darwin":
+        tree.git("fetch", "--quiet", "--filter=blob:none", "origin", values["MUTANT_SHA"])
+        result["portable"] = tree.choose_portable([values[key] for key in ("BASE_SHA", "HEAD_SHA", "MUTANT_SHA")])
+        print(f"portable build: {result['portable']}", flush=True)
     for side in ("base", "head"):
         tree.checkout(result[side])
         if tree.git("rev-parse", "HEAD").strip() != result[side]:
             raise SystemExit(f"compare: the {side} did not resolve to itself")
+        if result["portable"]:
+            result["portable"]["sources"][side] = tree.portable_sources()
         found = result["sides"][side] = tree.test(side)
         print(f"{side}: compiled {found['compiled']}, passed {len(found['passed'])}, failed {found['failed']}, skipped {len(found['skipped'])}, not run {found['not_run']}, unsteady {found['unsteady']}, crashed {found['crashed']}", flush=True)
         (out / "result.json").write_text(json.dumps(result, indent=1) + "\n")
