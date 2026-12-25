@@ -75,7 +75,7 @@ class RunTests(unittest.TestCase):
             asked.append((label, flags, environment, repeat))
             (self.out / f"{label}-build.log").write_text(ERROR if label == "red" else "")
             pathlib.Path(f"build-{label}").mkdir()
-            return {"build_exit": 1, "build_errors": [ERROR], "targets": {}} if label == "red" else {"build_exit": 0, "targets": {"T": {"failed": []}}}
+            return {"build_exit": 1, "build_errors": [ERROR], "targets": {}} if label == "red" else {"build_exit": 0, "targets": {"T": {"failed": [], "not_run": []}}}
 
         with mock.patch.object(cp, "run_suite", suite), mock.patch.object(cs.check, "run", lambda *a, **k: types.SimpleNamespace(stdout="Swift 6\n")):
             cs.run_sides(part, tree, lambda label: ((label,), {}))
@@ -94,6 +94,27 @@ class RunTests(unittest.TestCase):
         first.write_text("Test Case '-[DemoTests.T a]' failed (0.1 seconds).\n")
         self.assertEqual(cs.failed_twice({"failed": ["T.a"], "exits": [1, 1]}, first, again), ["T.a"])
         self.assertEqual(cs.failed_twice({"failed": []}, self.out / "none.log", self.out / "none.log"), [])
+
+    def test_a_class_that_a_crash_kept_from_running_runs_alone(self):
+        case = lambda name, word: f"Test Case '{name}' started at 2026\n" + (f"Test Case '{name}' {word} (0.1 seconds)\n" if word else "")
+        said = {"A": [(1, case("A.a", "passed") + case("A.b", "failed")), (1, case("A.a", "passed") + case("A.b", "failed"))], "B": [(0, case("B.a", "passed") + case("B.b", "skipped"))], "C": [(1, case("C.a", "")), (1, case("C.a", ""))],
+                "D": [(cp.TIMED_OUT, case("D.a", "passed"))], "E": [(1, case("E.a", "failed")), (0, case("E.a", "passed"))], "F": [(1, ""), (1, "")]}
+        asked = []
+
+        def timed(command, log, seconds, **more):
+            group = command[-1].partition(".")[2].rstrip("/")
+            asked.append(command[-1])
+            code, text = said[group].pop(0)
+            log.write_text(text)
+            return code
+
+        tree = types.SimpleNamespace(out=self.out, package=self.out, root=self.out)
+        result = {"passed": ["A.old"], "failed": ["A.c"], "skipped": [], "not_run": ["A.a", "A.b", "B.a", "B.b", "C.a", "D.a", "E.a", "F.a", "2 Swift Testing tests"], "failed_twice": ["A.c"]}
+        with mock.patch.object(cp, "timed", timed):
+            cs.alone(tree, "head", "T", result, (), {})
+        self.assertEqual(asked, [f"^T\\.{group}/" for group in "AABCCDEEFF"])
+        self.assertEqual(result, {"passed": ["A.a", "A.old", "B.a", "E.a"], "failed": ["A.b", "A.c", "C.a"], "skipped": ["B.b"], "not_run": ["2 Swift Testing tests", "D.a", "F.a"], "failed_twice": ["A.b", "A.c"],
+                                  "alone": {"A": [1, 1], "B": [0], "C": [1, 1], "D": [124], "E": [1, 0], "F": [1, 1]}})
 
     def test_one_empty_call_engine_for_all_sides(self):
         values = cs.read_values({**GOOD, "RED_SHA": "c" * 40})

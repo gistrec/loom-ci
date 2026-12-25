@@ -66,6 +66,28 @@ def failed_twice(result, first, again):
     return sorted(set(result["failed"]) & said[0] & said[1])
 
 
+def alone(tree, label, name, result, flags, environment):
+    """Fill in the tests that a crash kept from finishing in both runs: each of their classes runs in a process of its own, twice if it goes wrong. An outcome that the whole target gave stays."""
+    result["alone"] = {}
+    command = ["swift", "test", "--skip-build", "--package-path", str(tree.package), "--scratch-path", str(pathlib.Path(f"build-{label}").resolve()), *flags]
+    for group in sorted({test.split(".")[0] for test in result["not_run"] if re.fullmatch(r"\w+\.\w+", test)}):
+        listed = {"xctest": {test for test in result["not_run"] if test.startswith(f"{group}.")}, "swift_testing": 0}
+        logs, runs = [tree.out / f"{label}-{name}-{group}{end}.log" for end in ("", "-again")], []
+        for log in logs:
+            code = cp.timed([*command, "--filter", f"^{name}\\.{group}/"], log, cp.TEST_SECONDS, cwd=tree.root, env=environment)
+            runs.append(cp.target_result(listed, log.read_text(errors="replace"), code))
+            if code == cp.TIMED_OUT or not (runs[0]["failed"] or runs[0]["not_run"]):
+                break
+        result["alone"][group] = [run["exit"] for run in runs]
+        if cp.TIMED_OUT in result["alone"][group]:
+            continue
+        found = cp.steady(*runs) if len(runs) == 2 else runs[0]
+        for key in ("passed", "failed", "skipped"):
+            result[key] = sorted({*result[key], *(listed["xctest"] & set(found[key]))})
+        result["failed_twice"] = sorted({*result["failed_twice"], *(listed["xctest"] & set(failed_twice(found, *logs)))})
+        result["not_run"] = sorted(set(result["not_run"]) - {*found["passed"], *found["failed"], *found["skipped"]})
+
+
 def run_sides(part, tree, prepare):
     """Every side in turn. A test target that goes wrong runs twice, and only what goes wrong twice counts."""
     part.data["sides"] = {}
@@ -75,6 +97,8 @@ def run_sides(part, tree, prepare):
         known_failure(suite, (tree.out / f"{label}-build.log").read_text(errors="replace"))
         for name, result in suite["targets"].items():
             result["failed_twice"] = failed_twice(result, tree.out / f"{label}-{name}.log", tree.out / f"{label}-{name}-again.log")
+            if sys.platform == "linux" and result["not_run"]:
+                alone(tree, label, name, result, flags, {**os.environ, **environment})
         part.data["sides"][label] = suite
         part.write()
         # Two builds with SharedCore do not fit on the disk of a runner.
