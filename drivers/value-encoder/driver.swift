@@ -620,6 +620,7 @@ let readings: [[Int]] = permutations.flatMap { order in (0...4).map { place in A
 func tired<Output>(_ operation: @escaping (Int) -> Output) -> (Int) -> Output {
     for order in readings.prefix(40) { _ = encoded(Reading(order: order)) }
     _ = encoded(["ключ": "text"])
+    _ = encoded(["ключ": 1 as Int32])
     return operation
 }
 
