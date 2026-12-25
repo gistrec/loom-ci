@@ -57,6 +57,14 @@ def known_failure(suite, log):
         raise SystemExit(f"check: the build failed and no line of the code is to blame: {'; '.join([*faults, *suite['build_errors']][:5]) or 'no error in the log'}")
 
 
+def failed_twice(result, first, again):
+    """The XCTest tests that both runs report as failed. In `failed` there are also tests that took the process down, or that the second run did not reach."""
+    if "exits" not in result:
+        return []
+    said = [{f"{match[1] or match[3]}.{match[2] or match[4]}" for match in re.finditer(r"Test Case '(?:-\[(?:\w+\.)?(\w+) (\w+)\]|(?:\w+\.)?(\w+)\.(\w+))' failed ", log.read_text(errors="replace"))} for log in (first, again)]
+    return sorted(set(result["failed"]) & said[0] & said[1])
+
+
 def run_sides(part, tree, prepare):
     """Every side in turn. A test target that goes wrong runs twice, and only what goes wrong twice counts."""
     part.data["sides"] = {}
@@ -64,6 +72,8 @@ def run_sides(part, tree, prepare):
         flags, environment = prepare(label)
         suite = cp.run_suite(tree, label, flags, environment, repeat=True)
         known_failure(suite, (tree.out / f"{label}-build.log").read_text(errors="replace"))
+        for name, result in suite["targets"].items():
+            result["failed_twice"] = failed_twice(result, tree.out / f"{label}-{name}.log", tree.out / f"{label}-{name}-again.log")
         part.data["sides"][label] = suite
         part.write()
         # Two builds with SharedCore do not fit on the disk of a runner.
@@ -81,7 +91,9 @@ def linux(part, tree):
     def prepare(label):
         tree.checkout(label)
         # As in check_package.py: nothing builds tgcalls for Linux.
-        part.data["absent"][label] = tree.submodules(without=("submodules/tgcalls",))
+        absent = part.data["absent"][label] = tree.submodules(without=("submodules/tgcalls",))
+        if absent:
+            raise SystemExit(f"check: submodules can't be fetched, so an error in the build says nothing: {', '.join(absent)}")
         if label == sides(tree.values)[0] or tree.git("rev-parse", f"{tree.values['base']}:{native.IOS}") != tree.git("rev-parse", f"HEAD:{native.IOS}"):
             part.data["telegram_ios"] = tree.ios()
         found = check.run(["swift", "package", "--package-path", str(tree.package), "--scratch-path", str(pathlib.Path(f"build-{label}").resolve()), "show-dependencies", "--format", "json"], env=environment).stdout

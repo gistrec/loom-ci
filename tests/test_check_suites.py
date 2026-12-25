@@ -75,14 +75,40 @@ class RunTests(unittest.TestCase):
             asked.append((label, flags, environment, repeat))
             (self.out / f"{label}-build.log").write_text(ERROR if label == "red" else "")
             pathlib.Path(f"build-{label}").mkdir()
-            return {"build_exit": 1, "build_errors": [ERROR], "targets": {}} if label == "red" else {"build_exit": 0, "targets": {}}
+            return {"build_exit": 1, "build_errors": [ERROR], "targets": {}} if label == "red" else {"build_exit": 0, "targets": {"T": {"failed": []}}}
 
         with mock.patch.object(cp, "run_suite", suite), mock.patch.object(cs.check, "run", lambda *a, **k: types.SimpleNamespace(stdout="Swift 6\n")):
             cs.run_sides(part, tree, lambda label: ((label,), {}))
         self.assertEqual(asked, [("red", ("red",), {}, True), ("mutant", ("mutant",), {}, True)])
         kept = json.loads((self.out / "linux.json").read_text())
         self.assertEqual([suite["build_exit"] for suite in kept["sides"].values()], [1, 0])
+        self.assertEqual(kept["sides"]["mutant"]["targets"]["T"]["failed_twice"], [])
         self.assertFalse(pathlib.Path("build-red").exists())
+
+    def test_a_test_failed_twice_only_when_both_runs_say_so(self):
+        first, again = self.out / "first.log", self.out / "again.log"
+        line = lambda name, word: f"Test Case '{name}' started at 2026\n" + (f"Test Case '{name}' {word} (0.1 seconds)\n" if word else "")
+        first.write_text(line("T.a", "failed") + line("T.b", "failed") + line("T.c", "failed") + line("T.d", "failed") + line("T.e", ""))
+        again.write_text(line("T.a", "failed") + line("T.b", "passed") + line("T.e", "failed") + line("T.c", ""))
+        self.assertEqual(cs.failed_twice({"failed": ["T.a", "T.b", "T.c", "T.d", "T.e"], "exits": [1, 1]}, first, again), ["T.a"])
+        first.write_text("Test Case '-[DemoTests.T a]' failed (0.1 seconds).\n")
+        self.assertEqual(cs.failed_twice({"failed": ["T.a"], "exits": [1, 1]}, first, again), ["T.a"])
+        self.assertEqual(cs.failed_twice({"failed": []}, self.out / "none.log", self.out / "none.log"), [])
+
+    def test_a_submodule_that_does_not_arrive_stops_the_run(self):
+        values = cs.read_values({**GOOD, "RED_SHA": "c" * 40})
+        built = []
+        for absent in (["submodules/tlottie"], []):
+            tree = types.SimpleNamespace(values=values, out=self.out, package=self.out, clone=lambda: {}, checkout=lambda label: None, submodules=lambda without: absent, git=lambda *a: "x", ios=lambda: {})
+            part = cp.Part("linux", values, self.out)
+            with mock.patch.object(cs.sys, "platform", "linux"), mock.patch.object(cp, "unpack_engine", lambda: "engine"), mock.patch.object(cs.check, "run", lambda *a, **k: types.SimpleNamespace(stdout="")), \
+                    mock.patch.object(cs, "run_sides", lambda part, tree, prepare: built.append(prepare("red"))):
+                if absent:
+                    with self.assertRaisesRegex(SystemExit, "tlottie"):
+                        cs.linux(part, tree)
+                else:
+                    cs.linux(part, tree)
+        self.assertEqual(len(built), 1)
 
 
 if __name__ == "__main__":

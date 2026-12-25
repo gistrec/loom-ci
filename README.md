@@ -44,8 +44,8 @@ gh workflow run check-suites.yml -R gistrec/loom-ci --ref check-suites -f id=NAM
 
 - With `red` or `mutant` the tests run on these commits, on Linux. Both must have the head as their only parent.
 - Without them the tests run on the base and the head, on Linux and with `mac=true` on the Mac too.
-- A test target that goes wrong runs twice. `failed` and `not_run` have what went wrong both times, `unsteady` the rest.
-- A job is green when it knows the outcomes, also when tests fail or a file of the code does not compile. It is red when a build fails without an error in the code, takes too long or meets a fault of the machine.
+- A test target that goes wrong runs twice. `failed` and `not_run` have what went wrong both times, `unsteady` the rest. `failed_twice` has only the tests that both runs name as failed.
+- A job is green when it knows the outcomes, also when tests fail or a file of the code does not compile. It is red when a submodule can't be fetched or a build fails without an error in the code, takes too long or meets a fault of the machine.
 
 `part-linux` and `part-mac` have the result as `linux.json` and `mac.json`, with the logs.
 
