@@ -1,0 +1,3 @@
+^Document\.init\(
+Ready\.make\(
+LoomRuntime\.init\(
