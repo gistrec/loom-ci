@@ -7,6 +7,7 @@ permissions:
 env:
   BASE: 1aa86d958bf899037041cbbb8f14bb383beb907a
   HEAD: 45ff3440fb6b03e18814b2db8f2aff7d2e980c60
+  LOOM: 8baac55fa741c5ce07d0fb4e5b8aa74361f41d4c
 jobs:
   tests:
     name: ${{ matrix.side }} ${{ matrix.os }}
@@ -16,9 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-latest]
-        side: [head]
-        include:
-          - {os: ubuntu-24.04, side: broken}
+        side: [merged]
     steps:
       - if: runner.os == 'Windows'
         uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
@@ -35,7 +34,10 @@ jobs:
           git clone -q --filter=blob:none --no-checkout --single-branch --branch studio-portable-tests https://github.com/gistrec/telegram-macos.git s
           cd s
           git checkout -q ${{ matrix.side == 'base' && '$BASE' || '$HEAD' }}
-          git log -1 --format=%H
+          git fetch -q https://github.com/TelegramMessenger/telegram-macos.git $LOOM
+          git -c user.name=ci -c user.email=ci@localhost merge -q --no-edit $LOOM
+          git diff --stat $LOOM HEAD
+          git log -1 --format='%H %P'
           for pair in packages/Loom:Loom tools/agent-harness:Dictator third-party/twidget:twidget third-party/widget-sandbox:widget-sandbox; do
             path=${pair%:*}
             git -c "submodule.$path.url=https://github.com/TelegramMessenger/${pair#*:}.git" submodule update --init --depth 1 -- "$path"
