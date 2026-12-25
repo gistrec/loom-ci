@@ -17,6 +17,7 @@ let workloads = [
     texts("an English message with quotes", ["He said \u{201C}six o\u{2019}clock\u{201D} \u{2014} and I\u{2019}ve already bought the tickets\u{2026} Write to me if you are late."]),
     texts("a message with spaces around it", ["\n  The tickets are in the mail. \n\n"]),
     texts("4,096 letters", [String(repeating: russian, count: 46)]),
+    texts("400 quotes in a long text", [String(repeating: "“six” and more ", count: 200)]),
     texts("Japanese", ["明日の六時に駅で会いましょう。切符はもう買いました。"]),
     texts("empty", [""], iterations: 20),
     texts("only spaces", ["   \n"], iterations: 20),
