@@ -8,7 +8,7 @@ permissions:
 env:
   ID: test-stories
   BASE_SHA: 404b240fb84005248b1b6a9b3149de65b5ab224c
-  HEAD_SHA: 6d9fb2900a9aea48097186149192e284c742f141
+  HEAD_SHA: 34875c17624262a257c0a9ba6b7dbd83bb4f2f00
   PACKAGE: StoriesUI
   SYSTEM: linux
   BREAKAGE: ""
