@@ -106,9 +106,13 @@ def listed(values):
 def views(gift, position, sticker=True, moving=False):
     p, half, tint = gift["parameters"], gift["side"] / 2, gift["parameters"][12:15]
     time = lambda v, rate: f"{number(v)} + t * {rate}" if moving else number(v)
-    arguments = ", ".join([listed(p[0:3]), f"[{time(p[4], 1)}, {time(p[5], 0.9)}, {number(p[6])}, {number(p[7])}]", listed(p[8:12]), listed(p[12:16]), number(p[16])])
+    rest = ", ".join([f"[{time(p[4], 1)}, {time(p[5], 0.9)}, {number(p[6])}, {number(p[7])}]", listed(p[8:12]), listed(p[12:16]), number(p[16])])
 
     def view(name, front):
+        radius, reach = p[2], 1.2 * math.hypot(p[8], p[9])
+        half = math.ceil((radius * 1.22 + reach + (2 if front else 5 * min(max(radius * 0.12, 2), 4.5) + 1)) / 4) * 4
+        half = min(half, gift["side"] / 2)
+        arguments = ", ".join([listed([half, half, p[2]]), rest])
         rows = []
         for at in range(0, len(gift["stars"]), 8):
             x, y, size, cs, sn, icon, halo, layer = gift["stars"][at:at + 8]
@@ -116,7 +120,7 @@ def views(gift, position, sticker=True, moving=False):
                 shift = f" + sin(t + {at})" if moving else ""
                 rows.append(f'["x": {number(half + x)}{shift}, "y": {number(half + y)}, "width": {number(size * 2.6)}, "height": {number(size * 2.6)}, "rotation": {number(math.degrees(math.atan2(sn, cs)))}, "args": [{number(icon)}, {number(halo)}, {number(size)}]]')
         return (f'MetalView("giftStar", {listed(tint)}, instances: [{", ".join(rows)}], textures: [["asset": "symbol"]], passes: [["shader": "{name}", "args": [{arguments}]]])'
-                f'.frame(width: {gift["side"]}, height: {gift["side"]}).offset(x: {number(position[0] - half)}, y: {number(position[1] - half)}).pixelSnap(false)')
+                f'.frame(width: {number(2 * half)}, height: {number(2 * half)}).offset(x: {number(position[0] - half)}, y: {number(position[1] - half)}).pixelSnap(false)')
     r = p[2] * 0.42
     middle = f'Rect().fill("#FFFFFF").cornerRadius({number(r * 0.6)}).frame(width: {number(r * 2)}, height: {number(r * 2)}).offset(x: {number(position[0] - r)}, y: {number(position[1] - r)}).opacity(0.9)'
     return "\n".join([view("giftDropBody", 0)] + ([middle] if sticker else []) + [view("giftDropFront", 1)])

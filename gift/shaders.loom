@@ -16,16 +16,15 @@ LOOM_INSTANCE(giftStar) {
 }
 """
 shader giftDropBody """
-float giftHash(float2 v) {
-    float2 p = fract(v * float2(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
-}
 float giftNoise(float2 p) {
     float2 i = floor(p);
-    float2 f = fract(p);
+    float2 f = p - i;
     float2 w = f * f * (3.0 - 2.0 * f);
-    return mix(mix(giftHash(i), giftHash(i + float2(1.0, 0.0)), w.x), mix(giftHash(i + float2(0.0, 1.0)), giftHash(i + float2(1.0, 1.0)), w.x), w.y);
+    float4 x = fract((float4(0.0, 1.0, 0.0, 1.0) + i.x) * 123.34);
+    float4 y = fract((float4(0.0, 0.0, 1.0, 1.0) + i.y) * 456.21);
+    float4 d = x * (x + 45.32) + y * (y + 45.32);
+    float4 h = fract((x + d) * (y + d));
+    return mix(mix(h.x, h.y, w.x), mix(h.z, h.w, w.x), w.y);
 }
 float giftClouds(float2 v) {
     float2 p = v;
@@ -87,9 +86,12 @@ float2 giftInner(float2 q, float2 p, float radius, float rho, float2 pull, float
 LOOM_LAYER_EFFECT(giftDropBody) {
     float2 q = position - u.args[0].xy;
     float radius = u.args[0].z;
+    float2 pull = u.args[2].xy;
+    if (length(q) > u.size.x * 0.5) {
+        return half4(0);
+    }
     float flow = u.args[1].y;
     float dim = u.args[1].w;
-    float2 pull = u.args[2].xy;
     float3 tint = u.args[3].rgb;
     float fill = u.args[3].w;
     float glow = u.args[4].x;
@@ -116,16 +118,15 @@ LOOM_LAYER_EFFECT(giftDropBody) {
 }
 """
 shader giftDropFront """
-float giftHash(float2 v) {
-    float2 p = fract(v * float2(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
-}
 float giftNoise(float2 p) {
     float2 i = floor(p);
-    float2 f = fract(p);
+    float2 f = p - i;
     float2 w = f * f * (3.0 - 2.0 * f);
-    return mix(mix(giftHash(i), giftHash(i + float2(1.0, 0.0)), w.x), mix(giftHash(i + float2(0.0, 1.0)), giftHash(i + float2(1.0, 1.0)), w.x), w.y);
+    float4 x = fract((float4(0.0, 1.0, 0.0, 1.0) + i.x) * 123.34);
+    float4 y = fract((float4(0.0, 0.0, 1.0, 1.0) + i.y) * 456.21);
+    float4 d = x * (x + 45.32) + y * (y + 45.32);
+    float4 h = fract((x + d) * (y + d));
+    return mix(mix(h.x, h.y, w.x), mix(h.z, h.w, w.x), w.y);
 }
 float giftClouds(float2 v) {
     float2 p = v;
@@ -187,8 +188,11 @@ float2 giftInner(float2 q, float2 p, float radius, float rho, float2 pull, float
 LOOM_LAYER_EFFECT(giftDropFront) {
     float2 q = position - u.args[0].xy;
     float radius = u.args[0].z;
-    float flow = u.args[1].y;
     float2 pull = u.args[2].xy;
+    if (length(q) > u.size.x * 0.5) {
+        return half4(0);
+    }
+    float flow = u.args[1].y;
     float3 tint = u.args[3].rgb;
     float fill = u.args[3].w;
     float4 s = giftDrop(q, radius, flow, u.args[1].z, pull, u.args[2].zw);

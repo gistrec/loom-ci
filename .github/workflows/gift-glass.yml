@@ -68,6 +68,18 @@ jobs:
         with:
           path: work/libraries/${{ steps.keys.outputs.base }}
           key: desktop-library-1-${{ env.IMAGE }}-${{ steps.keys.outputs.base }}
+      - id: build
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: work/loom
+          key: gift-glass-build-1-${{ env.BASE_SHA }}
+      - if: steps.build.outputs.cache-hit != 'true'
+        run: python3 gift/run.py build
+      - if: steps.build.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: work/loom
+          key: gift-glass-build-1-${{ env.BASE_SHA }}
       - run: python3 gift/run.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
