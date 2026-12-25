@@ -282,7 +282,7 @@ def lint_verdict(part, package, base, head, system="linux"):
         part.error("newly_mac_only", f"{name} is declared Mac only by the head, so its missing Linux side no longer counts")
 
     def state(side, name):
-        owner, module = name.split("/", 1)
+        owner, module = name.rsplit("/", 1)
         return side["report"]["packages"].get(owner, {}).get(module, {}).get("state", "gone")
 
     changes = {name: (state(base, name), state(head, name)) for name in sorted(recorded_modules(json.loads(base["baseline"])))}

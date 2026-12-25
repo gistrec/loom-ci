@@ -138,6 +138,19 @@ class LintTests(PartCase):
             self.judge(head=side("head", self.NEW, Demo={"A": "passed", "B": "passed"}, Other=state))
             self.assertIn("recorded_module", self.codes())
 
+    def test_recorded_modules_of_a_nested_package(self):
+        # Loom/Devkit/desktop as in the lint report of run 51820042792, Loom/Tools made up for a name with two slashes.
+        desktop = {"CLoomHost": "passed", "LoomDesktop": "blocked", "LoomDesktopMain": "blocked", "WindowsClipboard": "passed"}
+        recorded = {"Loom/Devkit/desktop": ["CLoomHost", "WindowsClipboard"], "Loom/Tools": ["Probe"]}
+        states = {"Loom": {"LoomCore": "passed"}, "Loom/Devkit/desktop": desktop, "Loom/Tools": {"Probe": "passed"}}
+        base = side("base", baseline(Demo=["A"], **recorded), Demo={"A": "passed", "B": "failed"}, **states)
+        for changed, texts in (({}, []),
+                               ({"Loom/Devkit/desktop": {**desktop, "CLoomHost": "failed"}}, ["Loom/Devkit/desktop/CLoomHost is recorded as portable: passed on the base, failed on the head"]),
+                               ({"Loom/Tools": {}}, ["Loom/Tools/Probe is recorded as portable: passed on the base, gone on the head"])):
+            self.part.data["errors"].clear()
+            self.judge(base, side("head", baseline(packages=["Demo"], Demo=["A", "B"], **recorded), Demo={"A": "passed", "B": "passed"}, **{**states, **changed}))
+            self.assertEqual(([row["text"] for row in self.part.data["errors"]], self.codes("upstream")), (texts, []))
+
     def test_a_recorded_module_that_the_base_cannot_compile_is_upstream(self):
         self.judge(side("base", self.OLD, Demo={"A": "passed", "B": "failed"}, Other={"X": "failed"}), side("head", self.NEW, Demo={"A": "passed", "B": "passed"}, Other={"X": "failed"}))
         self.assertEqual((self.codes(), self.codes("upstream")), ([], ["recorded_module"]))
