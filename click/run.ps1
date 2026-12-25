@@ -22,10 +22,11 @@ function Scenario([string]$Name, [string]$Mode, [string]$Step, [bool]$Running) {
     $app = "org.telegram.probe.$Name"; $title = "Probe $Name"; $log = "$Out\$Name.server.log"; $id = "{$([guid]::NewGuid().ToString().ToUpper())}"; $scheme = "probe-$Name"
     $key = "HKCU:\Software\Classes\AppUserModelId\$app"
     New-Item -Force $key | Out-Null
-    if ($Mode -in 'stub', 'full') { Set-ItemProperty $key CustomActivator $id }
-    if ($Mode -eq 'full') {
-        New-Item -Force "HKCU:\Software\Classes\CLSID\$id\LocalServer32" | Out-Null
-        Set-Item "HKCU:\Software\Classes\CLSID\$id\LocalServer32" "`"$Server`" `"$log`" $id --"
+    if ($Mode -in 'stub', 'full', 'machine') { Set-ItemProperty $key CustomActivator $id }
+    if ($Mode -in 'full', 'machine') {
+        $place = if ($Mode -eq 'full') { 'HKCU' } else { 'HKLM' }
+        New-Item -Force "${place}:\Software\Classes\CLSID\$id\LocalServer32" | Out-Null
+        Set-Item "${place}:\Software\Classes\CLSID\$id\LocalServer32" "`"$Server`" `"$log`" $id --"
     }
     $kind = ''; $launch = 'group.1.open'
     if ($Mode -eq 'protocol') {
@@ -44,8 +45,11 @@ function Scenario([string]$Name, [string]$Mode, [string]$Step, [bool]$Running) {
     if (-not $Running) { $program.WaitForExit(); Start-Sleep 2 } else { Start-Sleep 9 }
     "registry"; reg.exe query "HKCU\Software\Classes\AppUserModelId\$app" /s
     "history, program running: $Running"; & $Real list $app
-    Act "center-$Step" $title 'typed text'
+    Act 'center-shown' $title
     Shot "$Name-center"
+    Act "center-$Step" $title 'typed text'
+    Start-Sleep 1
+    Shot "$Name-after"
     Start-Sleep 6
     if (-not (Test-Path $log)) { Start-Sleep 10 }
     "history after the answer"; & $Real list $app
@@ -57,12 +61,15 @@ function Scenario([string]$Name, [string]$Mode, [string]$Step, [bool]$Running) {
 }
 
 [System.Environment]::OSVersion.VersionString
+whoami.exe /groups | Select-String 'Mandatory'
 Get-Process explorer, ShellExperienceHost -ErrorAction SilentlyContinue | Select-Object Name, Id, SessionId | Format-Table | Out-String
 Scenario 'today' 'none' 'click' $false
 Scenario 'todayrunning' 'none' 'click' $true
 Scenario 'stub' 'stub' 'click' $false
 Scenario 'fullclick' 'full' 'click' $false
 Scenario 'fullreply' 'full' 'reply' $false
+Scenario 'machineclick' 'machine' 'click' $false
+Scenario 'machinereply' 'machine' 'reply' $false
 Scenario 'fullrunning' 'full' 'click' $true
 Scenario 'protocol' 'protocol' 'click' $false
 exit 0

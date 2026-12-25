@@ -17,18 +17,19 @@ final class ToastNativeTests: XCTestCase {
 
     override func tearDown() {
         platform_windows_toast_answers_stop()
-        RegDeleteTreeW(HKEY_CURRENT_USER, wide("Software\\Classes\\CLSID\\" + id))
+        RegDeleteTreeW(root, wide("Software\\Classes\\CLSID\\" + id))
         try? FileManager.default.removeItem(at: log)
     }
 
     private func wide(_ text: String) -> [UInt16] { Array(text.utf16) + [0] }
-    private var server: String { Bundle(for: Self.self).bundleURL.deletingLastPathComponent().appendingPathComponent("toast-server.exe").path.replacingOccurrences(of: "/", with: "\\") }
+    private var server: String { ProcessInfo.processInfo.environment["TOAST_SERVER"] ?? "" }
+    private var root: HKEY { ProcessInfo.processInfo.environment["TOAST_ROOT"] == "user" ? HKEY_CURRENT_USER : HKEY_LOCAL_MACHINE }
     private var lines: [[String]] { ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").map { $0.components(separatedBy: "\t") } }
     private func lines(_ kind: String) -> [[String]] { lines.filter { $0[0] == kind } }
 
     private func register() {
         let command = wide("\"\(server)\" \"\(log.path)\" \(id) --")
-        let status = RegSetKeyValueW(HKEY_CURRENT_USER, wide("Software\\Classes\\CLSID\\\(id)\\LocalServer32"), nil, DWORD(REG_SZ), command, DWORD(command.count * 2))
+        let status = RegSetKeyValueW(root, wide("Software\\Classes\\CLSID\\\(id)\\LocalServer32"), nil, DWORD(REG_SZ), command, DWORD(command.count * 2))
         XCTAssertEqual(status, ERROR_SUCCESS)
     }
 

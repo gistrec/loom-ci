@@ -4,6 +4,7 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Add-Type -Namespace Loom -Name Shell -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string type, string title);
 [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
+[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
 public static bool Hidden(IntPtr window) { int cloaked; DwmGetWindowAttribute(window, 14, out cloaked, 4); return cloaked != 0; }
 public static System.Collections.Generic.List<IntPtr> Windows(string type) {
     var found = new System.Collections.Generic.List<IntPtr>();
@@ -50,17 +51,30 @@ function Find-Popup { Find-Toast 'ToastCenterScrollViewer' 'FlexibleToastView' }
 
 function Find-Listed { Find-Toast 'NotificationCenterGrid' 'ListViewItem' }
 
+function Press-Center {
+    [Loom.Shell]::keybd_event(0x5B, 0, 0, [UIntPtr]::Zero)
+    [Loom.Shell]::keybd_event(0x4E, 0, 0, [UIntPtr]::Zero)
+    [Loom.Shell]::keybd_event(0x4E, 0, 2, [UIntPtr]::Zero)
+    [Loom.Shell]::keybd_event(0x5B, 0, 2, [UIntPtr]::Zero)
+}
+
+function Show-Tree($Node, [int]$Depth) {
+    if ($Depth -gt 14) { return }
+    $now = $Node.Current
+    Write-Output ((' ' * $Depth) + $now.ClassName + ' #' + $now.AutomationId + ' "' + $now.Name + '"')
+    for ($child = $parents.GetFirstChild($Node); $child; $child = $parents.GetNextSibling($child)) { Show-Tree $child ($Depth + 1) }
+}
+
 function Open-Center {
-    for ($try = 0; $try -lt 5; $try++) {
+    for ($try = 0; $try -lt 3; $try++) {
         if (Find-Listed) { return }
-        $bar = $element::FromHandle([Loom.Shell]::Windows('Shell_TrayWnd')[0])
-        $clock = $bar.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($element::ClassNameProperty, 'SystemTray.OmniButton')))
-        $clock.GetCurrentPattern($invoke).Invoke()
-        for ($wait = 0; $wait -lt 30; $wait++) {
+        Press-Center
+        for ($wait = 0; $wait -lt 40; $wait++) {
             Start-Sleep -Milliseconds 100
             if (Find-Listed) { return }
         }
     }
+    foreach ($handle in [Loom.Shell]::Windows('Windows.UI.Core.CoreWindow')) { try { Show-Tree ($element::FromHandle($handle)) 0 } catch { } }
     throw 'the notification center did not open'
 }
 

@@ -24,7 +24,14 @@ jobs:
           mkdir -p ../out
           set -o pipefail
           swift build --build-tests 2>&1 | tee ../out/build.log
-          swift test --skip-build 2>&1 | tee ../out/test.log
+          mkdir -p ../server
+          cp "$(find .build -name toast-server.exe | head -1)" ../server/
+          cp "$(dirname "$(which swiftCore.dll)")"/*.dll ../server/
+          export TOAST_SERVER="$(cygpath -w "$(cd ../server && pwd)")\\toast-server.exe"
+          echo "as the user:" | tee ../out/test.log
+          TOAST_ROOT=user swift test --skip-build --filter testAnAnswerStarts 2>&1 | tee -a ../out/test.log || true
+          echo "for the machine:" | tee -a ../out/test.log
+          swift test --skip-build 2>&1 | tee -a ../out/test.log
       - name: The toast code of LoomDesktop
         if: always()
         working-directory: real
@@ -34,7 +41,7 @@ jobs:
         if: always()
         shell: powershell
         run: |
-          $server = (Get-ChildItem toast\.build -Recurse -Filter toast-server.exe | Select-Object -First 1).FullName
+          $server = "$PWD\server\toast-server.exe"
           .\click\run.ps1 -Server $server -Real "$PWD\real\target\debug\real.exe" -Out "$PWD\out" 2>&1 | Tee-Object out\click.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
