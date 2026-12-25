@@ -1,12 +1,12 @@
-name: test-three-mac
+name: test-stories-mac
 on:
   push:
-    branches: [test-three-mac]
+    branches: [test-stories-mac]
 permissions:
   contents: read
   actions: read
 env:
-  ID: test-three-mac
+  ID: test-stories-mac
   SYSTEM: linux
   BREAKAGE: ""
 jobs:
@@ -33,7 +33,7 @@ jobs:
         run: |
           set +e
           status=0
-          git -C source fetch --quiet --no-recurse-submodules --filter=blob:none https://github.com/gistrec/telegram-macos.git 45ff3440fb6b03e18814b2db8f2aff7d2e980c60 34875c17624262a257c0a9ba6b7dbd83bb4f2f00 || exit 1
+          git -C source fetch --quiet --no-recurse-submodules --filter=blob:none https://github.com/gistrec/telegram-macos.git 39f84906542c0bcc849a8b0d88bcb8d6b4474f83 || exit 1
           while read -r PACKAGE BASE_SHA HEAD_SHA; do
             export PACKAGE BASE_SHA HEAD_SHA
             echo "=== $PACKAGE"
@@ -46,8 +46,7 @@ jobs:
             mv out "results/$PACKAGE"
             rm -rf build-base build-head
           done <<'LIST'
-          AssistantStudio 1aa86d958bf899037041cbbb8f14bb383beb907a 45ff3440fb6b03e18814b2db8f2aff7d2e980c60
-          StoriesUI 404b240fb84005248b1b6a9b3149de65b5ab224c 34875c17624262a257c0a9ba6b7dbd83bb4f2f00
+          StoriesUI 404b240fb84005248b1b6a9b3149de65b5ab224c 39f84906542c0bcc849a8b0d88bcb8d6b4474f83
           LIST
           exit $status
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
