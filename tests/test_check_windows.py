@@ -85,6 +85,26 @@ class FaultTests(Case):
         self.assertEqual(windows.FAULTS, [])
 
 
+class EngineCommitTests(unittest.TestCase):
+    def fetch(self, ios):
+        with tempfile.TemporaryDirectory() as folder:
+            target = pathlib.Path(folder) / "output"
+            values = {"REPO": "TelegramMessenger/telegram-macos", "COMMIT": "a" * 40, "IOS": ios, "SWIFT": "6.4.4", "GITHUB_OUTPUT": str(target)}
+            answers = lambda command, cwd=None: "b" * 40 + "\trefs/heads/loom-macos-pin" if "ls-remote" in command else "c" * 40
+            with patch.dict(os.environ, values), patch.object(windows, "ROOT", pathlib.Path(folder) / "t"), patch.object(windows, "run"), patch.object(windows, "output", answers):
+                windows.fetch()
+            return target.read_text()
+
+    def test_a_given_commit_wins_over_the_branch(self):
+        self.assertIn("ios=" + "d" * 40, self.fetch("d" * 40))
+        self.assertIn("windows-engine-1-" + "d" * 12, self.fetch("d" * 40))
+        self.assertIn("ios=" + "b" * 40, self.fetch(""))
+
+    def test_a_branch_name_is_refused(self):
+        with self.assertRaises(SystemExit):
+            self.fetch("loom-macos-pin")
+
+
 class FailedTwiceTests(Case):
     FIRST = "Test Case 'A.testX' failed (0.1 seconds)\nTest Case 'A.testY' failed (0.1 seconds)\nTest Case 'A.testZ' passed (0.1 seconds)\nExecuted 3 tests"
 

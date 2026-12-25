@@ -13,6 +13,9 @@ on:
       commit:
         description: Full hash of a telegram-macos commit
         required: true
+      ios:
+        description: Full hash of a commit of loom-macos-pin in Telegram-iOS, empty for its newest one
+        default: ""
       packages:
         description: Package names separated by spaces, empty for every package of tools/lint-linux.baseline.json
         default: ""
@@ -85,12 +88,15 @@ jobs:
     timeout-minutes: 120
     outputs:
       key: ${{ steps.fetch.outputs.key }}
+      ios: ${{ steps.fetch.outputs.ios }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
       - run: echo "W=${GITHUB_WORKSPACE:0:2}/w" >> "$GITHUB_ENV"
       - id: fetch
+        env:
+          IOS: ${{ inputs.ios }}
         run: python check_windows.py fetch
       - id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -123,6 +129,8 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      IOS: ${{ needs.engine.outputs.ios }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -159,6 +167,8 @@ jobs:
     if: inputs.modules || inputs.probes
     runs-on: windows-latest
     timeout-minutes: 350
+    env:
+      IOS: ${{ needs.engine.outputs.ios }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:

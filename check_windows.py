@@ -104,7 +104,10 @@ def fetch():
     run(["git", "fetch", "--quiet", "--depth", "1", "origin", commit], ROOT, 4)
     run(["git", "checkout", "--quiet", "--detach", commit], ROOT)
     run(["git", "submodule", "update", "--init", "--depth", "1", "--", *SUBMODULES], ROOT, 4)
-    ios = output(["git", "ls-remote", IOS_URL, "refs/heads/" + IOS_BRANCH]).split()[0]
+    # The branch moves, so the engine job picks the commit and hands it to the jobs after it.
+    ios = os.environ.get("IOS") or output(["git", "ls-remote", IOS_URL, "refs/heads/" + IOS_BRANCH]).split()[0]
+    if not re.fullmatch(r"[0-9a-f]{40}", ios):
+        raise SystemExit("check_windows: ios is not the full hash of a commit")
     tree = output(["git", "rev-parse", "HEAD:" + stage()[0].rsplit("/", 1)[0]], ROOT)
     with open(os.environ["GITHUB_OUTPUT"], "a") as file:
         file.write(f"key=windows-engine-1-{ios[:12]}-{tree[:12]}-{os.environ['SWIFT']}\nios={ios}\n")
@@ -121,8 +124,11 @@ def ios_folders():
     ios = ROOT / "submodules/telegram-ios"
     if ios.is_dir():
         ios.rmdir()
-    run(["git", "clone", "--quiet", "--depth", "1", "--filter=blob:none", "--sparse", "--branch", IOS_BRANCH, IOS_URL, str(ios)], tries=3)
-    run(["git", "sparse-checkout", "set", *IOS_FOLDERS], ios, 3)
+    run(["git", "init", "--quiet", str(ios)])
+    run(["git", "remote", "add", "origin", IOS_URL], ios)
+    run(["git", "sparse-checkout", "set", *IOS_FOLDERS], ios)
+    run(["git", "fetch", "--quiet", "--depth", "1", "--filter=blob:none", "origin", os.environ["IOS"]], ios, 4)
+    run(["git", "checkout", "--quiet", "--detach", os.environ["IOS"]], ios, 3)
 
 
 def engine():
@@ -403,7 +409,7 @@ def check(package):
     FAULTS.clear()
     began, log = time.time(), OUT / f"{package}.log"
     recorded = json.loads((ROOT / "tools/lint-linux.baseline.json").read_text(encoding="utf-8"))["modules"].get(package, [])
-    result = {"package": package, "commit": os.environ.get("COMMIT"), "recorded": recorded, "manifest": True, "whole": False, "tests_compile": False, "errors": [], "failed_targets": {}, "faults": FAULTS}
+    result = {"package": package, "commit": os.environ.get("COMMIT"), "ios": os.environ.get("IOS"), "recorded": recorded, "manifest": True, "whole": False, "tests_compile": False, "errors": [], "failed_targets": {}, "faults": FAULTS}
     describe = ["swift", "package", "--package-path", str(ROOT / "packages" / package), "--scratch-path", str(W / "b"), "describe", "--type", "json"]
     try:
         done = subprocess.run(describe, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=1800)
