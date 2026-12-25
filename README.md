@@ -33,6 +33,22 @@ gh workflow run check.yml -R gistrec/loom-ci -f id=NAME -f repo=gistrec/telegram
 - **Libraries:** upstream's `scripts/configure_frameworks.sh` builds them, cut down to the level, from the base commit. They are cached by their inputs before any code of the tested commit runs. After an upstream change the latest older cache of the level is restored and upstream's own stamps rebuild what changed. A commit that changes the inputs is refused.
 - **Xcode 27:** `scripts/xcode27.sh apply` runs after every checkout, as upstream documents. The build uses `--build-system native`, because the default one refuses packages that link Colors or BoundedMemory both directly and through SharedCore.
 
+## The whole suite of a package on chosen commits
+
+`check-suites.yml` lives on the branch `check-suites`. It stages the engine as `check-package.yml` does, runs every test of one package and only reports the outcomes. `check_package.py` is the shared code; its own workflow is on the branch `check-package`.
+
+```sh
+gh workflow run check-suites.yml -R gistrec/loom-ci --ref check-suites -f id=NAME -f base=SHA -f head=SHA -f package=ChatDrawnRows -f red=SHA -f mutant=SHA
+gh workflow run check-suites.yml -R gistrec/loom-ci --ref check-suites -f id=NAME -f base=SHA -f head=SHA -f package=AssistantStudio -f mac=true
+```
+
+- With `red` or `mutant` the tests run on these commits, on Linux. Both must have the head as their only parent.
+- Without them the tests run on the base and the head, on Linux and with `mac=true` on the Mac too.
+- A test target that goes wrong runs twice. `failed` and `not_run` have what went wrong both times, `unsteady` the rest.
+- A job is green when it knows the outcomes, also when tests fail or a file of the code does not compile. It is red when a build fails without an error in the code, takes too long or meets a fault of the machine.
+
+`part-linux` and `part-mac` have the result as `linux.json` and `mac.json`, with the logs.
+
 ## A package that becomes complete on Linux
 
 `check-package.yml` lives on the branch `check-package`. It checks one commit that ports a whole telegram-macos package.
