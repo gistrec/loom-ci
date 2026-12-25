@@ -446,6 +446,14 @@ def run_suite(tree, label, build_flags=(), environment=None, repeat=False):
             again = tree.out / f"{label}-{name}-again.log"
             code = timed(command, again, TEST_SECONDS, cwd=tree.root, env=variables)
             result = steady(result, target_result(listed, again.read_text(errors="replace"), code))
+        if not listed.get("objective_c"):
+            # A crash takes the rest of the target with it, so every class it kept from finishing runs in a process of its own.
+            for group in sorted({test.split(".")[0] for test in result["not_run"] if test in listed["xctest"]}):
+                alone = tree.out / f"{label}-{name}-{group}.log"
+                code = timed([*command[:-1], f"^{name}\\.{group}/"], alone, TEST_SECONDS, cwd=tree.root, env=environment)
+                own = target_result({"xctest": {test for test in listed["xctest"] if test.startswith(group + ".")}, "swift_testing": 0}, alone.read_text(errors="replace"), code)
+                for key in ("passed", "failed", "skipped", "not_run"):
+                    result[key] = sorted([test for test in result[key] if not test.startswith(group + ".")] + own[key])
         suite["targets"][name] = result
         print(f"check: {label} {name}: exit {code}, " + ", ".join(f"{len(result[key])} {key}" for key in ("passed", "failed", "skipped", "not_run")), flush=True)
     return suite
