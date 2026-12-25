@@ -227,13 +227,23 @@ def with_true_total(text):
     return changed, (data["total"], count)
 
 
+def written(data):
+    """The text the tool writes for these modules and packages, as in its write_baseline."""
+    modules = {package: sorted(set(names)) for package, names in data["modules"].items() if names}
+    rows = ",\n".join(f"    {json.dumps(package)}: {json.dumps(names)}" for package, names in sorted(modules.items()))
+    packages = json.dumps(sorted(set(data.get("packages", []))), indent=4).replace("\n]", "\n  ]")
+    return f'{{\n  "total": {sum(map(len, modules.values()))},\n  "packages": {packages},\n  "modules": {{\n{rows}\n  }}\n}}\n'
+
+
 def drift(committed, generated):
     """How a committed baseline differs from the one --update-baseline writes, apart from the total."""
     old, new = json.loads(committed), json.loads(generated)
+    if written(new) != generated:
+        raise SystemExit(f"check: {TOOL} writes {BASELINE} in another format than this checker knows")
     found = set()
     for name, before, after in (("module", recorded_modules(old), recorded_modules(new)), ("package", set(old.get("packages", [])), set(new.get("packages", [])))):
         found |= {f"{name} {item} is not recorded" for item in after - before} | {f"{name} {item} should not be recorded" for item in before - after}
-    if not found and with_true_total(committed)[0] != generated:
+    if with_true_total(committed)[0] != written(old):
         found.add("the text is not what --update-baseline writes")
     return found
 

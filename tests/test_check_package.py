@@ -14,7 +14,8 @@ VALUES = {"base": "a" * 40, "head": "b" * 40, "package": "Demo", "system": "linu
 
 
 def baseline(total=None, packages=(), **modules):
-    return json.dumps({"total": sum(map(len, modules.values())) if total is None else total, "packages": list(packages), "modules": modules}, indent=2)
+    text = cp.written({"packages": packages, "modules": modules})
+    return text if total is None else text.replace(f'"total": {sum(map(len, modules.values()))}', f'"total": {total}')
 
 
 def side(label, text, generated=None, **states):
@@ -86,6 +87,19 @@ class LintTests(PartCase):
     def test_another_layout_on_both_sides_is_red(self):
         self.assertEqual(self.drifted(json.dumps(json.loads(self.OLD)), self.OLD, json.dumps(json.loads(self.NEW)), self.NEW), ([], ["baseline_content"], []))
 
+    def test_late_records_do_not_hide_another_text(self):
+        base, head = baseline(Demo=["A"], Other=["X", "Y"]), baseline(packages=["Demo"], Demo=["A", "B"], Other=["X", "Y"])
+        data = json.loads(self.NEW)
+        for text in (self.NEW.replace("{", '{\n  "accepted": {"x": 1},', 1), json.dumps(data, indent=4) + "\n", json.dumps(dict(reversed(data.items())), indent=2), self.NEW.replace('    "Demo"\n', '    "Demo",\n    "Demo"\n'),
+                     self.NEW.replace('"modules": {', '"modules": {"Gone": ["Z"]}, "modules": {'), self.NEW.replace('"modules": {', '"modules": {\n    "Empty": [],'), self.NEW.rstrip()):
+            self.assertNotEqual(text, self.NEW)
+            self.part.data["errors"].clear()
+            self.assertEqual(self.drifted(self.OLD, base, text, head), (["baseline_content"], [], ["module Other/Y"]))
+
+    def test_a_format_this_checker_does_not_know_stops_the_job(self):
+        with self.assertRaises(SystemExit):
+            cp.drift(self.NEW, json.dumps(json.loads(self.NEW)))
+
     def test_what_only_the_head_forgot_is_red(self):
         base, head = baseline(Demo=["A"], Other=["X", "Y"]), baseline(packages=["Demo"], Demo=["A", "B"], Other=["X", "Y", "Z"])
         self.assertEqual(self.drifted(self.OLD, base, self.NEW, head), (["baseline_content"], [], ["module Other/Y"]))
@@ -97,7 +111,7 @@ class LintTests(PartCase):
         self.assertEqual([row["text"].split(" (")[0] for row in self.part.data["upstream"]], ["module Demo/B is not recorded", "package Demo is not recorded"])
 
     def test_other_layout_of_the_same_list(self):
-        self.assertTrue(cp.drift(self.NEW, json.dumps(json.loads(self.NEW))))
+        self.assertEqual(cp.drift(json.dumps(json.loads(self.NEW)), self.NEW), {"the text is not what --update-baseline writes"})
 
     def test_a_package_that_the_lint_calls_complete_already_may_still_lack_its_build(self):
         self.judge(base=side("base", self.OLD, Demo={"A": "passed"}, Other={"X": "passed"}), head=side("head", self.NEW, Demo={"A": "passed", "B": "skipped"}, Other={"X": "passed"}))
