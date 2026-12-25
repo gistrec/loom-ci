@@ -1,15 +1,15 @@
-name: test-player
+name: test-stories
 on:
   push:
-    branches: [test-player-linux]
+    branches: [test-stories-linux]
 permissions:
   contents: read
   actions: read
 env:
-  ID: test-player
-  BASE_SHA: 55e0b7df9be60cf5ad952edbb1186e0f967ba872
-  HEAD_SHA: 43cbd92965388b505921f07d184c0d5836889bfc
-  PACKAGE: TelegramMedia
+  ID: test-stories
+  BASE_SHA: 404b240fb84005248b1b6a9b3149de65b5ab224c
+  HEAD_SHA: 6d9fb2900a9aea48097186149192e284c742f141
+  PACKAGE: StoriesUI
   SYSTEM: linux
   BREAKAGE: ""
 jobs:
