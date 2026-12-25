@@ -18,7 +18,7 @@ import sys
 import time
 import xml.etree.ElementTree as ElementTree
 
-from check import ANSI, parse_tests
+from check import ANSI, SWIFT_TESTING, XCTEST, parse_tests
 
 GROUPS = {
     "bottom": "FoundationUtils Strings Localization TelegramLinks",
@@ -174,21 +174,26 @@ def build(package, log, *arguments):
     return again, more, errors(text)
 
 
-def swift(package, log, *arguments, limit=5400):
-    command = ["swift", *arguments[:1], "--package-path", str(ROOT / "packages" / package), "--scratch-path", str(W / "b"), *arguments[1:]]
-    print("+", *command, flush=True)
+def execute(command, log, limit, **options):
+    """Exit code and output of a command; the output also goes to the log. Code 124 means the time limit."""
     with open(log, "a", encoding="utf-8", errors="replace") as file:
         file.write(f"\n+ {' '.join(command)}\n")
         file.flush()
         start = file.tell()
         try:
-            code = subprocess.run(command, stdout=file, stderr=subprocess.STDOUT, timeout=limit).returncode
+            code = subprocess.run(command, stdout=file, stderr=subprocess.STDOUT, timeout=limit, **options).returncode
         except subprocess.TimeoutExpired:
             code = 124
             subprocess.run(["taskkill", "/F", "/IM", "swift-build.exe", "/IM", "swift-test.exe", "/IM", "xctest.exe"], capture_output=True)
     with open(log, encoding="utf-8", errors="replace") as file:
         file.seek(start)
-        text = ANSI.sub("", file.read())
+        return code, ANSI.sub("", file.read())
+
+
+def swift(package, log, *arguments, limit=5400):
+    command = ["swift", *arguments[:1], "--package-path", str(ROOT / "packages" / package), "--scratch-path", str(W / "b"), *arguments[1:]]
+    print("+", *command, flush=True)
+    code, text = execute(command, log, limit)
     note(" ".join(["swift", *arguments])[:200], code, text, limit)
     return code, text
 
@@ -236,10 +241,14 @@ def from_xml(path):
     return result
 
 
+def readable(text):
+    """Without the lines Swift Testing writes for the cases and the issues of a test: they look like tests with other names."""
+    text = re.sub(r"^.*\b(?:Test run started\.|Test case passing |Test .+ recorded an? (?:known issue|issue|warning)\b).*$", "", text, flags=re.M)
+    return re.sub(r" with \d+ test cases?(?= (?:passed|failed)\b)", "", text)
+
+
 def outcomes(text, code):
-    """parse_tests of check.py without the lines Swift Testing writes for the cases of a test with arguments."""
-    text = re.sub(r"^.*\b(?:Test run started\.|Test case passing ).*$", "", text, flags=re.M)
-    return parse_tests(re.sub(r" with \d+ test cases?(?= (?:passed|failed)\b)", "", text), code)
+    return parse_tests(readable(text), code)
 
 
 def pattern(name):
@@ -285,6 +294,108 @@ def tests(package, log):
     if result["failed"]:
         result["messages"] = errors(text)
     result["failed_twice"] = failed_twice(package, log, result)
+    return result
+
+
+# Windows ends a process with one of these when it can't load its libraries: missing, wrong entry point, failed start, wrong image.
+NOT_STARTED = (0xC0000135, 0xC0000138, 0xC0000139, 0xC0000142, 0xC000007B)
+NO_TESTS_FOUND = 1168
+ONE_TEST_LIMIT = 600
+WORST_FIRST = ("crashed", "failed", "not_run", "skipped", "passed")
+
+
+def test_name(identifier):
+    """The name that the console output of a test has, from its line in swift test list."""
+    identifier = re.sub(r"/[^/]+\.swift:\d+:\d+$", "", identifier).split(".", 1)[-1]
+    if "(" in identifier:
+        return identifier.rsplit("/", 1)[-1]
+    return identifier.replace("/", ".")
+
+
+def test_environment():
+    """What SwiftPM gives a test program: no colours, and the folders of XCTest.dll and Testing.dll."""
+    environment = {**os.environ, "NO_COLOR": "1"}
+    if root := os.environ.get("SDKROOT"):
+        libraries = sorted(pathlib.Path(root).parents[1].glob("Library/*/usr/bin64"))
+        environment["PATH"] = os.pathsep.join([*map(str, libraries), environment.get("PATH", "")])
+    return environment
+
+
+def test_program(identifier):
+    """Swift 6.4 builds one program for each test target, named after it."""
+    module = identifier.split(".", 1)[0]
+    found = [path for path in (W / "b").glob("out/Products/Debug*/*-test-runner.exe") if re.sub(r"\W", "_", path.name[:-len("-test-runner.exe")]) == module]
+    return found[0].resolve() if len(found) == 1 else None
+
+
+def run_one(package, log, identifier, environment):
+    """The outcome of one test in a process of its own, how the process crashed, and its output."""
+    program = test_program(identifier)
+    if not program:
+        FAULTS.append(f"test {identifier}: its program is missing")
+        return "not_run", "", ""
+    if "(" in identifier:
+        # Swift Testing adds the source line to the name it compares with the filter, the list has it only for overloads.
+        end = "$" if re.search(r"\.swift:\d+:\d+$", identifier) else "(/|$)"
+        arguments = ["--filter", f"^{re.escape(identifier)}{end}", "--testing-library", "swift-testing"]
+    else:
+        arguments = [identifier]
+    code, text = execute([str(program), *arguments], log, ONE_TEST_LIMIT, env=environment, cwd=ROOT / "packages" / package)
+    code &= 0xFFFFFFFF
+    # A crash of the test is its result and no fault, so note only gets to see that the program failed.
+    note(f"swift test {identifier}", 124 if code == 124 else int(code != 0), text, ONE_TEST_LIMIT)
+    if code in NOT_STARTED:
+        FAULTS.append(f"test {identifier}: its program can't start, exit code 0x{code:08X}")
+    if code == 124 or code in NOT_STARTED or code == NO_TESTS_FOUND:
+        return "not_run", "", text
+    last = {}
+    for line in readable(text).splitlines():
+        if match := XCTEST.search(line) or SWIFT_TESTING.search(line):
+            last[match[match.lastindex - 1]] = match[match.lastindex]
+    if "started" in last.values() or not last and code >= 0x80000000:
+        reason = first(re.compile(r"Fatal error|^\*\*\* |crashed", re.I), text) or "no message"
+        return "crashed", f"exit code {hex_code(code)}: {re.sub(r': Backtracing from .*', '', reason)[:300]}", text
+    if "failed" in last.values():
+        return "failed", "", text
+    if not code and last:
+        return ("passed" if "passed" in last.values() else "skipped"), "", text
+    return "not_run", "", text
+
+
+def hex_code(code):
+    return f"0x{code:08X}" if code >= 0x80000000 else str(code)
+
+
+def isolated_tests(package, log, targets):
+    """Every test of swift test list in a process of its own, the failed and crashed ones in a second one too."""
+    code, text = swift(package, log, "test", "list", "--skip-build", *TESTS, limit=1800)
+    modules = "|".join(re.sub(r"\W", "_", target) for target in targets)
+    identifiers = sorted(set(re.findall(rf"^(?:{modules})\.\S.*$", text, re.M)))
+    if code or not identifiers:
+        FAULTS.append(f"swift test list: exit code {code}, {len(identifiers)} tests, so the list may lack some")
+    by_name, states, twice, crashes, messages, environment = {}, {}, set(), {}, [], test_environment()
+    for identifier in identifiers:
+        name = test_name(identifier)
+        by_name.setdefault(name, []).append(identifier)
+        state, crash, text = run_one(package, log, identifier, environment)
+        if state in ("failed", "crashed"):
+            messages.append(text)
+            if run_one(package, log, identifier, environment)[0] == state:
+                twice.add((name, state))
+        if crash:
+            crashes.setdefault(name, crash)
+        states[name] = min(states.get(name, "passed"), state, key=WORST_FIRST.index)
+    result = {"isolated": True, "listed": sorted(states)}
+    for state in ("passed", "failed", "skipped", "crashed", "not_run"):
+        result[state] = sorted(name for name in states if states[name] == state)
+    for state in ("failed", "crashed"):
+        result[f"{state}_twice"] = [name for name in result[state] if (name, state) in twice]
+    result["crashes"] = {name: crashes[name] for name in result["crashed"]}
+    result["same_name"] = sorted(name for name, same in by_name.items() if len(same) > 1)
+    result["separate"] = False
+    result["exit"] = int(bool(code or not identifiers or result["failed"] or result["crashed"] or result["not_run"]))
+    if messages:
+        result["messages"] = errors("\n".join(messages))
     return result
 
 
@@ -338,7 +449,8 @@ def check(package):
             if code:
                 result["errors"] += errors(text)
     if test_names and (result["tests_compile"] or result.get("partial")):
-        result["tests"] = tests(package, log)
+        isolated = os.environ.get("ISOLATED") == "true"
+        result["tests"] = isolated_tests(package, log, test_names) if isolated else tests(package, log)
     result["seconds"] = round(time.time() - began)
     return result
 
@@ -357,13 +469,16 @@ def check_all():
             print("   ", line, flush=True)
         for line in result["faults"]:
             print("    fault of the machine:", line, flush=True)
-        for name in result.get("tests", {}).get("failed", [])[:20]:
-            print("    failed", name, flush=True)
+        for state in ("crashed", "failed", "not_run"):
+            for name in result.get("tests", {}).get(state, [])[:20]:
+                print("   ", state, name, flush=True)
 
 
 def row(result):
     done = result.get("tests")
     counts = " | ".join(str(len(done[state])) for state in ("passed", "failed", "skipped")) if done else "- | - | -"
+    if done and done.get("isolated"):
+        counts = f"{len(done['passed'])} | {len(done['failed'])}, {len(done['crashed'])} crashed, {len(done['not_run'])} not run | {len(done['skipped'])}"
     built = "manifest fails" if not result["manifest"] else "yes" if result["whole"] else "no"
     compiled = "none" if not result.get("test_targets") else "yes" if result["tests_compile"] else "partly" if result.get("partial") else "no"
     first = (result["errors"] or [""])[0].replace("|", "\\|")

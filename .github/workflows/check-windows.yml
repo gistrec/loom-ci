@@ -30,6 +30,10 @@ on:
         description: Fail the summary job unless every package builds whole and passes its tests
         type: boolean
         default: false
+      isolated:
+        description: Run every test in a process of its own, so that a crash does not hide the tests after it
+        type: boolean
+        default: false
       modules:
         description: Also compile every recorded module on its own, as tools/lint-linux does for Linux
         type: boolean
@@ -142,6 +146,7 @@ jobs:
           PACKAGES: ${{ matrix.packages }}
           PYTHONUTF8: "1"
           NATIVE: ${{ inputs.native }}
+          ISOLATED: ${{ inputs.isolated }}
         run: python check_windows.py run
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

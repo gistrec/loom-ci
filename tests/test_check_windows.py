@@ -1,3 +1,4 @@
+import os
 import pathlib
 import re
 import subprocess
@@ -118,6 +119,118 @@ class FailedTwiceTests(Case):
         self.assertRegex("SvgTests.Shapes/packing(rtl:)/ShapeTests.swift:12:6", windows.pattern("packing(rtl:)"))
         self.assertRegex("SvgTests.Shapes/packing(rtl:)/ShapeTests.swift:12:6", windows.pattern("SvgTests.Shapes.packing(rtl:)"))
         self.assertNotRegex("SvgTests.Shapes/unpacking(rtl:)/ShapeTests.swift:12:6", windows.pattern("packing(rtl:)"))
+
+    def test_an_issue_is_not_a_test(self):
+        text = "✘ Test sizes() recorded an issue at A.swift:3:5: Expectation failed: 1 == 2\n✘ Test sizes() failed after 0.1 seconds with 1 issue."
+        self.assertEqual(windows.outcomes(text, 1)["failed"], ["sizes()"])
+
+
+PROGRAM = """#!/bin/sh
+echo "$@" >> "$0.calls"
+case "$*" in
+  *.A/testPass) echo "Test Case 'A.testPass' started at now"; echo "Test Case 'A.testPass' passed (0.1 seconds)" ;;
+  *.A/testFail) echo "Test Case 'A.testFail' started at now"; echo "A.swift:3: error: A.testFail : no"; echo "Test Case 'A.testFail' failed (0.1 seconds)"; exit 1 ;;
+  *.A/testFailOnce) echo "Test Case 'A.testFailOnce' started at now"
+    if [ -f "$0.once" ]; then echo "Test Case 'A.testFailOnce' passed (0.1 seconds)"; else touch "$0.once"; echo "Test Case 'A.testFailOnce' failed (0.1 seconds)"; exit 1; fi ;;
+  *.A/testSkip) echo "Test Case 'A.testSkip' started at now"; echo "Test Case 'A.testSkip' skipped (0.0 seconds)" ;;
+  *.A/testCrash) echo "Test Suite 'A' started at now"; echo "Test Case 'A.testCrash' started at now"; echo "*** Exception c00000fd: Backtracing from 0x7ffb... done ***"; kill -SEGV $$ ;;
+  *.A/testLeaves) echo "Test Case 'A.testLeaves' started at now" ;;
+  *.A/testBroken) echo "Test Case 'A.testBroken' started at now"; echo "Test Case 'A.testBroken' passed (0.1 seconds)"; exit 1 ;;
+  *.A/testSlow) echo "Test Case 'A.testSlow' started at now"; exec sleep 20 ;;
+  *"Two/same"*) echo "◇ Test same() started."; echo "✘ Test same() recorded an issue at A.swift:3:5: Expectation failed: 1 == 2"; echo "✘ Test same() failed after 0.1 seconds with 1 issue."; exit 1 ;;
+  *"same"*) echo "◇ Test run started."; echo "◇ Test same() started."; echo "✔ Test same() passed after 0.1 seconds."; echo "✔ Test run with 1 test in 1 suite passed after 0.1 seconds." ;;
+  *"packing"*) echo "◇ Test packing(rtl:) started."; echo "◇ Test case passing 1 argument rtl → true to packing(rtl:) started."; echo "✔ Test packing(rtl:) with 2 test cases passed after 0.1 seconds." ;;
+  *"off"*) echo '➜ Test off() skipped: "not here"' ;;
+esac
+"""
+LISTED = ["A/testPass", "A/testFail", "A/testFailOnce", "A/testSkip", "A/testCrash", "A/testLeaves", "A/testBroken", "A/testSlow", "A/testNothing", "One/same()", "Two/same()", "One/packing(rtl:)", "off()"]
+
+
+@unittest.skipIf(os.name == "nt", "the test program is a shell script")
+class IsolatedTests(Case):
+    def setUp(self):
+        super().setUp()
+        folder = self.log.parent
+        for name, value in (("W", folder), ("ROOT", folder / "t"), ("ONE_TEST_LIMIT", 1)):
+            patcher = patch.object(windows, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        (folder / "t/packages/Svg").mkdir(parents=True)
+        self.program = folder / "b/out/Products/Debug-windows-x86_64/Svg-Tests-test-runner.exe"
+        self.program.parent.mkdir(parents=True)
+        self.program.write_text(PROGRAM)
+        self.program.chmod(0o755)
+
+    def run_listed(self, names, code=0, prefix="Svg_Tests."):
+        text = "[0/1] Planning build\n" + "\n".join(prefix + name for name in names)
+        real = subprocess.run
+
+        def run(command, **options):
+            if command[0] == "swift":
+                options["stdout"].write(text + "\n")
+                options["stdout"].flush()
+                return subprocess.CompletedProcess(command, code)
+            return real(command, **options) if command[0] != "taskkill" else subprocess.CompletedProcess(command, 0)
+
+        with patch.object(windows.subprocess, "run", run):
+            return windows.isolated_tests("Svg", self.log, ["Svg-Tests"])
+
+    def test_every_test_has_one_outcome(self):
+        result = self.run_listed(LISTED)
+        self.assertEqual(result["passed"], ["A.testPass", "packing(rtl:)"])
+        self.assertEqual(result["failed"], ["A.testFail", "A.testFailOnce", "same()"])
+        self.assertEqual(result["skipped"], ["A.testSkip", "off()"])
+        self.assertEqual(result["crashed"], ["A.testCrash", "A.testLeaves"])
+        self.assertEqual(result["not_run"], ["A.testBroken", "A.testNothing", "A.testSlow"])
+        states = [name for state in ("passed", "failed", "skipped", "crashed", "not_run") for name in result[state]]
+        self.assertEqual(sorted(states), result["listed"])
+        self.assertEqual((result["failed_twice"], result["crashed_twice"]), (["A.testFail", "same()"], ["A.testCrash", "A.testLeaves"]))
+        self.assertEqual(result["same_name"], ["same()"])
+        self.assertEqual((result["isolated"], result["separate"], result["exit"]), (True, False, 1))
+        self.assertIn("*** Exception c00000fd", result["crashes"]["A.testCrash"])
+        self.assertNotIn("0x7ffb", result["crashes"]["A.testCrash"])
+        self.assertEqual(sorted(result["crashes"]), result["crashed"])
+        self.assertEqual(len(windows.FAULTS), 1)
+        self.assertIn("A/testSlow: stopped after its time limit of 1 s", windows.FAULTS[0])
+
+    def test_only_failed_and_crashed_tests_run_again_and_each_alone(self):
+        self.run_listed(LISTED)
+        calls = pathlib.Path(f"{self.program}.calls").read_text().splitlines()
+        self.assertEqual(len(calls), len(LISTED) + 5)
+        self.assertEqual(calls.count("Svg_Tests.A/testCrash"), 2)
+        self.assertEqual(calls.count("Svg_Tests.A/testPass"), 1)
+        self.assertIn(r"--filter ^Svg_Tests\.off\(\)(/|$) --testing-library swift-testing", calls)
+
+    def test_exit_is_0_when_all_is_well(self):
+        result = self.run_listed(["A/testPass", "A/testSkip"])
+        self.assertEqual((result["exit"], result["failed_twice"], result["crashed_twice"], result["crashes"], windows.FAULTS), (0, [], [], {}, []))
+
+    def test_a_list_that_may_lack_tests_is_a_fault(self):
+        for names, code in (([], 0), (["A/testPass"], 1)):
+            with self.subTest(code=code):
+                windows.FAULTS.clear()
+                self.assertEqual(self.run_listed(names, code)["exit"], 1)
+                self.assertTrue(windows.FAULTS)
+
+    def test_a_missing_program_is_a_fault(self):
+        self.program.unlink()
+        result = self.run_listed(["A/testPass"])
+        self.assertEqual((result["not_run"], result["exit"], len(windows.FAULTS)), (["A.testPass"], 1, 1))
+
+    def test_a_program_that_can_not_start_is_a_fault_and_no_crash(self):
+        with patch.object(windows, "execute", lambda *a, **k: (0xC0000135, "")):
+            self.assertEqual(windows.run_one("Svg", self.log, "Svg_Tests.A/testPass", {})[0], "not_run")
+        self.assertEqual(len(windows.FAULTS), 1)
+
+    def test_a_crash_before_the_first_line_of_the_test(self):
+        with patch.object(windows, "execute", lambda *a, **k: (0xC00000FD, "Test Suite 'A' started at now")):
+            state, crash, _ = windows.run_one("Svg", self.log, "Svg_Tests.A/testPass", {})
+        self.assertEqual((state, crash, windows.FAULTS), ("crashed", "exit code 0xC00000FD: no message", []))
+
+    def test_overloads_with_a_source_line_share_a_name(self):
+        self.assertEqual(windows.test_name("Svg_Tests.One/same()/A.swift:3:6"), "same()")
+        self.assertEqual(windows.test_name("Svg_Tests.off()"), "off()")
+        self.assertEqual(windows.test_name("Svg_Tests.A/testPass"), "A.testPass")
 
 
 if __name__ == "__main__":
