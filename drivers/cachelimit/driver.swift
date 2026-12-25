@@ -537,7 +537,7 @@ func searchForLong(_ kept: [Document]) throws {
         if [1, 9, 199].contains(letter) { tell("\(letter + 1) letters") }
     }
     for part in 0..<loop.count {
-        for step in loop[part] { ready.perform(step, session) }
+        ready.perform(loop[part][0], session)
         for width in 300...500 {
             session.runtime.set("viewportWidth", .int(width))
             _ = session.layout(in: CGSize(width: CGFloat(width), height: 700))
