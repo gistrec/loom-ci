@@ -31,12 +31,15 @@ let workloads = [
     codes("one word", ["Hello"], iterations: 20),
     codes("Arabic digits", ["رمز تسجيل الدخول: \u{661}\u{662}\u{663}\u{664}\u{665}. لا تعطِ هذا الرمز لأي شخص."], iterations: 20),
     codes("4,096 letters", [String(repeating: "ожидание ", count: 455)]),
+    codes("4,096 Hindi letters", [String(repeating: "प्रतीक्षा ", count: 409)]),
+    codes("4,096 Japanese letters", [String(repeating: "お待ちください。", count: 512)]),
+    codes("4,096 Arabic letters", [String(repeating: "الانتظار ", count: 455)]),
     codes("4,096 digits", [String(repeating: "1", count: 4096)]),
     codes("a long list of numbers", [(100..<900).map(String.init).joined(separator: " ")]),
 ]
 
 let words = ["code", "Code:", ": ", "код: ", "Telegram", "QWERT", "aB3dE", "XBzykWpTs", "J9cK2Lp_aXq", "123", "12", "12345", "123-456", "-", "--", "_", "1-", " ", " ", "\n", ".", ":", "login", "Qwerty", "qwErty", "A", "z", "5.12"]
-let rare = ["\u{661}\u{662}\u{663}", "\u{966}", "𝟏𝟐𝟑", "\u{FF11}", "👩🏽‍💻", "1\u{301}2", "\u{200B}", "\u{0}", "\u{B2}", "½", "Ⅻ", "e\u{301}", "\r\n", "\u{1E950}\u{1E951}\u{1E952}", "٪", "－"]
+let rare = ["\u{661}\u{662}\u{663}", "\u{966}", "𝟏𝟐𝟑", "\u{FF11}", "👩🏽‍💻", "1\u{301}2", "\u{200B}", "\u{0}", "\u{B2}", "½", "Ⅻ", "e\u{301}", "\r\n", "\u{1E950}\u{1E951}\u{1E952}", "٪", "－", "\u{10D30}\u{10D31}\u{10D32}", "\u{1E140}", "\u{11950}", "\u{1E4F0}", "\u{1FBF0}\u{1FBF1}\u{1FBF2}", "\u{A620}\u{A621}\u{A622}", "\u{ABF0}", "\u{1D7CE}", "\u{FF19}", "\u{1099}\u{1091}\u{1092}"]
 
 func message(_ random: inout Seeded) -> (input: String, damaged: Bool) {
     let isDamaged = Int.random(in: 0..<3, using: &random) == 0
