@@ -29,7 +29,7 @@ IOS_BRANCH = "loom-macos-pin"
 TOOL = "tools/lint-linux"
 BASELINE = "tools/lint-linux.baseline.json"
 ALLOW = "tools/lint-linux.allow.json"
-SUBMODULES = ["packages/Loom", "submodules/libprisma", "submodules/tlottie", "submodules/tinyasr", "submodules/nova", "submodules/tgcalls", "third-party/twidget", "third-party/widget-sandbox"]
+SUBMODULES = ["packages/Loom", "submodules/libprisma", "submodules/tlottie", "submodules/tinyasr", "submodules/nova", "submodules/tgcalls", "third-party/twidget", "third-party/widget-sandbox", "tools/agent-harness"]
 LEVEL = "chat"  # every library there is: lint-linux needs the headers of all of them
 LINT_SWIFT = "swift-6.2.3-RELEASE"
 JOBS = ("engine", "native", "lint", "linux", "mac")
@@ -356,10 +356,19 @@ def split_list(text):
     return found
 
 
+# SwiftPM prints this to the same log as the tests, also into the middle of a line of theirs.
+INSERTED = re.compile(r"(?<=[^\n])warning: '--build-system native' has been deprecated and will be removed in a future release; please report an issue at https://github\.com/swiftlang/swift-package-manager/issues if you are unable to adopt the default build system\.\n")
+
+
+def plain_log(text):
+    """A log without colours, and with the lines whole that SwiftPM's own sentence cut in two. Any other cut stays, so such a test has no outcome and does not count as passed."""
+    return INSERTED.sub("", check.ANSI.sub("", text))
+
+
 def target_result(listed, text, code):
     """The outcomes of one test target, with the listed tests that never finished."""
     # check.py takes the line "Test run started." for a test named run that never ends.
-    text = re.sub(r"^.*\bTest run started\.\s*$", "", check.ANSI.sub("", text), flags=re.M)
+    text = re.sub(r"^.*\bTest run started\.\s*$", "", plain_log(text), flags=re.M)
     outcome = check.parse_tests(text, code)
     missing = sorted(listed["xctest"] - {name for key in ("passed", "failed", "skipped") for name in outcome[key]})
     # Two suites may have a test with the same name, and the output names no suite. So these are counted.

@@ -62,7 +62,7 @@ def failed_twice(result, first, again):
     """The XCTest tests that both runs report as failed. In `failed` there are also tests that took the process down, or that the second run did not reach."""
     if "exits" not in result:
         return []
-    said = [{f"{match[1] or match[3]}.{match[2] or match[4]}" for match in re.finditer(r"Test Case '(?:-\[(?:\w+\.)?(\w+) (\w+)\]|(?:\w+\.)?(\w+)\.(\w+))' failed ", log.read_text(errors="replace"))} for log in (first, again)]
+    said = [{f"{match[1] or match[3]}.{match[2] or match[4]}" for match in re.finditer(r"Test Case '(?:-\[(?:\w+\.)?(\w+) (\w+)\]|(?:\w+\.)?(\w+)\.(\w+))' failed ", cp.plain_log(log.read_text(errors="replace")))} for log in (first, again)]
     return sorted(set(result["failed"]) & said[0] & said[1])
 
 
@@ -179,6 +179,8 @@ def mac(part, tree):
 
     def prepare(label):
         cp.prepare_mac(tree, label)
+        # The tests of TelegramXPC read its grammars. It is not in native.py, which has only what the libraries and the build need.
+        native.update(tree.root, ["submodules/libprisma"])
         return native.build_flags(tree.root), None
 
     run_sides(part, tree, prepare)

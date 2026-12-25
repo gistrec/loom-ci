@@ -95,6 +95,38 @@ class RunTests(unittest.TestCase):
         self.assertEqual(cs.failed_twice({"failed": ["T.a"], "exits": [1, 1]}, first, again), ["T.a"])
         self.assertEqual(cs.failed_twice({"failed": []}, self.out / "none.log", self.out / "none.log"), [])
 
+    def test_a_line_that_swiftpm_cut_in_two_is_read_whole(self):
+        # From run 51844661094: SwiftPM wrote its warning before the word that says how the test ended.
+        warning = "warning: '--build-system native' has been deprecated and will be removed in a future release; please report an issue at https://github.com/swiftlang/swift-package-manager/issues if you are unable to adopt the default build system.\n"
+        name, owner = "testCommandsAndLinksShowTheTextThatRunsThem", "StudioStageLayoutTests"
+        case = f"Test Case '-[AssistantStudioTests.{owner} {name}]' "
+        listed = {"xctest": {f"{owner}.{name}"}, "swift_testing": 0}
+        real = f"{case}started.\n{case}{warning}passed (0.000 seconds).\n"
+        self.assertEqual(cp.target_result(listed, real, 0)["passed"], [f"{owner}.{name}"])
+        first, again = self.out / "first.log", self.out / "again.log"
+        for word in ("passed", "failed", "skipped"):
+            whole = f"{case}started.\n{case}{word} (0.000 seconds).\n"
+            expected = cp.target_result(listed, whole, 1)
+            self.assertEqual(expected[word], [f"{owner}.{name}"])
+            for place in range(len(whole) + 1):
+                cut = whole[:place] + warning + whole[place:]
+                self.assertEqual(cp.target_result(listed, cut, 1), expected, cut)
+                first.write_text(cut)
+                again.write_text(whole)
+                self.assertEqual(cs.failed_twice({"failed": [f"{owner}.{name}"], "exits": [1, 1]}, first, again), expected["failed"] if word == "failed" else [])
+        for other in ("warning: something else\n", warning.replace("future", "later"), warning.rstrip("\n"), warning[:40] + "\n"):
+            result = cp.target_result(listed, f"{case}started.\n{case}{other}passed (0.000 seconds).\n", 0)
+            self.assertEqual((result["passed"], result["failed"]), ([], [f"{owner}.{name}"]), other)
+        lost = cp.target_result(listed, f"{case[:-3]}{warning}passed (0.000 seconds).\n", 0)
+        self.assertEqual((lost["passed"], lost["not_run"]), ([], [f"{owner}.{name}"]))
+
+    def test_the_mac_gets_the_grammars_too(self):
+        steps = []
+        with mock.patch.object(cs.sys, "platform", "darwin"), mock.patch.object(cp, "prepare_mac", lambda tree, label: steps.append(label)), mock.patch.object(cs.native, "update", lambda root, paths: steps.append(paths)), mock.patch.object(cs.native, "build_flags", lambda root: ["-x"]), \
+                mock.patch.object(cs, "run_sides", lambda part, tree, prepare: steps.append(prepare("base"))):
+            cs.mac(cp.Part("mac", cs.read_values(GOOD), self.out), types.SimpleNamespace(root=self.out, clone=lambda: {}))
+        self.assertEqual(steps, ["base", ["submodules/libprisma"], (["-x"], None)])
+
     def test_a_class_that_a_crash_kept_from_running_runs_alone(self):
         case = lambda name, word: f"Test Case '{name}' started at 2026\n" + (f"Test Case '{name}' {word} (0.1 seconds)\n" if word else "")
         said = {"A": [(1, case("A.a", "passed") + case("A.b", "failed")), (1, case("A.a", "passed") + case("A.b", "failed"))], "B": [(0, case("B.a", "passed") + case("B.b", "skipped"))], "C": [(1, case("C.a", "")), (1, case("C.a", ""))],
