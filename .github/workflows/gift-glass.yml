@@ -39,7 +39,6 @@ jobs:
       - name: Run the formulas of the Metal file
         run: |
           python3 gift/prepare.py out/gift
-          cp gift/shaders.loom out/gift/
           python3 gift/reference.py gift/ProfileGiftDrop.metal > out/reference.cpp
           clang++ -std=c++17 -O2 -DMAC -Wno-everything -o reference out/reference.cpp
           ./reference out/gift/cases.txt out/gift

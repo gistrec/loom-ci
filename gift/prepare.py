@@ -96,24 +96,30 @@ def light(center, avatar, position, radius, tint, strength):
 
 
 def number(value):
-    return "%.6g" % value
+    return ("%.6f" % value).rstrip("0").rstrip(".")
 
 
 def listed(values):
     return "[" + ", ".join(number(v) for v in values) + "]"
 
 
-def views(gift, position):
-    p, half = gift["parameters"], gift["side"] / 2
-    stars = gift["stars"] + [0] * (128 - len(gift["stars"]))
-    arguments = ", ".join([listed(p[0:3] + [len(gift["stars"]) // 8]), listed(p[4:8]), listed(p[8:12]), listed(p[12:16]), number(p[16])])
-    textures = f'textures: [["values": {listed(stars)}, "width": 8, "height": 16], ["asset": "symbol", "filter": "trilinear"]]'
+def views(gift, position, sticker=True, moving=False):
+    p, half, tint = gift["parameters"], gift["side"] / 2, gift["parameters"][12:15]
+    time = lambda v, rate: f"{number(v)} + t * {rate}" if moving else number(v)
+    arguments = ", ".join([listed(p[0:3]), f"[{time(p[4], 1)}, {time(p[5], 0.9)}, {number(p[6])}, {number(p[7])}]", listed(p[8:12]), listed(p[12:16]), number(p[16])])
 
-    def view(name):
-        return f'MetalView("{name}", {arguments}, {textures}).frame(width: {gift["side"]}, height: {gift["side"]}).offset(x: {number(position[0] - half)}, y: {number(position[1] - half)}).pixelSnap(false)'
+    def view(name, front):
+        rows = []
+        for at in range(0, len(gift["stars"]), 8):
+            x, y, size, cs, sn, icon, halo, layer = gift["stars"][at:at + 8]
+            if layer == front:
+                shift = f" + sin(t + {at})" if moving else ""
+                rows.append(f'["x": {number(half + x)}{shift}, "y": {number(half + y)}, "width": {number(size * 2.6)}, "height": {number(size * 2.6)}, "rotation": {number(math.degrees(math.atan2(sn, cs)))}, "args": [{number(icon)}, {number(halo)}, {number(size)}]]')
+        return (f'MetalView("giftStar", {listed(tint)}, instances: [{", ".join(rows)}], textures: [["asset": "symbol"]], passes: [["shader": "{name}", "args": [{arguments}]]])'
+                f'.frame(width: {gift["side"]}, height: {gift["side"]}).offset(x: {number(position[0] - half)}, y: {number(position[1] - half)}).pixelSnap(false)')
     r = p[2] * 0.42
-    sticker = f'Rect().fill("#FFFFFF").cornerRadius({number(r * 0.6)}).frame(width: {number(r * 2)}, height: {number(r * 2)}).offset(x: {number(position[0] - r)}, y: {number(position[1] - r)}).opacity(0.9)'
-    return "\n".join([view("giftDropBody"), sticker, view("giftDropFront")])
+    middle = f'Rect().fill("#FFFFFF").cornerRadius({number(r * 0.6)}).frame(width: {number(r * 2)}, height: {number(r * 2)}).offset(x: {number(position[0] - r)}, y: {number(position[1] - r)}).opacity(0.9)'
+    return "\n".join([view("giftDropBody", 0)] + ([middle] if sticker else []) + [view("giftDropFront", 1)])
 
 
 def profile(scale, night, time):
@@ -126,22 +132,32 @@ def profile(scale, night, time):
     return gifts
 
 
-def scene(night, time=12.3):
+def scene(night, time=12.3, moving=False, glass=True):
     center, avatar = (200, 130), 60
-    gifts = profile(2, night, time)
+    gifts = profile(2, night, time) if glass else []
     ground = 'Rect().gradient(colors: ["#2B3A67", "#17212B"], angle: 90)' if night else 'Rect().fill("#FFFFFF")'
     lights = [listed(light(center, avatar, place, g["parameters"][2], g["parameters"][12:15], 0.55 if i % 2 == 0 else 1)) for i, (g, place) in enumerate(gifts)]
     side = avatar * 2 + 14
     out = ["ZStack(alignment: .topLeading) {", f"{ground}.fillWidth().fillHeight()", f'Circle().gradient(colors: ["#6FB1E8", "#3A6FA8"], angle: 90).frame(width: {avatar * 2}, height: {avatar * 2}).offset(x: {center[0] - avatar}, y: {center[1] - avatar})',
            f'MetalView("giftRim", {", ".join(lights)}).frame(width: {side}, height: {side}).offset(x: {center[0] - side / 2}, y: {center[1] - side / 2}).blend("plusL")']
-    out += [views(g, place) for g, place in gifts]
+    if not glass:
+        out.pop()
+    out += [views(g, place, moving=moving) for g, place in gifts]
     return "\n".join(out + ["}.fillWidth().fillHeight()"])
 
 
 def main(folder):
     folder.mkdir(parents=True, exist_ok=True)
     alphas = symbol()
-    png(folder / "symbol.png", 64, 64, bytes(b for a in alphas for b in ((255, 255, 255, a))))
+    level, atlas, left, side = alphas, bytearray(118 * 64 * 4), 0, 64
+    while side >= 16:
+        for y in range(side):
+            for x in range(side):
+                a = level[y * side + x]
+                atlas[(y * 118 + left + x) * 4:(y * 118 + left + x) * 4 + 4] = bytes((255, 255, 255, a) if a else (0, 0, 0, 0))
+        level = [round((level[2 * y * side + 2 * x] + level[2 * y * side + 2 * x + 1] + level[(2 * y + 1) * side + 2 * x] + level[(2 * y + 1) * side + 2 * x + 1]) / 4) for y in range(side // 2) for x in range(side // 2)]
+        left, side = left + side + 2, side // 2
+    png(folder / "symbol.png", 118, 64, bytes(atlas))
     (folder / "media.json").write_text(json.dumps({"symbol": str((folder / "symbol.png").resolve())}))
     cases = [
         drop("rest-day", 7, 30, 2, 12.3, TINTS[1]), drop("rest-night", 7, 30, 2, 12.3, TINTS[1], glow=0.25), drop("behind", 991, 26, 2, 40.1, TINTS[0], z=-80),
@@ -154,8 +170,6 @@ def main(folder):
             rim["drops"].append(dict(position=[67 + place[0] * 0.9, 67 + place[1] * 0.9], radius=28 - i, tint=TINTS[i], strength=(1, 0.55, 0.9)[i]))
         rim["arguments"] = [light(rim["center"], rim["half"], d["position"], d["radius"], d["tint"], d["strength"]) for d in rim["drops"]]
         rim["lights"] = [v for d in rim["drops"] for v in (*d["position"], d["radius"], *d["tint"], d["strength"])]
-    frames = {str(s): [g for g, _ in profile(s, True, 12.3)] for s in (1, 2)}
-    (folder / "cases.json").write_text(json.dumps(dict(alphas=alphas, drops=cases, rims=rims, frames=frames)))
     lines = [f"symbol {' '.join(map(str, alphas))}"]
     for c in cases:
         lines.append(" ".join(["drop", c["name"], str(c["side"]), str(c["scale"]), *map(repr, map(float, c["parameters"])), str(len(c["stars"])), *map(repr, c["stars"])]))
@@ -165,6 +179,26 @@ def main(folder):
     shaders = pathlib.Path(__file__).with_name("shaders.loom").read_text()
     for night in (False, True):
         (folder / f"{'night' if night else 'day'}.loom").write_text(shaders + "\n" + scene(night) + "\n")
+    for name, glass in (("moving", True), ("plain", False)):
+        (folder / f"{name}.loom").write_text(shaders + "\nstate t = 0.0\n" + scene(True, moving=True, glass=glass) + "\n")
+    places = {}
+    for scale in (1, 2):
+        shown = [(c["name"] + part, c["side"], c, part) for c in cases if c["scale"] == scale for part in ("-body", "-front")]
+        shown += [(r["name"], r["side"], r, "") for r in rims if r["scale"] == scale]
+        out, x, y, tall = [], 0, 0, 0
+        for name, side, one, part in shown:
+            if x + side > 640:
+                x, y, tall = 0, y + tall, 0
+            if part:
+                both = views(one, (x + side / 2, y + side / 2), sticker=False).split("\n")
+                out.append(both[part == "-front"])
+            else:
+                out.append(f'MetalView("giftRim", {", ".join(map(listed, one["arguments"]))}).frame(width: {side}, height: {side}).offset(x: {x}, y: {y})')
+            places[name] = [scale, x, y, side]
+            x, tall = x + side, max(tall, side)
+        for ground, color in (("black", "#000000"), ("white", "#FFFFFF")):
+            (folder / f"{ground}-{scale}.loom").write_text(shaders + '\nZStack(alignment: .topLeading) {\nRect().fill("' + color + '").fillWidth().fillHeight()\n' + "\n".join(out) + "\n}.fillWidth().fillHeight()\n")
+    (folder / "places.json").write_text(json.dumps(places))
 
 
 main(pathlib.Path(sys.argv[1]))
