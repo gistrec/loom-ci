@@ -1,0 +1,28 @@
+name: test-studio-library
+on:
+  push:
+    branches: [test-studio-library]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  look:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: native-chat-1f84c768232c86044178
+          run-id: 51724467766
+          github-token: ${{ github.token }}
+          path: artifact
+      - run: |
+          ls -lR artifact | head
+          tar -tf artifact/native.tar > names.txt
+          wc -l names.txt
+          grep '^third-party/widget-sandbox/' names.txt | head -40
+          grep -E 'libtlottie|NovaEngineFFI' names.txt | head -40
+          mkdir x
+          tar -xf artifact/native.tar -C x --wildcards 'third-party/widget-sandbox/*'
+          find x -name '*.a' | xargs file
+          find x -name Info.plist | xargs cat
