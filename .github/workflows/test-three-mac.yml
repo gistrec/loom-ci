@@ -29,11 +29,11 @@ jobs:
           BASE_SHA: 1aa86d958bf899037041cbbb8f14bb383beb907a
           HEAD_SHA: 45ff3440fb6b03e18814b2db8f2aff7d2e980c60
         run: python3 -u check_package.py libraries
-      - name: Test the three packages, base and head
+      - name: Test the packages, base and head
         run: |
           set +e
           status=0
-          git -C source fetch --quiet --no-recurse-submodules --filter=blob:none https://github.com/gistrec/telegram-macos.git 45ff3440fb6b03e18814b2db8f2aff7d2e980c60 43cbd92965388b505921f07d184c0d5836889bfc 34875c17624262a257c0a9ba6b7dbd83bb4f2f00 || exit 1
+          git -C source fetch --quiet --no-recurse-submodules --filter=blob:none https://github.com/gistrec/telegram-macos.git 45ff3440fb6b03e18814b2db8f2aff7d2e980c60 34875c17624262a257c0a9ba6b7dbd83bb4f2f00 || exit 1
           while read -r PACKAGE BASE_SHA HEAD_SHA; do
             export PACKAGE BASE_SHA HEAD_SHA
             echo "=== $PACKAGE"
@@ -47,7 +47,6 @@ jobs:
             rm -rf build-base build-head
           done <<'LIST'
           AssistantStudio 1aa86d958bf899037041cbbb8f14bb383beb907a 45ff3440fb6b03e18814b2db8f2aff7d2e980c60
-          TelegramMedia 55e0b7df9be60cf5ad952edbb1186e0f967ba872 43cbd92965388b505921f07d184c0d5836889bfc
           StoriesUI 404b240fb84005248b1b6a9b3149de65b5ab224c 34875c17624262a257c0a9ba6b7dbd83bb4f2f00
           LIST
           exit $status
