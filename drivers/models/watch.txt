@@ -1,0 +1,5 @@
+GLTFImages\.rgba
+GLTFDocument\.averageMetalRough
+GLTFDocument\.loadTexture
+GLTFDocument\.loadFinish
+GLTFDocument\.primitive
