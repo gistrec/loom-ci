@@ -26,6 +26,7 @@ on:
         type: boolean
         default: false
   # A workflow outside the default branch can only be started by hand once it has run. This push does that and runs no job.
+  # The first push of a new branch did not count, a second one that changes this file does.
   push:
     branches: [check-suites]
     paths: [.github/workflows/check-suites.yml]
