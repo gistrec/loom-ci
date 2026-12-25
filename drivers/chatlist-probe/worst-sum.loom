@@ -1,0 +1,13 @@
+state seed = 1
+state size = 0
+
+func total(seed, size) = str(sum(map(range(size), k => k * seed % 97)))
+
+on show(next, points) {
+    size = points
+    seed = next
+}
+
+VStack {
+    Text(total(seed, size))
+}
