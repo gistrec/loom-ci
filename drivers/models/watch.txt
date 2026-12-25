@@ -3,3 +3,10 @@ GLTFDocument\.averageMetalRough
 GLTFDocument\.loadTexture
 GLTFDocument\.loadFinish
 GLTFDocument\.primitive
+GLTFJPEG.*readBlock
+GLTFJPEGTransform
+GLTFJPEG\.expand
+GLTFJPEG\.write
+^_?swift_(retain|release|bridgeObjectRetain|bridgeObjectRelease)
+memcpy|memmove
+GLTFDocument\.surfaceImage
