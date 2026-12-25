@@ -128,6 +128,26 @@ struct Tree: Encodable {
     }
 }
 
+struct Form: Encodable {
+    static let names = ["id", "title", "a", "w"]
+    static let orders = [[0, 1, 2, 3], [0, 1, 3, 2], [0, 2, 1, 3], [0, 2, 3, 1], [0, 3, 1, 2], [0, 3, 2, 1], [1, 0, 2, 3], [1, 0, 3, 2], [1, 2, 0, 3], [1, 2, 3, 0],
+                         [1, 3, 0, 2], [1, 3, 2, 0], [0], [0, 1], [0, 1, 2], [1, 0], []]
+    let kind: Int, late: Bool, values: [any Encodable]
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: AnyKey.self)
+        for place in Form.orders[kind] {
+            let key = AnyKey(Form.names[place])
+            guard late, place == 2 else {
+                try put(values[place], &container, key)
+                continue
+            }
+            var single = container.superEncoder(forKey: key).singleValueContainer()
+            try single.encode(kind)
+        }
+    }
+}
+
 enum Name: String, Encodable, CaseIterable { case one, two = "второй", three = "" }
 enum Code: Int16, Encodable, CaseIterable { case low = -5, high = 900 }
 enum Choice: Encodable { case empty, pair(Int, String), named(value: UInt64) }
@@ -286,12 +306,13 @@ extension Source {
     mutating func item(_ depth: Int) -> any Encodable {
         let n = bits()
         if depth > 0, below(2) == 0 {
-            switch below(8) {
+            switch below(9) {
             case 0, 1, 2: return Tree(shape: damaged && below(10) == 0 ? 9 : below(9), id: below(100), steps: steps(depth))
             case 3: return Erased(value: item(depth - 1))
             case 4: return list { Erased(value: $0.item(depth - 1)) }
             case 5: return [text(): Erased(value: item(depth - 1)), text() + "2": Erased(value: item(depth - 1))] as [String: Erased]
             case 6: return Optional(Erased(value: item(depth - 1)))
+            case 7: return Form(kind: below(Form.orders.count), late: below(3) == 0, values: (0..<4).map { _ in item(depth - 1) })
             default: return everything()
             }
         }
@@ -438,7 +459,7 @@ struct ChromeFacts: LoomEncodableRecord {
 
 let span: Value = .list([.record(["text": .string("Good morning, are we still meeting today?"), "size": .double(13), "color": .string("#ff000000")])])
 
-func chatRow(_ i: Int) -> Value {
+func chatRow(_ i: Int, fields: Int) -> Value {
     let f = Rect(x: 12.5, y: 3, width: 254 + Double(i % 7), height: 48.5), plain = Flags(sm: true).loomValue
     let marks = (0..<(1 + i % 2)).map { placed(Rect(x: Double($0) * 9, y: 4, width: 9, height: 9), Mark(n: "mark:\($0)", flipY: nil)) }
     let boxes = i % 3 == 0 ? [placed(f, Box(c: "#ff3390ec", r: 4, bar: nil))] : []
@@ -449,10 +470,15 @@ func chatRow(_ i: Int) -> Value {
     let chrome: Value = avatar.isEmpty && share == nil && lines.isEmpty ? .null : ChromeFacts(
         k: i, av: avatar, boxes: [], lines: lines, marks: [], media: [], op: [], parts: [], clock: nil, fc: nil, ospin: nil,
         overlay: nil, share: share, visibility: nil, um: nil, badges: nil, cmf: nil).loomValue
-    return placed(f, BubbleFacts(
-        assetScale: 2, fm: "stretch", slice: "10 10 10 10", fill: "image:1", mask: "image:2", state: i % 2 == 0 ? "image:3" : nil, read: nil,
+    var bubble = BubbleFacts(
+        assetScale: 2, fm: "stretch", slice: "10 10 10 10", fill: "image:1", mask: "image:2", state: i % 2 == 0 ? "image:3" : nil, read: fields & 1 == 0 ? nil : "image:4",
         direct: false, list: false, out: i % 2 == 0, boxes: boxes, marks: marks, media: [], parts: parts, chrome: chrome, text: span, tf: plain, time: span,
-        lead: nil, tx: 11, ty: 6, dx: 220, dy: 30, ex: 0, ey: 0, rx: 0, ry: 0, rw: 0, rh: 0, sx: 240, sy: 32, sw: 11, sh: 9))
+        lead: fields & 2 == 0 ? nil : [span], tx: 11, ty: 6, dx: 220, dy: 30, ex: 0, ey: 0, rx: 0, ry: 0, rw: 0, rh: 0, sx: 240, sy: 32, sw: 11, sh: 9)
+    if fields & 4 != 0 { bubble.previousChecks = BubbleFacts.Checks(state: true, read: false) }
+    if fields & 8 != 0 { bubble.shimmer = .double(0.5) }
+    if fields & 16 != 0 { bubble.hb = true }
+    if fields & 32 != 0 { bubble.x5 = span }
+    return placed(f, bubble)
 }
 
 struct Emoji: Encodable { let offset: Int, length: Int, fileId: String }
@@ -570,6 +596,42 @@ struct Shuffled: Encodable {
 
 let permutations: [[Int]] = (0..<4).flatMap { a in (0..<4).flatMap { b in (0..<4).flatMap { c in (0..<4).compactMap { d in Set([a, b, c, d]).count == 4 ? [a, b, c, d] : nil } } } }
 
+struct Reading: Encodable {
+    let order: [Int]
+    enum Key: String, CodingKey, CaseIterable { case title, count, width, visible, id }
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: Key.self)
+        for index in order {
+            switch index {
+            case 0: try container.encode("a title", forKey: .title)
+            case 1: try container.encode(12, forKey: .count)
+            case 2: try container.encode(254.5, forKey: .width)
+            case 3: try container.encode(true, forKey: .visible)
+            default: try container.encode(77, forKey: .id)
+            }
+        }
+    }
+}
+
+struct Large: Encodable {
+    static let keys = (0..<65).map { AnyKey("field \($0)") }
+    let id: Int
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: AnyKey.self)
+        for (index, key) in Large.keys.enumerated() {
+            if index % 2 == 0 { try container.encode(id, forKey: key) } else { try container.encode("text", forKey: key) }
+        }
+    }
+}
+
+let readings: [[Int]] = permutations.flatMap { order in (0...4).map { place in Array(order.prefix(place)) + [4] + Array(order.suffix(4 - place)) } }
+
+func tired<Output>(_ operation: @escaping (Int) -> Output) -> (Int) -> Output {
+    for order in readings.prefix(40) { _ = encoded(Reading(order: order)) }
+    _ = encoded(["ключ": "text"])
+    return operation
+}
+
 func workloads() -> [Workload] {
     let folders = (0..<12).map(folder)
     let conversations = (0..<60).map(conversation), agents = (0..<8).map { Agent(id: $0, name: "Agent \($0)", listed: true, image: "peer:\($0)", avatar: nil) }
@@ -595,7 +657,8 @@ func workloads() -> [Workload] {
     let large: [Int128] = (0..<50).map { Int128($0) }, chain = (0..<20).reduce(Chain(id: -1, next: nil)) { Chain(id: $1, next: $0) }
     let values = (0..<50).map { Value.int($0) }, strings = (0..<50).map { "text \($0)" }
     return [
-        Workload("chat rows", iterations: 3) { { _ in Value.list((0..<20).map(chatRow)) } } digest: { write($0, &$1) },
+        Workload("chat rows", iterations: 3) { { _ in Value.list((0..<20).map { chatRow($0, fields: 0) }) } } digest: { write($0, &$1) },
+        Workload("chat rows with sixty-four combinations of fields", iterations: 3) { { _ in Value.list((0..<64).map { chatRow($0, fields: $0) }) } } digest: { write($0, &$1) },
         Workload("assistant sidebar", iterations: 3) { { _ in Value.list([encoded(conversations), encoded(agents), encoded(tasks), encoded(automations), encoded(hooks)]) } } digest: { write($0, &$1) },
         Workload("folder sidebar", iterations: 3) { { _ in Value.list(folders.map(encoded)) } } digest: { write($0, &$1) },
         Workload("audio player state", iterations: 3) { { _ in playback.loomValue } } digest: { write($0, &$1) },
@@ -617,6 +680,23 @@ func workloads() -> [Workload] {
             Value.list((0..<40).map { part in encoded(Dictionary(uniqueKeysWithValues: (0..<20).map { ("key \(index) \(part) \($0)", $0) })) })
         } } digest: { write($0, &$1) },
         Workload("a key that is not ASCII", iterations: 3) { { _ in Value.list((0..<40).map { encoded(["ключ": $0]) }) } } digest: { write($0, &$1) },
+        Workload("plain fields, more than sixteen orders, never the same", iterations: 3) {
+            tired { _ in Value.list(readings[40..<80].map { encoded(Reading(order: $0)) }) }
+        } digest: { write($0, &$1) },
+        Workload("plain fields, more than sixteen orders, then always one", iterations: 3) {
+            tired { _ in Value.list((0..<40).map { _ in encoded(Reading(order: readings[40])) }) }
+        } digest: { write($0, &$1) },
+        Workload("plain fields, nine of forty records not remembered", iterations: 3) { { _ in
+            Value.list((0..<40).map { encoded(Reading(order: readings[$0 < 31 ? $0 % 16 : $0])) })
+        } } digest: { write($0, &$1) },
+        Workload("sixty-five plain fields", iterations: 3) { { _ in Value.list((0..<10).map { encoded(Large(id: $0)) }) } } digest: { write($0, &$1) },
+        Workload("one text with a new key each time", iterations: 3) { { index in
+            Value.list((0..<40).map { encoded(["key \(index) \($0)": "text"]) })
+        } } digest: { write($0, &$1) },
+        Workload("one text with a key that is not ASCII", iterations: 3) { { _ in Value.list((0..<40).map { _ in encoded(["ключ": "text"]) }) } } digest: { write($0, &$1) },
+        Workload("one text with the same key, after one that is not ASCII", iterations: 3) {
+            tired { _ in Value.list((0..<40).map { _ in encoded(["title": "text"]) }) }
+        } digest: { write($0, &$1) },
         Workload("short lists of integers", iterations: 3) { { _ in Value.list((0..<40).map { encoded([$0, 1, 2]) }) } } digest: { write($0, &$1) },
         Workload("Int128", iterations: 3) { { _ in encoded(large) } } digest: { write($0, &$1) },
         Workload("chain of objects", iterations: 3) { { _ in encoded(chain) } } digest: { write($0, &$1) },
