@@ -82,8 +82,11 @@ def alone(tree, label, name, result, flags, environment):
         if cp.TIMED_OUT in result["alone"][group]:
             continue
         found = cp.steady(*runs) if len(runs) == 2 else runs[0]
+        if check.PROCESS in found["failed"]:
+            continue  # every test ended and the process still failed, so nobody knows whose fault it is
         for key in ("passed", "failed", "skipped"):
             result[key] = sorted({*result[key], *(listed["xctest"] & set(found[key]))})
+        result["unsteady"] = sorted({*result.get("unsteady", ()), *(listed["xctest"] & set(found.get("unsteady", ())))})
         result["failed_twice"] = sorted({*result["failed_twice"], *(listed["xctest"] & set(failed_twice(found, *logs)))})
         result["not_run"] = sorted(set(result["not_run"]) - {*found["passed"], *found["failed"], *found["skipped"]})
 

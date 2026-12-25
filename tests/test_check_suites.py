@@ -98,7 +98,7 @@ class RunTests(unittest.TestCase):
     def test_a_class_that_a_crash_kept_from_running_runs_alone(self):
         case = lambda name, word: f"Test Case '{name}' started at 2026\n" + (f"Test Case '{name}' {word} (0.1 seconds)\n" if word else "")
         said = {"A": [(1, case("A.a", "passed") + case("A.b", "failed")), (1, case("A.a", "passed") + case("A.b", "failed"))], "B": [(0, case("B.a", "passed") + case("B.b", "skipped"))], "C": [(1, case("C.a", "")), (1, case("C.a", ""))],
-                "D": [(cp.TIMED_OUT, case("D.a", "passed"))], "E": [(1, case("E.a", "failed")), (0, case("E.a", "passed"))], "F": [(1, ""), (1, "")]}
+                "D": [(cp.TIMED_OUT, case("D.a", "passed"))], "E": [(1, case("E.a", "failed")), (0, case("E.a", "passed"))], "F": [(1, ""), (1, "")], "G": [(1, case("G.a", "passed")), (1, case("G.a", "passed"))]}
         asked = []
 
         def timed(command, log, seconds, **more):
@@ -109,12 +109,12 @@ class RunTests(unittest.TestCase):
             return code
 
         tree = types.SimpleNamespace(out=self.out, package=self.out, root=self.out)
-        result = {"passed": ["A.old"], "failed": ["A.c"], "skipped": [], "not_run": ["A.a", "A.b", "B.a", "B.b", "C.a", "D.a", "E.a", "F.a", "2 Swift Testing tests"], "failed_twice": ["A.c"]}
+        result = {"passed": ["A.old"], "failed": ["A.c"], "skipped": [], "not_run": ["A.a", "A.b", "B.a", "B.b", "C.a", "D.a", "E.a", "F.a", "G.a", "2 Swift Testing tests"], "failed_twice": ["A.c"], "unsteady": ["A.old"]}
         with mock.patch.object(cp, "timed", timed):
             cs.alone(tree, "head", "T", result, (), {})
-        self.assertEqual(asked, [f"^T\\.{group}/" for group in "AABCCDEEFF"])
-        self.assertEqual(result, {"passed": ["A.a", "A.old", "B.a", "E.a"], "failed": ["A.b", "A.c", "C.a"], "skipped": ["B.b"], "not_run": ["2 Swift Testing tests", "D.a", "F.a"], "failed_twice": ["A.b", "A.c"],
-                                  "alone": {"A": [1, 1], "B": [0], "C": [1, 1], "D": [124], "E": [1, 0], "F": [1, 1]}})
+        self.assertEqual(asked, [f"^T\\.{group}/" for group in "AABCCDEEFFGG"])
+        self.assertEqual(result, {"passed": ["A.a", "A.old", "B.a", "E.a"], "failed": ["A.b", "A.c", "C.a"], "skipped": ["B.b"], "not_run": ["2 Swift Testing tests", "D.a", "F.a", "G.a"], "failed_twice": ["A.b", "A.c"], "unsteady": ["A.old", "E.a"],
+                                  "alone": {"A": [1, 1], "B": [0], "C": [1, 1], "D": [124], "E": [1, 0], "F": [1, 1], "G": [1, 1]}})
 
     def test_one_empty_call_engine_for_all_sides(self):
         values = cs.read_values({**GOOD, "RED_SHA": "c" * 40})
