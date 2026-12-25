@@ -23,11 +23,18 @@ final class GiftGlassTests: XCTestCase {
         }
     }
 
+    private func symbol(_ folder: URL, for images: Images) throws {
+        let id = loom_image_create(), rgba = [UInt8](try Data(contentsOf: folder.appendingPathComponent("symbol.rgba")))
+        XCTAssertTrue(loom_image_show(id, 118, 64, rgba, rgba.count))
+        images.host = { name, _ in name == "symbol" ? HostPicture(id: id) : nil }
+    }
+
     private func save(_ folder: URL) throws {
         for (name, size, scale) in [("day", CGSize(width: 400, height: 320), 2), ("night", CGSize(width: 400, height: 320), 2)] + ["black", "white"].flatMap({ ground in [1, 2].map { ("\(ground)-\($0)", CGSize(width: 640, height: 900), $0) } }) {
             let file = folder.appendingPathComponent("\(name).loom")
             let screen = try Screen(document: LoomCompiler.compile(String(contentsOf: file, encoding: .utf8), trust: .app), title: "", size: size, state: [:])
-            XCTAssertTrue(try Desktop.run(screen, Options([file.path, "--media", folder.appendingPathComponent("media.json").path, "--wait", "0.5", "--shot", folder.appendingPathComponent("\(name).png").path, "--scale", "\(scale)"])))
+            try symbol(folder, for: screen.images)
+            XCTAssertTrue(try Desktop.run(screen, Options([file.path, "--wait", "0.5", "--shot", folder.appendingPathComponent("\(name).png").path, "--scale", "\(scale)"])))
         }
     }
 
@@ -45,7 +52,8 @@ final class GiftGlassTests: XCTestCase {
                 let shaders = DocumentShaders(document)
                 try measure(shaders, &report)
             }
-            let images = try Images(icons: nil, media: folder.appendingPathComponent("media.json")), type = Typesetter(palette: try Palette(file: nil, name: "Night"), images: images)
+            let images = try Images(icons: nil, media: nil), type = Typesetter(palette: try Palette(file: nil, name: "Night"), images: images)
+            try symbol(folder, for: images)
             for scale in [1.0, 2.0] {
                 let session = LoomLayoutSession(document: document, measurer: type)
                 let painter = Painter(type: type, images: images, document: document), size = CGSize(width: 400, height: 320)

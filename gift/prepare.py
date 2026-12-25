@@ -162,6 +162,7 @@ def main(folder):
         level = [round((level[2 * y * side + 2 * x] + level[2 * y * side + 2 * x + 1] + level[(2 * y + 1) * side + 2 * x] + level[(2 * y + 1) * side + 2 * x + 1]) / 4) for y in range(side // 2) for x in range(side // 2)]
         left, side = left + side + 2, side // 2
     png(folder / "symbol.png", 118, 64, bytes(atlas))
+    (folder / "symbol.rgba").write_bytes(bytes(atlas[i - i % 4 + 3] for i in range(len(atlas))))
     (folder / "media.json").write_text(json.dumps({"symbol": "symbol.png"}))
     cases = [
         drop("rest-day", 7, 30, 2, 12.3, TINTS[1]), drop("rest-night", 7, 30, 2, 12.3, TINTS[1], glow=0.25), drop("behind", 991, 26, 2, 40.1, TINTS[0], z=-80),
