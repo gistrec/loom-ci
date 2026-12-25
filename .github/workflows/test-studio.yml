@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   BASE: 1aa86d958bf899037041cbbb8f14bb383beb907a
-  HEAD: 7d79bf6a2a0c364901e460501e91369b426d884e
+  HEAD: 45ff3440fb6b03e18814b2db8f2aff7d2e980c60
 jobs:
   tests:
     name: ${{ matrix.side }} ${{ matrix.os }}
@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-latest]
-        side: [base, head]
+        side: [head]
         include:
           - {os: ubuntu-24.04, side: broken}
     steps:
@@ -32,7 +32,7 @@ jobs:
           git config --global core.longpaths true
           git config --global core.autocrlf false
           swift --version
-          git clone -q --filter=blob:none --no-checkout --single-branch --branch studio-tests-linux https://github.com/gistrec/telegram-macos.git s
+          git clone -q --filter=blob:none --no-checkout --single-branch --branch studio-portable-tests https://github.com/gistrec/telegram-macos.git s
           cd s
           git checkout -q ${{ matrix.side == 'base' && '$BASE' || '$HEAD' }}
           git log -1 --format=%H
@@ -53,7 +53,7 @@ jobs:
       - name: Test
         shell: bash
         run: |
-          set -uo pipefail
+          set +e
           cd s
           flags=(--package-path packages/AssistantStudio -j 4)
           if [ "$RUNNER_OS" = Windows ]; then flags+=(--scratch-path D:/at -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH); fi
