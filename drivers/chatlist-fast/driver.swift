@@ -202,7 +202,20 @@ struct Compiled {
     static let declared = Result { try libraries() }
     static let prelude = Result { try LoomCompiler.PreparedPrelude(try preludeText()) }
     static let strings = Result { try Strings("en_US") }
+    /// Each side has its own binary, and so its own compiled documents.
+    static let folder = "compiled" + CommandLine.arguments[0].replacingOccurrences(of: "/", with: "_")
     let document: Document
+
+    static func saved(_ name: String) -> URL { file(folder + "/" + name.replacingOccurrences(of: "/", with: "_")) }
+
+    /// `list` runs once for each side before anything is counted. Every counted process then reads its document, as the app does.
+    static func save() throws {
+        try FileManager.default.createDirectory(at: file(folder), withIntermediateDirectories: true)
+        let cases = try text("cases.jsonl").split(separator: "\n").map { fields(LoomJSON.decodeUTF8(Data($0.utf8), maxBytes: 20_000_000, maxNodes: 2_000_000, maxDepth: 48)) }
+        for name in Set(cases.map { $0["document"]!.asString! }).sorted() { try Compiled(name).document.encoded().write(to: saved(name)) }
+    }
+
+    init(saved name: String) throws { document = try Document(data: try Data(contentsOf: Compiled.saved(name)), limits: .bundled) }
 
     init(_ name: String) throws {
         let path = name + ".loom"
@@ -393,7 +406,7 @@ func play(_ name: String) -> () throws -> (Int) throws -> Page {
         let record = fields(try played(name))
         let path = record["document"]!.asString!
         let fresh = record["fresh"]?.isTruthy == true, cold = record["cold"]?.isTruthy == true
-        let compiled = try Compiled(path)
+        let compiled = try Compiled(saved: path)
         let data = list(record["data"]).map(Step.init), setup = list(record["setup"]).map(Step.init), loop = list(record["loop"]).map { list($0).map(Step.init) }
         let state = fields(record["state"]), answers = fields(record["libraries"]), bounds = size(record)
         func start() throws -> Page {
@@ -447,6 +460,7 @@ func compile(_ name: String) -> () throws -> (Int) throws -> Document {
 func look(_ document: Document, _ digest: inout Digest) { for byte in document.encoded() { digest.add(byte) } }
 
 setenv("TZ", "Europe/Moscow", 1)
+if CommandLine.arguments.count == 2 { try Compiled.save() }
 
 try count([
     Workload("list-message-moves-up", iterations: 12, play("list-message-moves-up"), digest: look),
