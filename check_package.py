@@ -408,18 +408,19 @@ def run_suite(tree, label, build_flags=(), environment=None, repeat=False):
     if code:
         suite["build_errors"] = build_errors(log.read_text(errors="replace"))
         return suite
+    declared = [target for target in dumped(tree.package, environment)["targets"] if target["type"] == "test"]
+    suite["declared"] = [target["name"] for target in declared]
+    if not declared:
+        return suite  # `swift test list` may refuse a package without tests
     listing = check.run(["swift", "test", "list", "--skip-build", *place], cwd=tree.root, env=environment, check=False)
     (tree.out / f"{label}-list.log").write_text(listing.stdout + listing.stderr)
     if listing.returncode:
         raise SystemExit(f"check: swift test list on the {label} exited {listing.returncode}\n{listing.stderr[-1500:]}")
     targets = split_list(listing.stdout)
-    suite["declared"] = []
-    for target in dumped(tree.package, environment)["targets"]:
-        if target["type"] == "test":
-            suite["declared"].append(target["name"])
-            names = objective_c_tests(tree.package / (target.get("path") or f"Tests/{target['name']}")) if sys.platform == "darwin" else set()
-            if names and target["name"] not in targets:
-                targets[target["name"]] = {"xctest": names, "swift_testing": 0, "objective_c": True}
+    for target in declared:
+        names = objective_c_tests(tree.package / (target.get("path") or f"Tests/{target['name']}")) if sys.platform == "darwin" else set()
+        if names and target["name"] not in targets:
+            targets[target["name"]] = {"xctest": names, "swift_testing": 0, "objective_c": True}
     for name, listed in sorted(targets.items()):
         log = tree.out / f"{label}-{name}.log"
         command, variables = ["swift", "test", "--skip-build", *place, "--filter", f"^{name}\\."], environment
@@ -451,7 +452,7 @@ def outcomes(suite):
     return found
 
 
-def mac_verdict(part, base, head):
+def mac_verdict(part, base, head, system="linux"):
     if base["build_exit"]:
         part.upstream("base_build", f"the base does not build on the Mac: {'; '.join(base['build_errors'][:3])}")
     if head["build_exit"]:
@@ -462,7 +463,9 @@ def mac_verdict(part, base, head):
     for name in sorted(empty["head"]):
         (part.upstream if name in empty["base"] else part.error)("empty_test_target", f"{name} is in the manifest and none of its tests was found")
     before, after = outcomes(base), outcomes(head)
-    if "passed" not in after.values():
+    # A port to Windows may be of a package that never had tests on the Mac. Both sides still have to build there.
+    untested = system == "windows" and not base["declared"] and not head["declared"]
+    if "passed" not in after.values() and not untested:
         part.error("no_tests", "no test passed on the Mac")
     for name, now in sorted(after.items()):
         then = before.get(name)
@@ -505,7 +508,7 @@ def mac(part, tree):
         part.write()
     part.data["telegram_ios"] = check.run(["git", "rev-parse", "HEAD"], cwd=tree.root / native.IOS).stdout.strip()
     part.data["swift"] = check.run(["swift", "--version"]).stdout.strip().splitlines()[0]
-    mac_verdict(part, suites["base"], suites["head"])
+    mac_verdict(part, suites["base"], suites["head"], tree.values["system"])
 
 
 # --- linux

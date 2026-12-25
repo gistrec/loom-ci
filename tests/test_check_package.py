@@ -2,7 +2,9 @@ import json
 import pathlib
 import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import check
@@ -176,6 +178,24 @@ class SuiteTests(PartCase):
     def test_nothing_ran(self):
         self.judge(suite(), suite())
         self.assertEqual(self.codes(), ["no_tests"])
+
+    def test_a_port_to_windows_of_a_package_without_mac_tests(self):
+        declared = {**suite(), "declared": ["T"]}
+        broken_build = {"build_exit": 1, "targets": {}, "build_errors": ["error: x"]}
+        for base, head, codes in ((suite(), suite(), []), (suite(), declared, ["empty_test_target", "no_tests"]), (declared, suite(), ["no_tests"]), (suite(), broken_build, ["build"])):
+            self.part.data["errors"].clear()
+            cp.mac_verdict(self.part, base, head, "windows")
+            self.assertEqual(self.codes(), codes)
+        cp.mac_verdict(self.part, broken_build, suite(), "windows")
+        self.assertEqual(self.codes("upstream"), ["base_build"])
+
+    def test_a_package_without_test_targets_is_only_built(self):
+        with tempfile.TemporaryDirectory() as folder:
+            tree = types.SimpleNamespace(root=pathlib.Path(folder), package=pathlib.Path(folder), out=pathlib.Path(folder))
+            with mock.patch.object(cp, "timed", return_value=0) as timed, mock.patch.object(cp, "dumped", return_value={"targets": [{"name": "Demo", "type": "regular"}]}), \
+                    mock.patch.object(check, "run", side_effect=AssertionError("nothing to list")):
+                self.assertEqual(cp.run_suite(tree, "base"), {"build_exit": 0, "targets": {}, "declared": []})
+            self.assertEqual(timed.call_count, 1)
 
 
 def linux(tests=None, missing=(), missing_tests=(), errors=(), **changes):
