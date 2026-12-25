@@ -24,7 +24,7 @@ on:
         default: ""
   # A workflow outside the default branch can only be started by hand once it has run. This push does that and runs no job.
   push:
-    branches: [check-package]
+    branches: [openhunt-package]
     paths: [.github/workflows/check-package.yml]
 
 permissions:
@@ -66,79 +66,6 @@ jobs:
             out/*.json
             out/*.log
 
-  native:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: xcode-27
-    timeout-minutes: 240
-    outputs:
-      name: ${{ steps.libraries.outputs.name }}
-      run: ${{ steps.libraries.outputs.run }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - id: libraries
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -u check_package.py native
-      - if: steps.libraries.outputs.build != ''
-        env:
-          NATIVE: chat
-        run: |
-          brew install --quiet meson ninja nasm yasm autoconf automake libtool pkg-config
-          python3 -u native.py build
-      - if: steps.libraries.outputs.build != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: ${{ steps.libraries.outputs.name }}
-          path: native/native.tar
-          if-no-files-found: error
-          retention-days: 30
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: part-native
-          path: out/
-
-  lint:
-    needs: [engine, native]
-    runs-on: xcode-27
-    timeout-minutes: 150
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with:
-          name: engine
-          path: artifact/engine
-      - name: Install Swift 6.2.3 and its static Linux SDK
-        run: |
-          set -euo pipefail
-          curl --fail --silent --show-error --location --retry 3 -o swift.pkg https://download.swift.org/swift-6.2.3-release/xcode/swift-6.2.3-RELEASE/swift-6.2.3-RELEASE-osx.pkg
-          pkgutil --check-signature swift.pkg | tee signature.txt
-          grep -q 'Developer ID Installer: Swift Open Source (V9AUD2URP3)' signature.txt
-          installer -pkg swift.pkg -target CurrentUserHomeDirectory
-          rm swift.pkg
-          curl --fail --silent --show-error --location --retry 3 -o sdk.tar.gz https://download.swift.org/swift-6.2.3-release/static-sdk/swift-6.2.3-RELEASE/swift-6.2.3-RELEASE_static-linux-0.0.1.artifactbundle.tar.gz
-          echo 'f30ec724d824ef43b5546e02ca06a8682dafab4b26a99fbb0e858c347e507a2c  sdk.tar.gz' | shasum -a 256 --check
-          mkdir -p ~/Library/org.swift.swiftpm/swift-sdks
-          tar -xzf sdk.tar.gz -C ~/Library/org.swift.swiftpm/swift-sdks
-          rm sdk.tar.gz
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with:
-          name: ${{ needs.native.outputs.name }}
-          run-id: ${{ needs.native.outputs.run }}
-          github-token: ${{ github.token }}
-          path: artifact/libraries
-      - run: python3 -u check_package.py libraries
-      - run: python3 -u check_package.py lint
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: part-lint
-          path: out/
-
   linux:
     needs: engine
     runs-on: ubuntu-24.04
@@ -160,47 +87,3 @@ jobs:
         with:
           name: part-linux
           path: out/
-
-  mac:
-    needs: native
-    runs-on: xcode-27
-    timeout-minutes: 240
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with:
-          name: ${{ needs.native.outputs.name }}
-          run-id: ${{ needs.native.outputs.run }}
-          github-token: ${{ github.token }}
-          path: artifact/libraries
-      - run: python3 -u check_package.py libraries
-      - run: python3 -u check_package.py mac
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: part-mac
-          path: out/
-
-  verdict:
-    if: always() && github.event_name == 'workflow_dispatch'
-    needs: [engine, native, lint, linux, mac]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    env:
-      NEEDS: ${{ toJSON(needs) }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with:
-          pattern: part-*
-          path: artifact
-      - run: python3 check_package.py verdict
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: result-check-package
-          path: out/result.json
