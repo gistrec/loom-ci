@@ -1,0 +1,50 @@
+name: test-studio-mac
+on:
+  push:
+    branches: [test-studio-mac]
+permissions:
+  contents: read
+env:
+  BASE: 1aa86d958bf899037041cbbb8f14bb383beb907a
+  HEAD: 45ff3440fb6b03e18814b2db8f2aff7d2e980c60
+jobs:
+  mac:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - name: Test base and head
+        shell: bash
+        run: |
+          set +e
+          swift --version
+          xcodebuild -version
+          rm -rf s ./*.log
+          git clone -q --filter=blob:none --no-checkout --single-branch --branch studio-portable-tests https://github.com/gistrec/telegram-macos.git s || exit 1
+          cd s
+          failed=0
+          for side in base head; do
+            if [ $side = base ]; then commit=$BASE; else commit=$HEAD; fi
+            git checkout -q --force --detach "$commit" || exit 1
+            git log -1 --format="$side %H"
+            for pair in packages/Loom:Loom tools/agent-harness:Dictator third-party/twidget:twidget third-party/widget-sandbox:widget-sandbox; do
+              path=${pair%:*}
+              git -c "submodule.$path.url=https://github.com/TelegramMessenger/${pair#*:}.git" submodule update --init --force --depth 1 -- "$path" || exit 1
+            done
+            flags=(--package-path packages/AssistantStudio --build-system native)
+            swift build --build-tests "${flags[@]}" > ../$side-build.log 2>&1
+            code=$?
+            echo "$side build exit $code"
+            if [ $code != 0 ]; then grep -m30 'error:' ../$side-build.log; tail -20 ../$side-build.log; failed=1; continue; fi
+            for n in 1 2; do
+              swift test --skip-build "${flags[@]}" > ../$side-test$n.log 2>&1
+              echo "$side run $n exit $?"
+              grep -E "Test Case .*(passed|failed|skipped)|Executed [0-9]" ../$side-test$n.log
+              grep -E "error:" ../$side-test$n.log | cut -c1-600
+            done
+          done
+          exit $failed
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mac
+          path: "*.log"
