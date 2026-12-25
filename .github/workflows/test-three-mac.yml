@@ -33,7 +33,7 @@ jobs:
         run: |
           set +e
           status=0
-          git -C source fetch --quiet --filter=blob:none https://github.com/gistrec/telegram-macos.git 45ff3440fb6b03e18814b2db8f2aff7d2e980c60 43cbd92965388b505921f07d184c0d5836889bfc 34875c17624262a257c0a9ba6b7dbd83bb4f2f00 || exit 1
+          git -C source fetch --quiet --no-recurse-submodules --filter=blob:none https://github.com/gistrec/telegram-macos.git 45ff3440fb6b03e18814b2db8f2aff7d2e980c60 43cbd92965388b505921f07d184c0d5836889bfc 34875c17624262a257c0a9ba6b7dbd83bb4f2f00 || exit 1
           while read -r PACKAGE BASE_SHA HEAD_SHA; do
             export PACKAGE BASE_SHA HEAD_SHA
             echo "=== $PACKAGE"
