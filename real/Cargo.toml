@@ -1,0 +1,10 @@
+[package]
+name = "real"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+safer-ffi = { version = "0.1", default-features = false, features = ["std"] }
+windows = { version = "0.62", features = ["Data_Xml_Dom", "Foundation_Collections", "UI_Notifications"] }
+windows-registry = "0.6"

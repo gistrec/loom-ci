@@ -1,0 +1,43 @@
+name: toast-after-quit
+on:
+  push:
+    branches: [toast-after-quit]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Native target and its test
+        working-directory: toast
+        shell: bash
+        run: |
+          mkdir -p ../out
+          set -o pipefail
+          swift build --build-tests 2>&1 | tee ../out/build.log
+          swift test --skip-build 2>&1 | tee ../out/test.log
+      - name: The toast code of LoomDesktop
+        if: always()
+        working-directory: real
+        shell: bash
+        run: cargo build 2>&1 | tee ../out/real.log
+      - name: Real toasts and clicks
+        if: always()
+        shell: powershell
+        run: |
+          $server = (Get-ChildItem toast\.build -Recurse -Filter toast-server.exe | Select-Object -First 1).FullName
+          .\click\run.ps1 -Server $server -Real "$PWD\real\target\debug\real.exe" -Out "$PWD\out" 2>&1 | Tee-Object out\click.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: toast
+          path: out/
