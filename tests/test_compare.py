@@ -57,7 +57,30 @@ class CompareTests(unittest.TestCase):
 
             with mock.patch.object(compare.subprocess, "run", play), mock.patch.object(compare.check, "run", lambda *a, **o: mock.Mock(stdout=listing)):
                 found = tree.test("base")
-        self.assertEqual((found["passed"], found["failed"], found["not_run"]), (["One.testA", "free()"], ["One.testB"], ["One.testC"]))
+        self.assertEqual((found["passed"], found["failed"], found["not_run"], found["unsteady"]), (["One.testA", "free()"], ["One.testB"], ["One.testC"], []))
+
+    def test_a_failed_test_has_to_pass_every_repeat(self):
+        for repeats, steady in ((("passed",) * 3, True), (("passed", "failed", "passed"), False), (("failed",) * 3, False), (("passed", "passed", "skipped"), False), (("passed", "passed", ""), False)):
+            outcomes, patterns = iter(("failed", *repeats)), []
+            with tempfile.TemporaryDirectory() as box:
+                box = pathlib.Path(box)
+                tree = compare.Tree(box, box, "gistrec/Loom", ".", "")
+
+                def play(command, stdout=None, **options):
+                    if "--filter" not in command:
+                        return mock.Mock(returncode=0)
+                    patterns.append(command[-1])
+                    word = next(outcomes)
+                    stdout.write(f"Test Case 'One.testA' started\nTest Case 'One.testA' {word}\n" if word else "No matching test cases were run\n")
+                    stdout.write("Test Case 'One.testB' started\nTest Case 'One.testB' passed\n" if len(patterns) == 1 else "")
+                    stdout.flush()
+                    return mock.Mock(returncode=int(word == "failed"))
+
+                with mock.patch.object(compare.subprocess, "run", play), mock.patch.object(compare.check, "run", lambda *a, **o: mock.Mock(stdout="ATests.One/testA\nATests.One/testB\n")):
+                    found = tree.test("head")
+            self.assertEqual(patterns[1:], [r"^(ATests\.One/testA)$"] * 3)
+            self.assertEqual((found["unsteady"], found["failed"]), (["One.testA"], []) if steady else ([], ["One.testA"]), repeats)
+            self.assertEqual(found["passed"], ["One.testA", "One.testB"] if steady else ["One.testB"])
 
 
 if __name__ == "__main__":

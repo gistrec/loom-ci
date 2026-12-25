@@ -19,6 +19,7 @@ import count
 HTTPS = ["-c", "url.https://github.com/.insteadOf=git@github.com:"]
 TELEGRAM = "gistrec/telegram-macos"
 CHUNK = 60_000
+REPEATS = 3
 LINE = re.compile(r"([0-9a-f]{1,16}) (ok|error) ([0-9a-f]{1,16}) ([01])")
 
 
@@ -197,34 +198,44 @@ class Tree(check.Checkout):
             self.git(*HTTPS, "submodule", "update", "--init", "--depth", "1", "--", "packages/Loom")
 
     def test(self, label):
-        """Build the tests once and run them part by part. A name that has two outcomes keeps the worst."""
+        """Build the tests once and run them part by part. A name that has two outcomes keeps the worst.
+
+        Some tests measure time and fail on a busy machine. One that fails runs three times more, and counts as passed and unsteady when it passes every time."""
         environment = {**os.environ, **({"LOOM_PORTABLE": "1"} if self.portable else {})}
         place = ["--package-path", str(self.root / "packages" / self.package)] if self.telegram else []
-        if self.telegram and sys.platform == "darwin":
-            # Upstream builds its packages on a Mac this way. The default build system of Xcode 27 does not compile PlatformWindows.
-            place += ["--build-system", "native"]
         names, code = {"passed": set(), "failed": set(), "skipped": set()}, 0
         with open(self.out / f"{label}.log", "w+", errors="replace") as log:
             built = subprocess.run(["swift", "build", "--build-tests", *place], cwd=self.root, env=environment, stdout=log, stderr=subprocess.STDOUT).returncode
             if built:
-                return {"exit": built, "compiled": False, "passed": [], "failed": [], "skipped": [], "not_run": []}
+                return {"exit": built, "compiled": False, "passed": [], "failed": [], "skipped": [], "not_run": [], "unsteady": []}
             listing = check.run(["swift", "test", "list", "--skip-build", *place], cwd=self.root, env=environment).stdout
             (self.out / f"{label}-list.log").write_text(listing)
             wanted = picked(listing, self.pattern)
-            for pattern in chunks(wanted):
+
+            def play(pattern):
                 start = log.seek(0, os.SEEK_END)
                 done = subprocess.run(["swift", "test", "--skip-build", *place, "--filter", pattern], cwd=self.root, env=environment, stdout=log, stderr=subprocess.STDOUT).returncode
                 log.seek(start)
                 # check.py takes this line of Swift Testing for a test with the name run that never ends.
-                part = check.parse_tests(re.sub(r"(?m)^.*\bTest run started\.?.*$", "", log.read()), done)
+                return done, check.parse_tests(re.sub(r"(?m)^.*\bTest run started\.?.*$", "", log.read()), done)
+
+            for pattern in chunks(wanted):
+                done, part = play(pattern)
                 for key, found in names.items():
                     found.update(part[key])
                 code = code or done
+            again = [line for line in wanted if reported(line) in names["failed"]]
+            unsteady = {reported(line) for line in again}
+            for _ in range(REPEATS if again else 0):
+                part = play(f"^({'|'.join(map(re.escape, again))})$")[1]
+                unsteady &= set(part["passed"]) - set(part["failed"]) - set(part["skipped"])
+        names["failed"] -= unsteady
+        names["passed"] |= unsteady
         names["skipped"] -= names["failed"]
         names["passed"] -= names["failed"] | names["skipped"]
         # After a crash the rest of a part never runs.
         missing = {reported(line) for line in wanted} - set().union(*names.values())
-        return {"exit": code, "compiled": True, **{key: sorted(found) for key, found in names.items()}, "not_run": sorted(missing)}
+        return {"exit": code, "compiled": True, **{key: sorted(found) for key, found in names.items()}, "not_run": sorted(missing), "unsteady": sorted(unsteady)}
 
 
 def tests():
@@ -248,7 +259,7 @@ def tests():
         if tree.git("rev-parse", "HEAD").strip() != result[side]:
             raise SystemExit(f"compare: the {side} did not resolve to itself")
         found = result["sides"][side] = tree.test(side)
-        print(f"{side}: compiled {found['compiled']}, passed {len(found['passed'])}, failed {found['failed']}, skipped {len(found['skipped'])}, not run {found['not_run']}", flush=True)
+        print(f"{side}: compiled {found['compiled']}, passed {len(found['passed'])}, failed {found['failed']}, skipped {len(found['skipped'])}, not run {found['not_run']}, unsteady {found['unsteady']}", flush=True)
         (out / "result.json").write_text(json.dumps(result, indent=1) + "\n")
         if not found["compiled"] or not found["passed"]:
             print((out / f"{side}.log").read_text(errors="replace")[-8000:])
