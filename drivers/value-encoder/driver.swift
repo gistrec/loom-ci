@@ -361,7 +361,9 @@ func dump(_ value: Value, _ out: inout String) {
         out += "]"
     case let .record(r):
         out += "{"
-        for (key, item) in r { out += "\(key.utf8.count):" + key + "="; dump(item, &out); out += "," }
+        let isASCII = r.allSatisfy { field in field.key.utf8.allSatisfy { $0 < 0x80 } }
+        let fields = isASCII ? Array(r) : r.sorted { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }
+        for (key, item) in fields { out += "\(key.utf8.count):" + key + "="; dump(item, &out); out += "," }
         out += "}"
     case .spans: out += "spans"
     }
