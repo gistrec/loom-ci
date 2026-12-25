@@ -4,6 +4,7 @@ on:
     branches: [test-studio-mac]
 permissions:
   contents: read
+  actions: read
 env:
   BASE: 1aa86d958bf899037041cbbb8f14bb383beb907a
   HEAD: 45ff3440fb6b03e18814b2db8f2aff7d2e980c60
@@ -12,6 +13,12 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 90
     steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: native-chat-1f84c768232c86044178
+          run-id: 51724467766
+          github-token: ${{ github.token }}
+          path: artifact
       - name: Test base and head
         shell: bash
         run: |
@@ -30,6 +37,7 @@ jobs:
               path=${pair%:*}
               git -c "submodule.$path.url=https://github.com/TelegramMessenger/${pair#*:}.git" submodule update --init --force --depth 1 -- "$path" || exit 1
             done
+            tar -xf ../artifact/native.tar third-party/widget-sandbox || exit 1
             flags=(--package-path packages/AssistantStudio --build-system native)
             swift build --build-tests "${flags[@]}" > ../$side-build.log 2>&1
             code=$?
