@@ -13,7 +13,8 @@ function Shot([string]$Name) {
 }
 
 function Act([string]$Step, [string]$Title, [string]$Text) {
-    $said = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\notifications.ps1" -Step $Step -Title $Title -Text $Text 2>&1 | Out-String
+    $more = if ($Text) { @('-Text', $Text) } else { @() }
+    $said = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\notifications.ps1" -Step $Step -Title $Title @more 2>&1 | Out-String
     "ui $Step exit $LASTEXITCODE $($said.Trim())"
 }
 
@@ -60,8 +61,22 @@ function Scenario([string]$Name, [string]$Mode, [string]$Step, [bool]$Running) {
     & $Real clear $app
 }
 
+function SecondStart {
+    "`n=== a second start while the first program runs"
+    $app = 'org.telegram.probe.second'
+    $xml = '<toast launch=\"group.1.open\"><visual><binding template=\"ToastGeneric\"><text>Probe second</text></binding></visual></toast>'
+    $file = "$Out\second.program.log"
+    $program = Start-Process $Real -ArgumentList "post $app `"$xml`" 20" -RedirectStandardOutput $file -PassThru -WindowStyle Hidden
+    Start-Sleep 8
+    'before'; & $Real list $app
+    'the second program connects and clears, as WindowsNotificationCenter does in its init'; & $Real clear $app
+    Start-Sleep 1
+    'after, the first program still runs: ' + (-not $program.HasExited); & $Real list $app
+    Stop-Process -Id $program.Id -Force -ErrorAction SilentlyContinue
+}
+
 [System.Environment]::OSVersion.VersionString
-whoami.exe /groups | Select-String 'Mandatory'
+whoami.exe /groups | Select-String 'Label' | Out-String
 Get-Process explorer, ShellExperienceHost -ErrorAction SilentlyContinue | Select-Object Name, Id, SessionId | Format-Table | Out-String
 Scenario 'today' 'none' 'click' $false
 Scenario 'todayrunning' 'none' 'click' $true
@@ -72,4 +87,6 @@ Scenario 'machineclick' 'machine' 'click' $false
 Scenario 'machinereply' 'machine' 'reply' $false
 Scenario 'fullrunning' 'full' 'click' $true
 Scenario 'protocol' 'protocol' 'click' $false
+Scenario 'protocolrunning' 'protocol' 'click' $true
+SecondStart
 exit 0

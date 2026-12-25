@@ -48,3 +48,32 @@ jobs:
         with:
           name: toast
           path: out/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: programs
+          path: |
+            server/
+            real/target/debug/real.exe
+  windows-11:
+    needs: windows
+    if: always()
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: programs
+          path: programs
+      - shell: powershell
+        run: .\click\run.ps1 -Server "$PWD\programs\server\toast-server.exe" -Real "$PWD\programs\real\target\debug\real.exe" -Out "$PWD\out" 2>&1 | Tee-Object click.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: toast-11
+          path: |
+            out/
+            click.log
