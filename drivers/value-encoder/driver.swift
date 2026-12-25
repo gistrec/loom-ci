@@ -154,6 +154,58 @@ final class Derived: Base {
     }
 }
 
+struct Packed: BinaryInteger, Encodable {
+    static var isSigned: Bool { true }
+    var number: Int
+    var words: Int.Words { number.words }
+    var magnitude: UInt { number.magnitude }
+    var bitWidth: Int { number.bitWidth }
+    var trailingZeroBitCount: Int { number.trailingZeroBitCount }
+
+    init(number: Int) { self.number = number }
+    init(integerLiteral value: Int) { number = value }
+    init?<T: BinaryInteger>(exactly source: T) {
+        guard let number = Int(exactly: source) else { return nil }
+        self.number = number
+    }
+    init?<T: BinaryFloatingPoint>(exactly source: T) {
+        guard let number = Int(exactly: source) else { return nil }
+        self.number = number
+    }
+    init<T: BinaryInteger>(_ source: T) { number = Int(source) }
+    init<T: BinaryFloatingPoint>(_ source: T) { number = Int(source) }
+    init<T: BinaryInteger>(truncatingIfNeeded source: T) { number = Int(truncatingIfNeeded: source) }
+    init<T: BinaryInteger>(clamping source: T) { number = Int(clamping: source) }
+
+    static func == (lhs: Packed, rhs: Packed) -> Bool { lhs.number == rhs.number }
+    static func < (lhs: Packed, rhs: Packed) -> Bool { lhs.number < rhs.number }
+    static func + (lhs: Packed, rhs: Packed) -> Packed { Packed(number: lhs.number + rhs.number) }
+    static func - (lhs: Packed, rhs: Packed) -> Packed { Packed(number: lhs.number - rhs.number) }
+    static func * (lhs: Packed, rhs: Packed) -> Packed { Packed(number: lhs.number * rhs.number) }
+    static func / (lhs: Packed, rhs: Packed) -> Packed { Packed(number: lhs.number / rhs.number) }
+    static func % (lhs: Packed, rhs: Packed) -> Packed { Packed(number: lhs.number % rhs.number) }
+    static func *= (lhs: inout Packed, rhs: Packed) { lhs.number *= rhs.number }
+    static func /= (lhs: inout Packed, rhs: Packed) { lhs.number /= rhs.number }
+    static func %= (lhs: inout Packed, rhs: Packed) { lhs.number %= rhs.number }
+    static func &= (lhs: inout Packed, rhs: Packed) { lhs.number &= rhs.number }
+    static func |= (lhs: inout Packed, rhs: Packed) { lhs.number |= rhs.number }
+    static func ^= (lhs: inout Packed, rhs: Packed) { lhs.number ^= rhs.number }
+    static func <<= <RHS: BinaryInteger>(lhs: inout Packed, rhs: RHS) { lhs.number <<= rhs }
+    static func >>= <RHS: BinaryInteger>(lhs: inout Packed, rhs: RHS) { lhs.number >>= rhs }
+    static prefix func ~ (value: Packed) -> Packed { Packed(number: ~value.number) }
+
+    func encode(to encoder: any Encoder) throws {
+        var list = encoder.unkeyedContainer()
+        try list.encode(number < 0)
+        try list.encode(number.magnitude)
+    }
+}
+
+final class Chain: Encodable {
+    let id: Int, next: Chain?
+    init(id: Int, next: Chain?) { (self.id, self.next) = (id, next) }
+}
+
 let texts = ["", "a", "id", "title", "x", "w", "é", "e\u{301}", "👋🏽", "Index 1", "super", "a longer string that is stored on the heap", "\u{0}", "\n\"", "ключ", "10", "9", "K", "\u{212A}", ";", "\u{37E}"]
 
 extension Source {
@@ -243,7 +295,7 @@ extension Source {
             default: return everything()
             }
         }
-        switch below(46) {
+        switch below(48) {
         case 0: return Int(truncatingIfNeeded: n)
         case 1: return Int8(truncatingIfNeeded: n)
         case 2: return Int16(truncatingIfNeeded: n)
@@ -254,8 +306,8 @@ extension Source {
         case 7: return UInt16(truncatingIfNeeded: n)
         case 8: return UInt32(truncatingIfNeeded: n)
         case 9: return wide(n)
-        case 10: return [wide(n), n >> 1]
-        case 11: return UInt16(truncatingIfNeeded: n >> 3)
+        case 10: return Int128(Int64(bitPattern: n)) * (damaged && below(5) == 0 ? 3 : 1)
+        case 11: return UInt128(n >> 1)
         case 12: return double()
         case 13: return Float(double())
         case 14: return CGFloat(double())
@@ -289,6 +341,8 @@ extension Source {
         case 42: return [[CGFloat(double()), 2]]
         case 43: return below(9)..<20
         case 44: return Derived(below(9), text()) as Base
+        case 45: return Packed(number: Int(truncatingIfNeeded: n))
+        case 46: return [Packed(number: below(9)), nil] as [Packed?]
         default: return Set([below(5), 7])
         }
     }
@@ -525,6 +579,7 @@ func workloads() -> [Workload] {
     let wide: [UInt64] = (0..<50).map { UInt64($0) }, small: [UInt8] = (0..<50).map { UInt8($0) }, kinds: [Kind] = (0..<50).map { $0 % 2 == 0 ? .photo : .file }
     let maybeValues: [Value?] = (0..<50).map { $0 % 4 == 0 ? nil : Value.int($0) }, maybeFloats: [Float?] = (0..<50).map { $0 % 4 == 0 ? nil : Float($0) }
     let floats: [Float] = (0..<50).map { Float($0) }
+    let large: [Int128] = (0..<50).map { Int128($0) }, chain = (0..<20).reduce(Chain(id: -1, next: nil)) { Chain(id: $1, next: $0) }
     let values = (0..<50).map { Value.int($0) }, strings = (0..<50).map { "text \($0)" }
     return [
         Workload("chat rows", iterations: 3) { { _ in Value.list((0..<20).map(chatRow)) } } digest: { write($0, &$1) },
@@ -548,6 +603,8 @@ func workloads() -> [Workload] {
         Workload("twenty new keys in each dictionary", iterations: 3) { { index in
             Value.list((0..<40).map { part in encoded(Dictionary(uniqueKeysWithValues: (0..<20).map { ("key \(index) \(part) \($0)", $0) })) })
         } } digest: { write($0, &$1) },
+        Workload("Int128", iterations: 3) { { _ in encoded(large) } } digest: { write($0, &$1) },
+        Workload("chain of objects", iterations: 3) { { _ in encoded(chain) } } digest: { write($0, &$1) },
         Workload("UInt64", iterations: 3) { { _ in encoded(wide) } } digest: { write($0, &$1) },
         Workload("UInt8", iterations: 3) { { _ in encoded(small) } } digest: { write($0, &$1) },
         Workload("enums", iterations: 3) { { _ in encoded(kinds) } } digest: { write($0, &$1) },
