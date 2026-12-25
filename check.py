@@ -49,6 +49,26 @@ def parse_tests(text, exit_code):
     return result
 
 
+def listed_tests(listing):
+    """What `swift test list` names, as parse_tests writes it. The names of Swift Testing are other ones in a log, so they stop the check."""
+    lines = listing.split("\n")
+    names = [re.fullmatch(r"\w+\.(\w+)/(\w+)", line.strip()) for line in lines if line.strip()]
+    if not names or None in names:
+        raise SystemExit("check: swift test list named no tests or some that are not XCTest")
+    return {f"{name[1]}.{name[2]}" for name in names}
+
+
+def require_all(found, listed):
+    """Every listed test ran and no other. SwiftPM starts one process for each test target, so a target that never started may hide behind a failure in another one."""
+    ran = {name for key in ("passed", "failed", "skipped") for name in found[key]} - {PROCESS}
+    if ran - listed or listed - ran and found["exit"] == 0:
+        raise SystemExit(f"check: {len(listed)} tests are listed and {len(ran)} ran, the difference starts with {sorted(ran ^ listed)[:3]}")
+    if listed - ran and PROCESS not in found["failed"]:
+        found["failed"].append(PROCESS)
+    print(f"check: {len(ran)} of {len(listed)} listed tests ran", flush=True)
+    return found
+
+
 def is_test_path(path):
     return "Tests" in path.split("/")[:-1]
 
@@ -143,10 +163,17 @@ class Checkout:
                 print(f"check: {label} build exited {built} after {time.time() - began:.0f} s", flush=True)
                 if built:
                     return {"exit": built, "compiled": False, "passed": [], "failed": [], "skipped": []}
+                # A filter makes SwiftPM hand over the names of all tests in one argument, which Linux limits to 128 KiB.
+                whole = self.pattern == "." and sys.platform != "darwin"
+                if whole:
+                    listing = run(["swift", "test", "list", "--skip-build", *place, *links], cwd=self.root, env=environment).stdout
+                    (self.out / f"{label}-list.log").write_text(listing)
+                    listed = listed_tests(listing)
                 start = log.tell()
-                code = subprocess.run(["swift", "test", "--skip-build", *place, *links, "--filter", self.pattern], cwd=self.root, env=environment, stdout=log, stderr=subprocess.STDOUT).returncode
+                code = subprocess.run(["swift", "test", "--skip-build", *place, *links, *([] if whole else ["--filter", self.pattern])], cwd=self.root, env=environment, stdout=log, stderr=subprocess.STDOUT).returncode
                 log.seek(start)
-                return {**parse_tests(log.read(), code), "compiled": True}
+                found = parse_tests(log.read(), code)
+                return {**(require_all(found, listed) if whole else found), "compiled": True}
         finally:
             if original is not None:
                 manifest.write_text(original)

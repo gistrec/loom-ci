@@ -2,6 +2,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import check
@@ -40,6 +41,51 @@ class ParseTests(unittest.TestCase):
     def test_a_retry_does_not_hide_a_failure(self):
         text = "Test Case 'A.testX' failed (0.1 seconds)\nTest Case 'A.testX' passed (0.1 seconds)\n"
         self.assertEqual(check.parse_tests(text, 1)["failed"], ["A.testX"])
+
+
+class WholePackageTests(unittest.TestCase):
+    LISTED = {"A.testX", "A.testY", "B.testZ"}
+
+    def found(self, code, **names):
+        return {"exit": code, **{key: list(names.get(key, [])) for key in ("passed", "failed", "skipped")}}
+
+    def test_the_list_has_the_names_of_the_log(self):
+        self.assertEqual(check.listed_tests("StoreTests.A/testX\nStoreTests.A/testY\nOtherTests.B/testZ\n"), self.LISTED)
+        for wrong in ("", "\n", "StoreTests.A/testX\nStoreTests.ranges()\n", "StoreTests.A/testX\nStoreTests.S/ranges()\n", "error: no tests\n"):
+            with self.subTest(wrong), self.assertRaises(SystemExit):
+                check.listed_tests(wrong)
+
+    def test_every_listed_test_has_to_run(self):
+        whole = self.found(0, passed=["A.testX", "B.testZ"], skipped=["A.testY"])
+        self.assertEqual(check.require_all(whole, self.LISTED), whole)
+        for code in (0, 1):
+            with self.assertRaises(SystemExit):
+                check.require_all(self.found(code, passed=[*self.LISTED, "C.testNew"]), self.LISTED)
+        with self.assertRaises(SystemExit):
+            check.require_all(self.found(0, passed=["A.testX", "A.testY"]), self.LISTED)
+
+    def test_a_target_that_never_started_does_not_hide_behind_a_failure(self):
+        self.assertEqual(check.require_all(self.found(1, passed=["A.testX"], failed=["A.testY"]), self.LISTED)["failed"], ["A.testY", check.PROCESS])
+        self.assertEqual(check.require_all(self.found(1, failed=[check.PROCESS]), self.LISTED)["failed"], [check.PROCESS])
+        self.assertEqual(check.require_all(self.found(1, passed=["A.testX", "B.testZ"], failed=["A.testY"]), self.LISTED)["failed"], ["A.testY"])
+
+    def test_only_a_whole_package_on_linux_runs_without_a_filter(self):
+        for system, pattern, filtered in (("linux", ".", False), ("linux", "A", True), ("darwin", ".", True)):
+            with self.subTest(system=system, pattern=pattern), tempfile.TemporaryDirectory() as folder:
+                commands = []
+
+                def play(command, stdout, **_):
+                    commands.append(command)
+                    if "test" in command:
+                        stdout.write("Test Case 'A.testX' passed (0.1 seconds)\n")
+                        stdout.flush()
+                    return mock.Mock(returncode=0)
+
+                tree = check.Checkout(pathlib.Path(folder), pathlib.Path(folder), "gistrec/telegram-macos", pattern, "Store")
+                with mock.patch.object(check.sys, "platform", system), mock.patch.object(check.subprocess, "run", play), mock.patch.object(check, "run", return_value=mock.Mock(stdout="StoreTests.A/testX\n")) as listing:
+                    self.assertEqual(tree.test("green"), {"exit": 0, "passed": ["A.testX"], "failed": [], "skipped": [], "compiled": True})
+                self.assertEqual("--filter" in commands[-1], filtered)
+                self.assertEqual(listing.called, not filtered)
 
 
 class ManifestTests(unittest.TestCase):
