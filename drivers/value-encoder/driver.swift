@@ -475,6 +475,7 @@ struct Conversation: Encodable {
 }
 struct Agent: Encodable { let id: Int, name: String, listed: Bool?, image: String?, avatar: String? }
 struct TaskRow: Encodable { let id: Int, title: String, status: String, seconds: Int }
+struct Automation: Encodable { let id: Int, title: String, kind: String, everyMinutes: Int, paused: Bool, nextRun: Double? }
 struct Hook: Encodable { let id: Int, title: String, event: String, paused: Bool, chatIds: [String] }
 
 func conversation(_ i: Int) -> Conversation {
@@ -513,9 +514,17 @@ struct Attachment: Encodable {
 }
 struct PreviewRow: Encodable { let id: String, key: String, height: CGFloat?, album: Bool, canHaveCaption: Bool, attachment: Attachment? }
 struct Preview: Encodable {
-    var ready = true, isAppFile = false, mode = "media", payAmount: Int64?
-    var totalCount = 10, mediaCount = 10, peerTitle = "Weekend plans", composerHeight = 40.0
-    var rows: [PreviewRow]
+    struct Spoiler: Encodable { let id: String, spoiler: Bool }
+    var ready = true, isAppFile = false, acceptsMoreMedia = false
+    var mode = "media", isCollage = false, captionAbove = false, payAmount: Int64?
+    var canMedia = true, mediaOnlyOptions = true, urlsCanCollage = true, spoilerAttachments: [Spoiler]
+    var totalCount = 10, mediaCount = 10, firstCanHaveCaption = true, firstIsVideo = false, firstHasVideoCover = false, firstIsImage = true
+    var chatComposer = false, hasPeer = true, isSecretChat = false, isChannel = false, isUserPeer = true, paidMediaAllowed = false
+    var isPreparing = false, canCancelRender = false, pendingRenderSend = false
+    var captionLength = 12, captionDirty = true, composerHeight = 40.0, hasEmojiPicker = true
+    var peerTitle = "Weekend plans", paidMessageStarsPerItem = 0, effectOrigin = false, effectId = "", sendMode = "normal"
+    var slowModeLocked = false, slowModeActive = false, isNormalState = true, isSelfChat = false, canScheduleWhenOnline = true, historyOrThread = true
+    var rows: [PreviewRow], empty = false
 }
 
 enum Kind: String, Encodable { case photo, video, file }
@@ -565,6 +574,7 @@ func workloads() -> [Workload] {
     let folders = (0..<12).map(folder)
     let conversations = (0..<60).map(conversation), agents = (0..<8).map { Agent(id: $0, name: "Agent \($0)", listed: true, image: "peer:\($0)", avatar: nil) }
     let tasks = (0..<50).map { TaskRow(id: $0, title: "Task number \($0)", status: "done", seconds: $0 * 9) }
+    let automations = (0..<6).map { Automation(id: $0, title: "Automation \($0)", kind: "interval", everyMinutes: 30, paused: false, nextRun: $0 % 2 == 0 ? 1_790_000_000.5 : nil) }
     let hooks = (0..<6).map { Hook(id: $0, title: "Hook \($0)", event: "message", paused: false, chatIds: (0..<5).map { "-100123456\($0)" }) }
     let track = Track(trackId: "0_1_77", title: "Song", artist: "Artist", cover: "cover:1", saveId: "991", profileCover: false, voice: false, roundVideo: false, music: true,
                       hasList: true, canOpen: true, sentAt: 1_790_000_000, stopped: false, canPause: true, paused: false, previous: true, next: true, canRepeat: true,
@@ -573,7 +583,8 @@ func workloads() -> [Workload] {
                                                              seek: 3, running: true, loaded: [[0, 1_048_576], [4_194_304, 5_242_880]], size: 8_388_608), animated: true)
     let screen = Screen(w: 800, h: 700, windowHeight: 760, shadowX: -280, shadowWidth: 1080, overflow: 0, barHeight: 62, inset: 10, border: 1, panels: .record(["left": .double(280)]),
                         animated: false, inputHeight: 52, hasHistory: true, selecting: false, assistant: false, recording: false, blur: true, serviceBlur: false)
-    let preview = Preview(rows: (0..<10).map { PreviewRow(id: "row:\($0)", key: "row:\($0)", height: 240, album: false, canHaveCaption: true, attachment: Attachment()) })
+    let preview = Preview(spoilerAttachments: (0..<10).map { Preview.Spoiler(id: "row:\($0)", spoiler: false) },
+                          rows: (0..<10).map { PreviewRow(id: "row:\($0)", key: "row:\($0)", height: nil, album: false, canHaveCaption: true, attachment: Attachment()) })
     let slugs = Dictionary(uniqueKeysWithValues: (0..<20).map { ("cloud:\($0)", "slug-\($0)") })
     let levels = Dictionary(uniqueKeysWithValues: (0..<20).map { ("\($0)", Int32($0)) })
     let texts: [String?] = (0..<50).map { $0 % 4 == 0 ? nil : "text \($0)" }, numbers: [Int?] = (0..<50).map { $0 % 4 == 0 ? nil : $0 }
@@ -585,7 +596,7 @@ func workloads() -> [Workload] {
     let values = (0..<50).map { Value.int($0) }, strings = (0..<50).map { "text \($0)" }
     return [
         Workload("chat rows", iterations: 3) { { _ in Value.list((0..<20).map(chatRow)) } } digest: { write($0, &$1) },
-        Workload("assistant sidebar", iterations: 3) { { _ in Value.list([encoded(conversations), encoded(agents), encoded(tasks), encoded(hooks)]) } } digest: { write($0, &$1) },
+        Workload("assistant sidebar", iterations: 3) { { _ in Value.list([encoded(conversations), encoded(agents), encoded(tasks), encoded(automations), encoded(hooks)]) } } digest: { write($0, &$1) },
         Workload("folder sidebar", iterations: 3) { { _ in Value.list(folders.map(encoded)) } } digest: { write($0, &$1) },
         Workload("audio player state", iterations: 3) { { _ in playback.loomValue } } digest: { write($0, &$1) },
         Workload("chat screen layout", iterations: 3) { { _ in screen.loomValue } } digest: { write($0, &$1) },
@@ -605,6 +616,8 @@ func workloads() -> [Workload] {
         Workload("twenty new keys in each dictionary", iterations: 3) { { index in
             Value.list((0..<40).map { part in encoded(Dictionary(uniqueKeysWithValues: (0..<20).map { ("key \(index) \(part) \($0)", $0) })) })
         } } digest: { write($0, &$1) },
+        Workload("a key that is not ASCII", iterations: 3) { { _ in Value.list((0..<40).map { encoded(["ключ": $0]) }) } } digest: { write($0, &$1) },
+        Workload("short lists of integers", iterations: 3) { { _ in Value.list((0..<40).map { encoded([$0, 1, 2]) }) } } digest: { write($0, &$1) },
         Workload("Int128", iterations: 3) { { _ in encoded(large) } } digest: { write($0, &$1) },
         Workload("chain of objects", iterations: 3) { { _ in encoded(chain) } } digest: { write($0, &$1) },
         Workload("UInt64", iterations: 3) { { _ in encoded(wide) } } digest: { write($0, &$1) },
