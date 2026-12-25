@@ -1,0 +1,72 @@
+name: test-studio
+on:
+  push:
+    branches: [test-studio]
+permissions:
+  contents: read
+env:
+  BASE: 1aa86d958bf899037041cbbb8f14bb383beb907a
+  HEAD: 7d79bf6a2a0c364901e460501e91369b426d884e
+jobs:
+  tests:
+    name: ${{ matrix.side }} ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+        side: [base, head]
+        include:
+          - {os: ubuntu-24.04, side: broken}
+    steps:
+      - if: runner.os == 'Windows'
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Check out
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+          swift --version
+          git clone -q --filter=blob:none --no-checkout --single-branch --branch studio-tests-linux https://github.com/gistrec/telegram-macos.git s
+          cd s
+          git checkout -q ${{ matrix.side == 'base' && '$BASE' || '$HEAD' }}
+          git log -1 --format=%H
+          for pair in packages/Loom:Loom tools/agent-harness:Dictator third-party/twidget:twidget third-party/widget-sandbox:widget-sandbox; do
+            path=${pair%:*}
+            git -c "submodule.$path.url=https://github.com/TelegramMessenger/${pair#*:}.git" submodule update --init --depth 1 -- "$path"
+          done
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends libasound2-dev zlib1g-dev
+          fi
+      - if: matrix.side == 'broken'
+        run: |
+          cd s
+          sed -i 's/case "undo": if record != nil, origin?(id) != nil { undo?(id) }/case "undo": break/' packages/LoomPlugins/Sources/LoomPlugins/PluginInterface.swift
+          git diff --stat
+          test "$(git diff --name-only | wc -l)" = 1
+      - name: Test
+        shell: bash
+        run: |
+          set -uo pipefail
+          cd s
+          flags=(--package-path packages/AssistantStudio -j 4)
+          if [ "$RUNNER_OS" = Windows ]; then flags+=(--scratch-path D:/at -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH); fi
+          swift build --build-tests "${flags[@]}" > ../build.log 2>&1 || { grep -m30 'error:' ../build.log; tail -30 ../build.log; exit 1; }
+          for n in 1 2; do
+            swift test --skip-build "${flags[@]}" > ../test$n.log 2>&1
+            echo "== run $n exit $?"
+            grep -E "Test Case .*(passed|failed|skipped)|Executed [0-9]" ../test$n.log
+            grep -E "error:" ../test$n.log | cut -c1-600 || true
+          done
+          tail -5 ../test2.log
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ matrix.side }}-${{ matrix.os }}
+          path: "*.log"
