@@ -10,6 +10,7 @@ import pathlib
 import platform
 import re
 import shutil
+import signal
 import subprocess
 import sys
 
@@ -20,6 +21,10 @@ HTTPS = ["-c", "url.https://github.com/.insteadOf=git@github.com:"]
 TELEGRAM = "gistrec/telegram-macos"
 CHUNK = 60_000
 REPEATS = 3
+# Seconds for a part of a test target, for the rest of one class after a crash, and for one test alone.
+LIMITS = (2400, 900, 600)
+TIMED_OUT = 124
+CRASH = re.compile(r"^.*\bFatal error\b.*|unexpected signal code \d+", re.M)
 LINE = re.compile(r"([0-9a-f]{1,16}) (ok|error) ([0-9a-f]{1,16}) ([01])")
 
 
@@ -179,16 +184,100 @@ def reported(line):
 
 
 def chunks(lines):
-    """Filters that together pick these tests. SwiftPM hands the names of all picked tests to one command, and Linux refuses an argument over 128 KB."""
-    groups, size = [], CHUNK
+    """The tests in parts of one test target each, with whole classes. SwiftPM hands the names of all picked tests to one command, and Linux refuses an argument over 128 KB."""
+    targets, parts = {}, []
     for line in lines:
-        name = line.split("/")[0]
-        if size + len(line) > CHUNK and (not groups or name not in groups[-1]):
-            groups.append({})
-            size = 0
-        groups[-1][name] = None
-        size += len(line) + 1
-    return [f"^({'|'.join(map(re.escape, names))})(/|$)" for names in groups]
+        targets.setdefault(line.split(".")[0], {}).setdefault(line.split("/")[0], []).append(line)
+    for classes in targets.values():
+        size = CHUNK
+        for tests in classes.values():
+            length = sum(len(line) + 1 for line in tests)
+            if size + length > CHUNK:
+                parts.append([])
+                size = 0
+            parts[-1] += tests
+            size += length
+    return parts
+
+
+def picking(names):
+    return f"^({'|'.join(map(re.escape, names))})(/|$)"
+
+
+def limited(command, seconds, **options):
+    """The exit code of a command, TIMED_OUT when it took too long."""
+    process = subprocess.Popen(command, start_new_session=True, **options)
+    try:
+        return process.wait(seconds)
+    except subprocess.TimeoutExpired:
+        # SwiftPM stops the test program when it is interrupted. The test program has a process group of its own.
+        process.send_signal(signal.SIGINT)
+        try:
+            process.wait(30)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+        return TIMED_OUT
+
+
+def outcomes(text):
+    """The outcome of every test in a log, and the test that started last. One that never ended has the outcome started."""
+    last, running = {}, None
+    for line in check.ANSI.sub("", text).splitlines():
+        match = check.XCTEST.search(line)
+        if match:
+            name, outcome = f"{match[1] or match[3]}.{match[2] or match[4]}", match[5]
+        else:
+            match = check.SWIFT_TESTING.search(line)
+            # Swift Testing also says "Test run started."
+            if not match or match[1] == "run":
+                continue
+            name, outcome = match[1], match[2]
+        if outcome == "started":
+            running = name
+        if last.get(name) != "failed":
+            last[name] = outcome
+    return last, running
+
+
+def last_words(text, code, seconds):
+    if code == TIMED_OUT:
+        return f"ran longer than {seconds} s"
+    found = CRASH.findall(text)
+    return found[-1].strip()[:200] if found else f"the process exited with {code}"
+
+
+def settle(lines, play, whole_classes=False):
+    """The outcome of every listed test that ran, why tests took their process down, and whether a process died for no known reason.
+
+    What a crash or a time limit kept from running runs again without the rest: class by class, then test by test. A test that takes down its own process has failed."""
+    found, crashed, died = {}, {}, False
+    queue = [(part, 0) for part in chunks(lines)]
+    while queue:
+        part, level = queue.pop(0)
+        code, text = play(picking(dict.fromkeys(line.split("/")[0] for line in part) if whole_classes and not level else part), LIMITS[level])
+        seen, running = outcomes(text)
+        ended = {line: seen[reported(line)] for line in part if seen.get(reported(line), "started") != "started"}
+        found.update(ended)
+        rest = [line for line in part if line not in ended]
+        if not rest:
+            died |= code != 0 and "failed" not in ended.values()
+            continue
+        if code and len(part) == 1:
+            running, found[part[0]] = reported(part[0]), "failed"
+        # An ordinary failure also ends with a code. Only a test that never ended, or a process that says it crashed, has a test to blame.
+        if code and running and (len(part) == 1 or code == TIMED_OUT or seen.get(running) == "started" or CRASH.search(text)):
+            crashed.setdefault(running, last_words(text, code, LIMITS[level]))
+            if seen.get(running) == "started":
+                found.update((line, "failed") for line in rest if reported(line) == running)
+                rest = [line for line in rest if reported(line) != running]
+        died |= code != 0 and not running
+        if len(part) > 1:
+            classes = {}
+            for line in rest:
+                classes.setdefault(line.split("/")[0], []).append(line)
+            queue[:0] = [(tests, 1) for tests in classes.values()] if len(classes) > 1 else [([line], 2) for line in rest]
+    return found, crashed, died
 
 
 class Tree(check.Checkout):
@@ -200,42 +289,39 @@ class Tree(check.Checkout):
     def test(self, label):
         """Build the tests once and run them part by part. A name that has two outcomes keeps the worst.
 
-        Some tests measure time and fail on a busy machine. One that fails runs three times more, and counts as passed and unsteady when it passes every time."""
+        Some tests measure time and fail on a busy machine. One that fails or takes its process down runs three times more, and counts as passed and unsteady when it passes every time."""
         environment = {**os.environ, **({"LOOM_PORTABLE": "1"} if self.portable else {})}
         place = ["--package-path", str(self.root / "packages" / self.package)] if self.telegram else []
-        names, code = {"passed": set(), "failed": set(), "skipped": set()}, 0
+        nothing = {"compiled": False, "passed": [], "failed": [], "skipped": [], "not_run": [], "unsteady": [], "crashed": {}}
         with open(self.out / f"{label}.log", "w+", errors="replace") as log:
             built = subprocess.run(["swift", "build", "--build-tests", *place], cwd=self.root, env=environment, stdout=log, stderr=subprocess.STDOUT).returncode
             if built:
-                return {"exit": built, "compiled": False, "passed": [], "failed": [], "skipped": [], "not_run": [], "unsteady": []}
+                return {**nothing, "exit": built}
             listing = check.run(["swift", "test", "list", "--skip-build", *place], cwd=self.root, env=environment).stdout
             (self.out / f"{label}-list.log").write_text(listing)
             wanted = picked(listing, self.pattern)
 
-            def play(pattern):
+            def play(pattern, seconds):
                 start = log.seek(0, os.SEEK_END)
-                done = subprocess.run(["swift", "test", "--skip-build", *place, "--filter", pattern], cwd=self.root, env=environment, stdout=log, stderr=subprocess.STDOUT).returncode
+                code = limited(["swift", "test", "--skip-build", *place, "--filter", pattern], seconds, cwd=self.root, env=environment, stdout=log, stderr=subprocess.STDOUT)
                 log.seek(start)
-                # check.py takes this line of Swift Testing for a test with the name run that never ends.
-                return done, check.parse_tests(re.sub(r"(?m)^.*\bTest run started\.?.*$", "", log.read()), done)
+                return code, log.read()
 
-            for pattern in chunks(wanted):
-                done, part = play(pattern)
-                for key, found in names.items():
-                    found.update(part[key])
-                code = code or done
-            again = [line for line in wanted if reported(line) in names["failed"]]
-            unsteady = {reported(line) for line in again}
-            for _ in range(REPEATS if again else 0):
-                part = play(f"^({'|'.join(map(re.escape, again))})$")[1]
-                unsteady &= set(part["passed"]) - set(part["failed"]) - set(part["skipped"])
-        names["failed"] -= unsteady
-        names["passed"] |= unsteady
+            found, crashed, died = settle(wanted, play, whole_classes=True)
+            again = [line for line in wanted if found.get(line) == "failed" or reported(line) in crashed]
+            for _ in range(REPEATS):
+                if again:
+                    repeated, down, _ = settle(again, play)
+                    crashed = {**down, **crashed}
+                    again = [line for line in again if repeated.get(line) == "passed" and reported(line) not in down]
+        found.update(dict.fromkeys(again, "passed"))
+        names = {key: {reported(line) for line, outcome in found.items() if outcome == key} for key in ("passed", "failed", "skipped")}
+        # One that crashed and did not pass every repeat has failed, also when it passed alone.
+        names["failed"] |= crashed.keys() - {reported(line) for line in again} | ({check.PROCESS} if died else set())
         names["skipped"] -= names["failed"]
         names["passed"] -= names["failed"] | names["skipped"]
-        # After a crash the rest of a part never runs.
-        missing = {reported(line) for line in wanted} - set().union(*names.values())
-        return {"exit": code, "compiled": True, **{key: sorted(found) for key, found in names.items()}, "not_run": sorted(missing), "unsteady": sorted(unsteady)}
+        missing = {reported(line) for line in wanted if line not in found}
+        return {**nothing, "exit": int(bool(names["failed"])), "compiled": True, **{key: sorted(value) for key, value in names.items()}, "not_run": sorted(missing), "unsteady": sorted({reported(line) for line in again} - names["failed"]), "crashed": crashed}
 
 
 def tests():
@@ -250,8 +336,6 @@ def tests():
     tree.git("remote", "add", "upstream", f"https://github.com/{values['UPSTREAM']}.git")
     tree.git("fetch", "--quiet", "--filter=blob:none", "upstream", values["BASE_SHA"])
     tree.git("fetch", "--quiet", "--filter=blob:none", "origin", values["HEAD_SHA"])
-    if tree.telegram:
-        tree.git("sparse-checkout", "set", "packages")
     result = {"base": values["BASE_SHA"], "head": values["HEAD_SHA"], "tests": values["TESTS"], "package": values["PACKAGE"], "os": "mac" if sys.platform == "darwin" else "linux",
               "system": platform.platform(), "swift": check.run(["swift", "--version"]).stdout.strip().splitlines()[0], "sides": {}}
     for side in ("base", "head"):
@@ -259,7 +343,7 @@ def tests():
         if tree.git("rev-parse", "HEAD").strip() != result[side]:
             raise SystemExit(f"compare: the {side} did not resolve to itself")
         found = result["sides"][side] = tree.test(side)
-        print(f"{side}: compiled {found['compiled']}, passed {len(found['passed'])}, failed {found['failed']}, skipped {len(found['skipped'])}, not run {found['not_run']}, unsteady {found['unsteady']}", flush=True)
+        print(f"{side}: compiled {found['compiled']}, passed {len(found['passed'])}, failed {found['failed']}, skipped {len(found['skipped'])}, not run {found['not_run']}, unsteady {found['unsteady']}, crashed {found['crashed']}", flush=True)
         (out / "result.json").write_text(json.dumps(result, indent=1) + "\n")
         if not found["compiled"] or not found["passed"]:
             print((out / f"{side}.log").read_text(errors="replace")[-8000:])

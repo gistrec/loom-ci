@@ -2,6 +2,7 @@ import pathlib
 import re
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -36,51 +37,84 @@ class CompareTests(unittest.TestCase):
         lines = [f"ATests.Case{n}/test{m}" for n in range(300) for m in range(20)] + ["ATests.free()", "BTests.One/testA"]
         listing = "Building for debugging...\n" + "\n".join(lines) + "\n"
         found = compare.chunks(compare.picked(listing, "."))
-        self.assertGreater(len(found), 1)
-        for line in lines:
-            self.assertEqual(sum(re.search(pattern, line) is not None for pattern in found), 1, line)
-        self.assertLess(max(sum(len(line) + 1 for line in lines if re.search(pattern, line)) for pattern in found), 100_000)
-        self.assertEqual(compare.chunks(compare.picked(listing, r"BTests\.")), [r"^(BTests\.One)(/|$)"])
+        self.assertGreater(len(found), 2)
+        self.assertEqual(sorted(line for part in found for line in part), sorted(lines))
+        self.assertLess(max(sum(len(line) + 1 for line in part) for part in found), 100_000)
+        self.assertTrue(all(len({line.split(".")[0] for line in part}) == 1 for part in found))
+        self.assertEqual(compare.chunks(compare.picked(listing, r"BTests\.")), [["BTests.One/testA"]])
         self.assertEqual(compare.chunks(compare.picked(listing, r"CTests\.")), [])
 
-    def test_a_test_that_a_crash_kept_from_running_is_named(self):
+    def suite(self, lines, behave):
+        """Tree.test on a package whose tests do what `behave(line, attempt)` says. A crash or a hang ends the process."""
+        self.patterns, attempts = [], {}
+
+        def play(command, seconds, stdout=None, **options):
+            self.patterns.append(command[-1])
+            code = 0
+            for line in lines:
+                if not re.search(command[-1], line):
+                    continue
+                attempts[line] = attempts.get(line, 0) + 1
+                name, word = compare.reported(line), behave(line, attempts[line])
+                if not word:
+                    continue
+                stdout.write(f"Test Case '{name}' started\n")
+                if word in ("crash", "hang"):
+                    stdout.write("a.swift:1: Fatal error: Index out of range\n" if word == "crash" else "")
+                    code = 1 if word == "crash" else compare.TIMED_OUT
+                    break
+                stdout.write(f"Test Case '{name}' {word}\n")
+                code = code or int(word == "failed")
+            stdout.flush()
+            return code
+
         with tempfile.TemporaryDirectory() as box:
             box = pathlib.Path(box)
             tree = compare.Tree(box, box, "gistrec/Loom", ".", "")
-            listing = "ATests.One/testA\nATests.One/testB\nATests.One/testC\nATests.free()\n"
+            with mock.patch.object(compare, "limited", play), mock.patch.object(compare.subprocess, "run", lambda *a, **o: mock.Mock(returncode=0)), \
+                    mock.patch.object(compare.check, "run", lambda *a, **o: mock.Mock(stdout="\n".join(lines) + "\n")):
+                return tree.test("base")
 
-            def play(command, stdout=None, **options):
-                if "--filter" in command:
-                    stdout.write("◇ Test run started.\n◇ Test free() started.\n✔ Test free() passed after 0.1 seconds.\nTest Case 'One.testA' started\nTest Case 'One.testA' passed\nTest Case 'One.testB' started\nFatal error\n")
-                    stdout.flush()
-                return mock.Mock(returncode=1 if "--filter" in command else 0)
+    def test_the_rest_runs_after_a_test_that_crashes_or_hangs(self):
+        lines = ["ATests.One/testA", "ATests.One/testB", "ATests.One/testC", "ATests.Two/testD", "ATests.Two/testE", "BTests.Three/testF"]
+        for word, reason in (("crash", "Index out of range"), ("hang", "ran longer than")):
+            found = self.suite(lines, lambda line, attempt: word if line[-1] in "BE" else "passed")
+            self.assertEqual((found["passed"], found["failed"], found["not_run"], found["unsteady"]), (["One.testA", "One.testC", "Three.testF", "Two.testD"], ["One.testB", "Two.testE"], [], []))
+            self.assertEqual(sorted(found["crashed"]), ["One.testB", "Two.testE"])
+            self.assertTrue(all(reason in words for words in found["crashed"].values()), found["crashed"])
 
-            with mock.patch.object(compare.subprocess, "run", play), mock.patch.object(compare.check, "run", lambda *a, **o: mock.Mock(stdout=listing)):
-                found = tree.test("base")
-        self.assertEqual((found["passed"], found["failed"], found["not_run"], found["unsteady"]), (["One.testA", "free()"], ["One.testB"], ["One.testC"], []))
+    def test_a_test_that_never_reports_is_named(self):
+        found = self.suite(["ATests.One/testA", "ATests.One/testB"], lambda line, attempt: "passed" if line.endswith("A") else "")
+        self.assertEqual((found["passed"], found["failed"], found["not_run"], found["crashed"]), (["One.testA"], [], ["One.testB"], {}))
+
+    def test_an_ordinary_failure_blames_no_other_test_for_a_crash(self):
+        found = self.suite(["ATests.One/testA", "ATests.One/testB", "ATests.One/testC"], lambda line, attempt: {"A": "failed", "B": "", "C": "passed"}[line[-1]])
+        self.assertEqual((found["failed"], found["not_run"], found["unsteady"], found["crashed"]), (["One.testA"], ["One.testB"], [], {}))
+
+    def test_a_process_that_dies_without_a_failed_test_is_no_success(self):
+        with mock.patch.object(compare, "chunks", lambda lines: [lines]):
+            _, _, died = compare.settle(["ATests.One/testA"], lambda pattern, seconds: (1, "Test Case 'One.testA' started\nTest Case 'One.testA' passed\n"))
+        self.assertTrue(died)
 
     def test_a_failed_test_has_to_pass_every_repeat(self):
-        for repeats, steady in ((("passed",) * 3, True), (("passed", "failed", "passed"), False), (("failed",) * 3, False), (("passed", "passed", "skipped"), False), (("passed", "passed", ""), False)):
-            outcomes, patterns = iter(("failed", *repeats)), []
-            with tempfile.TemporaryDirectory() as box:
-                box = pathlib.Path(box)
-                tree = compare.Tree(box, box, "gistrec/Loom", ".", "")
+        lines = ["ATests.One/testA", "ATests.One/testB"]
+        for first in ("failed", "crash"):
+            for repeats, steady in ((("passed",) * 3, True), (("passed", "failed", "passed"), False), (("failed",) * 3, False), (("passed", "passed", "skipped"), False), (("passed", "crash", "passed"), False)):
+                words = (first, *repeats)
+                found = self.suite(lines, lambda line, attempt: "passed" if line.endswith("B") else words[attempt - 1])
+                self.assertEqual((found["unsteady"], found["failed"]), (["One.testA"], []) if steady else ([], ["One.testA"]), words)
+                self.assertEqual(found["passed"], ["One.testA", "One.testB"] if steady else ["One.testB"])
+                self.assertEqual(self.patterns[-1], r"^(ATests\.One/testA)(/|$)")
 
-                def play(command, stdout=None, **options):
-                    if "--filter" not in command:
-                        return mock.Mock(returncode=0)
-                    patterns.append(command[-1])
-                    word = next(outcomes)
-                    stdout.write(f"Test Case 'One.testA' started\nTest Case 'One.testA' {word}\n" if word else "No matching test cases were run\n")
-                    stdout.write("Test Case 'One.testB' started\nTest Case 'One.testB' passed\n" if len(patterns) == 1 else "")
-                    stdout.flush()
-                    return mock.Mock(returncode=int(word == "failed"))
+    def test_the_names_of_all_tests_on_one_line_are_searched_quickly(self):
+        text = "error: Process 'xctest " + "ATests.One/testA," * 20_000 + "' exited with unexpected signal code 5\na.swift:1: Fatal error: Boom\n"
+        began = time.monotonic()
+        self.assertEqual(compare.last_words(text, 1, 0), "a.swift:1: Fatal error: Boom")
+        self.assertLess(time.monotonic() - began, 5)
 
-                with mock.patch.object(compare.subprocess, "run", play), mock.patch.object(compare.check, "run", lambda *a, **o: mock.Mock(stdout="ATests.One/testA\nATests.One/testB\n")):
-                    found = tree.test("head")
-            self.assertEqual(patterns[1:], [r"^(ATests\.One/testA)$"] * 3)
-            self.assertEqual((found["unsteady"], found["failed"]), (["One.testA"], []) if steady else ([], ["One.testA"]), repeats)
-            self.assertEqual(found["passed"], ["One.testA", "One.testB"] if steady else ["One.testB"])
+    def test_a_command_that_takes_too_long_is_stopped(self):
+        self.assertEqual(compare.limited([sys.executable, "-c", "raise SystemExit(3)"], 20), 3)
+        self.assertEqual(compare.limited([sys.executable, "-c", "import time; time.sleep(60)"], 0.5, stderr=compare.subprocess.DEVNULL), compare.TIMED_OUT)
 
 
 if __name__ == "__main__":
