@@ -38,7 +38,7 @@ final class GiftGlassTests: XCTestCase {
     func testGiftGlass() throws {
         let folder = URL(fileURLWithPath: try XCTUnwrap(ProcessInfo.processInfo.environment["GIFT_CASES"]))
         var report: [String] = []
-        for name in ["plain", "moving"] {
+        for name in ["plain", "moving", "moving-body-half", "moving-body-third"] {
             let source = try String(contentsOf: folder.appendingPathComponent("\(name).loom"), encoding: .utf8)
             let document = try LoomCompiler.compile(source, trust: .app)
             if name == "plain" {

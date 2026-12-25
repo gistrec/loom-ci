@@ -162,7 +162,7 @@ def main(folder):
         level = [round((level[2 * y * side + 2 * x] + level[2 * y * side + 2 * x + 1] + level[(2 * y + 1) * side + 2 * x] + level[(2 * y + 1) * side + 2 * x + 1]) / 4) for y in range(side // 2) for x in range(side // 2)]
         left, side = left + side + 2, side // 2
     png(folder / "symbol.png", 118, 64, bytes(atlas))
-    (folder / "media.json").write_text(json.dumps({"symbol": str((folder / "symbol.png").resolve())}))
+    (folder / "media.json").write_text(json.dumps({"symbol": "symbol.png"}))
     cases = [
         drop("rest-day", 7, 30, 2, 12.3, TINTS[1]), drop("rest-night", 7, 30, 2, 12.3, TINTS[1], glow=0.25), drop("behind", 991, 26, 2, 40.1, TINTS[0], z=-80),
         drop("pulled", 55, 30, 2, 3.7, TINTS[2], pulled=(40, -25), z=20), drop("dented", 77, 28, 2, 9.9, TINTS[3], squash=(0.18, -0.1)),
@@ -185,6 +185,10 @@ def main(folder):
         (folder / f"{'night' if night else 'day'}.loom").write_text(shaders + "\n" + scene(night) + "\n")
     for name, glass in (("moving", True), ("plain", False)):
         (folder / f"{name}.loom").write_text(shaders + "\nstate t = 0.0\n" + scene(True, moving=True, glass=glass) + "\n")
+    moving = (folder / "moving.loom").read_text()
+    body = '["shader": "giftDropBody", '
+    for name, scale in (("moving-body-half", 0.5), ("moving-body-third", 0.35)):
+        (folder / f"{name}.loom").write_text(moving.replace(body, body + f'"scale": {scale}, '))
     places = {}
     for scale in (1, 2):
         shown = [(c["name"] + part, c["side"], c, part) for c in cases if c["scale"] == scale for part in ("-body", "-front")]
