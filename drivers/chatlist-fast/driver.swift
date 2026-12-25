@@ -39,7 +39,12 @@ func preludeText() throws -> String {
     }
     let colors = "[" + alphas.map { "color(.background, opacity: \($0))" }.joined(separator: ", ") + "]"
     let stops = "[0.0, " + (0...32).map { String(0.4 + 0.6 * Double($0) / 32) }.joined(separator: ", ") + "]"
-    return whole.replacing("{{barFadeColors}}", with: colors).replacing("{{barFadeStops}}", with: stops)
+    // A search in bytes: `replacing` takes 480 million instructions for this text, in every process.
+    var bytes = Data(whole.utf8)
+    for (mark, value) in [("{{barFadeColors}}", colors), ("{{barFadeStops}}", stops)] {
+        while let place = bytes.range(of: Data(mark.utf8)) { bytes.replaceSubrange(place, with: Data(value.utf8)) }
+    }
+    return String(decoding: bytes, as: UTF8.self)
 }
 
 func libraries() throws -> LoomLibraries {
@@ -441,16 +446,7 @@ func compile(_ name: String) -> () throws -> (Int) throws -> Document {
 
 func look(_ document: Document, _ digest: inout Digest) { for byte in document.encoded() { digest.add(byte) } }
 
-/// The profiles of the base stand in the folder above. Hashes are taken after all counting, so the first of them can keep the files.
-func keepProfiles() {
-    let folder = file("..").path, out = file("../../out").path
-    for name in (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [] where name.hasPrefix("callgrind.base") && !FileManager.default.fileExists(atPath: out + "/" + name) {
-        try? FileManager.default.copyItem(atPath: folder + "/" + name, toPath: out + "/" + name)
-    }
-}
-
 setenv("TZ", "Europe/Moscow", 1)
-if hashing { keepProfiles() }
 
 try count([
     Workload("list-message-moves-up", iterations: 12, play("list-message-moves-up"), digest: look),
