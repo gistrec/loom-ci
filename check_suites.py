@@ -86,21 +86,34 @@ CALLS = "TelegramCallsCore"
 CALL_HEADER = f"packages/{CALLS}/Sources/CCallEngine/include/call_engine.h"
 
 
+# The C type of the stand-in for every return type of the header, and what it gives. A pointer that is never null gets an empty text.
+SAMPLES = r"typedef struct \{\s*uint32_t source;\s*int32_t sampleRate;\s*size_t byteCount;\s*\} CallEngineSamples;"
+RETURNS = {"void": ("void", ""), **dict.fromkeys(("bool", "int64_t", "size_t", "CallEngineID", "CF_RETURNS_RETAINED CFDataRef _Nullable", "CF_RETURNS_RETAINED CVPixelBufferRef _Nullable"), ("long", "return 0;")),
+           "double": ("double", "return 0;"), "const char *_Nonnull": ("const char *", 'return "";'), "CallEngineSamples": ("struct samples", "struct samples none = {0, 0}; return none;")}
+
+
+def stand_in_text(header):
+    """The source of a call engine that does nothing: every function returns zero of its type."""
+    found = {name: kind.strip() for kind, name in re.findall(r"^CALL_ENGINE_API (.*?)\b(call_engine_\w+)\(", header, re.M)}
+    unknown = sorted(set(found.values()) - RETURNS.keys())
+    if not found or unknown or "CallEngineSamples" in found.values() and not re.search(SAMPLES, header):
+        raise SystemExit(f"check: the header of the call engine has no function, or a return type that the stand-in does not know: {', '.join(unknown) or 'CallEngineSamples'}")
+    rows = (f"{RETURNS[kind][0]} {name}(void) {{ {RETURNS[kind][1]} }}\n" for name, kind in sorted(found.items()))
+    return "struct samples { long first, second; };\n" + "".join(rows), len(found)
+
+
 def stand_in_for_calls(tree):
-    """An empty libcall_engine.so, so that the tests of packages that only link the calls can run. Every function returns zero, so no call works.
+    """An empty libcall_engine.so, so that the tests of packages that only link the calls can run. No call works with it.
 
     One library for all sides, made from the header of the base."""
     if tree.git("rev-parse", f"{tree.values['base']}:{CALL_HEADER}") != tree.git("rev-parse", f"{tree.values['head']}:{CALL_HEADER}"):
         raise SystemExit("check: the commit changes the header of the call engine, and one empty library can't stand in for both")
-    names = sorted(set(re.findall(r"^CALL_ENGINE_API .*?\b(call_engine_\w+)\(", tree.git("show", f"{tree.values['base']}:{CALL_HEADER}"), re.M)))
-    if not names:
-        raise SystemExit("check: the header of the call engine names no function")
-    text = "".join(f"long {name}(void) {{ return 0; }}\n" for name in names)
+    text, count = stand_in_text(tree.git("show", f"{tree.values['base']}:{CALL_HEADER}"))
     source = pathlib.Path("call_engine_stand_in.c")
     source.write_text(text)
     folder = check.run(["gcc", "-print-multiarch"]).stdout.strip()
     check.run(["gcc", "-shared", "-fPIC", "-Wl,-soname,libcall_engine.so", "-o", f"/usr/lib/{folder}/libcall_engine.so", str(source)])
-    return {"functions": len(names), "sha256": hashlib.sha256(text.encode()).hexdigest()}
+    return {"functions": count, "sha256": hashlib.sha256(text.encode()).hexdigest()}
 
 
 def linux(part, tree):

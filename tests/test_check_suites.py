@@ -115,12 +115,26 @@ class RunTests(unittest.TestCase):
 
         data = run(True)
         self.assertEqual((data["call_engine_stand_in"]["functions"], data["links_calls"]), (2, {"head": True, "red": True}))
-        self.assertEqual(pathlib.Path("call_engine_stand_in.c").read_text(), "long call_engine_call(void) { return 0; }\nlong call_engine_start(void) { return 0; }\n")
+        self.assertEqual(pathlib.Path("call_engine_stand_in.c").read_text(), "struct samples { long first, second; };\nlong call_engine_call(void) { return 0; }\nvoid call_engine_start(void) {  }\n")
         self.assertEqual(sum("-shared" in command for command in ran), 1)
         self.assertEqual((run(False)["call_engine_stand_in"], sum("-shared" in command for command in ran)), (None, 1))
         for more in ({"package": "TelegramCallsCore"}, {"marks": ("1", "2")}, {"text": "none"}):
             with self.assertRaises(SystemExit, msg=more):
                 run(True, **more)
+
+    def test_the_empty_functions_return_zero_of_their_type(self):
+        samples = "typedef struct {\n    uint32_t source;\n    int32_t sampleRate;\n    size_t byteCount;\n} CallEngineSamples;\n"
+        kinds = {"now": "double ", "next": "CallEngineSamples ", "name": "const char *_Nonnull ", "count": "size_t ", "stop": "void "}
+        text, count = cs.stand_in_text(samples + "".join(f"CALL_ENGINE_API {kind}call_engine_{name}(int a);\n" for name, kind in kinds.items()))
+        self.assertEqual(count, 5)
+        pathlib.Path("lib.c").write_text(text)
+        pathlib.Path("main.c").write_text("struct s { unsigned a; int b; unsigned long c; };\ndouble call_engine_now(void); struct s call_engine_next(void); const char *call_engine_name(void); unsigned long call_engine_count(void); void call_engine_stop(void);\n"
+                                          "int main(void) { struct s s = call_engine_next(); call_engine_stop(); return call_engine_now() != 0 || s.a || s.b || s.c || *call_engine_name() || call_engine_count(); }\n")
+        subprocess.run(["cc", "-o", "probe", "lib.c", "main.c"], check=True, capture_output=True)
+        self.assertEqual(subprocess.run(["./probe"]).returncode, 0)
+        for header in ("", "CALL_ENGINE_API float call_engine_a(int a);", "CALL_ENGINE_API CallEngineSamples call_engine_a(int a);", samples.replace("size_t", "double") + "CALL_ENGINE_API CallEngineSamples call_engine_a(int a);"):
+            with self.assertRaises(SystemExit, msg=header):
+                cs.stand_in_text(header)
 
     def test_a_submodule_that_does_not_arrive_stops_the_run(self):
         values = cs.read_values({**GOOD, "RED_SHA": "c" * 40})
