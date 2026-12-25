@@ -9,6 +9,17 @@ func formatted(_ name: String, _ texts: [String], iterations: Int = 5) -> Worklo
     }
 }
 
+func read(_ name: String, _ texts: [String], iterations: Int = 5) -> Workload {
+    Workload(name, iterations: iterations) {
+        return { _ in texts.map { DialledText("+" + $0) } }
+    } digest: { result, digest in
+        for number in result {
+            digest.add(number?.digits ?? "-")
+            digest.add(number?.extensionDigits ?? "-")
+        }
+    }
+}
+
 let stored = [
     "79991234567", "14155552671", "380501234567", "442079460958", "4915123456789", "971501234567",
     "919876543210", "5511987654321", "77012345678", "989123456789", "33612345678", "905321234567",
@@ -22,6 +33,9 @@ let foreign = ["\u{669}\u{667}\u{661}\u{665}\u{660}\u{661}\u{662}\u{663}\u{664}\
 let long = ["1234567" + String(repeating: " ", count: 240), "14155552671" + String(repeating: "-", count: 230) + "x1"]
 
 let workloads = [
+    read("only the digits of 12 stored numbers", stored),
+    read("only the digits of 12 written numbers", written),
+    read("only the digits of numbers with extensions", extended),
     formatted("12 stored numbers", stored),
     formatted("12 written numbers", written),
     formatted("one Russian number", ["79991234567"], iterations: 20),
@@ -53,10 +67,11 @@ func text(_ random: inout Seeded) -> (input: String, damaged: Bool) {
 try compare(workloads, random: RandomInputs(text) { input, digest in
     digest.add(input)
 } run: { input in
-    PhoneNumber(input)
-} digest: { number, digest in
-    digest.add(number == nil)
-    guard let number else { return }
+    (DialledText("+" + input), PhoneNumber(input))
+} digest: { result, digest in
+    digest.add(result.0?.digits ?? "-")
+    digest.add(result.0?.extensionDigits ?? "-")
+    guard let number = result.1 else { return }
     digest.add(number.callingCode)
     digest.add(number.international)
     digest.add(number.regionCode ?? "-")
