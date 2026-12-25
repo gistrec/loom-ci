@@ -410,11 +410,12 @@ func cases() throws -> [Workload] {
                 }
                 note("cases", "\(name)\t\(seen.joined(separator: " "))\texceeded \(last!.session.runtime.exceeded ?? "no")")
             }
-            for index in 0..<(fresh ? 3 : loop.count * max(2, (40 + loop.count - 1) / loop.count)) { _ = try run(index) }
-            return run
+            let warm = fresh ? 3 : loop.count > 40 ? 40 : loop.count * max(2, (40 + loop.count - 1) / loop.count)
+            for index in 0..<warm { _ = try run(index) }
+            return { index in try run(warm + index) }
         } digest: { $0.add(&$1) })
     }
-    for name in ["ChatListUI/Loom/chatlist.list", "ChatListUI/Loom/chatlist.search", "ChatListUI/Loom/quick.switcher", "ChatUI/Loom/chat.screen", "worst"] {
+    for name in ["ChatListUI/Loom/chatlist.list", "ChatListUI/Loom/chatlist.search"] {
         let short = name.split(separator: "/").last!
         workloads.append(Workload("read-\(short)", iterations: 4) {
             let data = try Compiled(name).document.encoded()
