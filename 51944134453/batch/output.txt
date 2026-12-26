@@ -1,0 +1,8 @@
+shot a-both
+shot b-list
+shot c-locked
+shot d-wrong
+shot e-unlocked
+shot f-restart
+shot g-open
+exit 0
