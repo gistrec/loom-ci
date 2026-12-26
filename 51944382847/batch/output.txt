@@ -1,0 +1,8 @@
+shot a-draft
+shot b-restart
+shot c-draftback
+shot d-ctrlw  *** APP NOT RUNNING
+shot e-voice
+shot f-voice2
+shot g-toggle
+exit 0
