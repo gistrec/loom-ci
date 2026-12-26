@@ -1,0 +1,8 @@
+{"name": "open", "round": 1, "ok": true, "wall": 20.0, "cpu": 12.56, "processes": 1}
+{"name": "minimised", "round": 1, "ok": true, "wall": 20.0, "cpu": 0.05, "processes": 1}
+{"name": "gif-tab", "round": 1, "ok": true, "wall": 20.0, "cpu": 31.1, "processes": 1}
+{"name": "panel-closed", "round": 1, "ok": true, "wall": 20.0, "cpu": 12.2, "processes": 1}
+{"name": "open", "round": 2, "ok": true, "wall": 20.0, "cpu": 12.61, "processes": 1}
+{"name": "minimised", "round": 2, "ok": true, "wall": 20.0, "cpu": 0.05, "processes": 1}
+{"name": "gif-tab", "round": 2, "ok": true, "wall": 20.0, "cpu": 31.38, "processes": 1}
+{"name": "panel-closed", "round": 2, "ok": true, "wall": 20.0, "cpu": 13.04, "processes": 1}

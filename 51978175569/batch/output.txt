@@ -1,0 +1,84 @@
+--- Open the group Message Lab in a new account and wait until it is quiet
+  picture 23-quiet-chat
+Open the group Message Lab in a new account and wait until it is quiet: ok
+--- Processor time at rest, round 1
+rest open 1: 12.56 s of processor in 20.0 s, 1 processes
+    Telegram.bin 12.56
+rest minimised 1: 0.05 s of processor in 20.0 s, 1 processes
+    Telegram.bin 0.05
+XGetWindowProperty[_NET_ACTIVE_WINDOW] failed (code=1)
+rest gif-tab 1: 31.10 s of processor in 20.0 s, 1 processes
+    Telegram.bin 31.10
+  the panel is open: yes
+  GIF 1: 6 different pictures of the area 738,305 114x98
+  GIF 1 plays: yes
+  GIF 2: 6 different pictures of the area 854,305 114x98
+  GIF 2 plays: yes
+  picture 24-tab-round-1
+  the panel is closed: yes
+rest panel-closed 1: 12.20 s of processor in 20.0 s, 1 processes
+    Telegram.bin 12.20
+Processor time at rest, round 1: ok
+--- Processor time at rest, round 2
+rest open 2: 12.61 s of processor in 20.0 s, 1 processes
+    Telegram.bin 12.61
+rest minimised 2: 0.05 s of processor in 20.0 s, 1 processes
+    Telegram.bin 0.05
+XGetWindowProperty[_NET_ACTIVE_WINDOW] failed (code=1)
+rest gif-tab 2: 31.38 s of processor in 20.0 s, 1 processes
+    Telegram.bin 31.38
+  the panel is open: yes
+  GIF 1: 6 different pictures of the area 738,305 114x98
+  GIF 1 plays: yes
+  GIF 2: 6 different pictures of the area 854,305 114x98
+  GIF 2 plays: yes
+  picture 24-tab-round-2
+  the panel is closed: yes
+rest panel-closed 2: 13.04 s of processor in 20.0 s, 1 processes
+    Telegram.bin 13.04
+  picture 25-end
+Processor time at rest, round 2: ok
+[try]   picture 23-quiet-chat
+[try] Open the group Message Lab in a new account and wait until it is quiet: ok
+[try] rest open 1: 12.56 s of processor in 20.0 s, 1 processes
+    Telegram.bin 12.56
+[try] rest minimised 1: 0.05 s of processor in 20.0 s, 1 processes
+    Telegram.bin 0.05
+[try] rest gif-tab 1: 31.10 s of processor in 20.0 s, 1 processes
+    Telegram.bin 31.10
+[try]   the panel is open: yes
+[try]   GIF 1: 6 different pictures of the area 738,305 114x98
+[try]   GIF 1 plays: yes
+[try]   GIF 2: 6 different pictures of the area 854,305 114x98
+[try]   GIF 2 plays: yes
+[try]   picture 24-tab-round-1
+[try]   the panel is closed: yes
+[try] rest panel-closed 1: 12.20 s of processor in 20.0 s, 1 processes
+    Telegram.bin 12.20
+[try] Processor time at rest, round 1: ok
+[try] rest open 2: 12.61 s of processor in 20.0 s, 1 processes
+    Telegram.bin 12.61
+[try] rest minimised 2: 0.05 s of processor in 20.0 s, 1 processes
+    Telegram.bin 0.05
+[try] rest gif-tab 2: 31.38 s of processor in 20.0 s, 1 processes
+    Telegram.bin 31.38
+[try]   the panel is open: yes
+[try]   GIF 1: 6 different pictures of the area 738,305 114x98
+[try]   GIF 1 plays: yes
+[try]   GIF 2: 6 different pictures of the area 854,305 114x98
+[try]   GIF 2 plays: yes
+[try]   picture 24-tab-round-2
+[try]   the panel is closed: yes
+[try] rest panel-closed 2: 13.04 s of processor in 20.0 s, 1 processes
+    Telegram.bin 13.04
+[try]   picture 25-end
+[try] Processor time at rest, round 2: ok
+{"name": "open", "round": 1, "ok": true, "wall": 20.0, "cpu": 12.56, "processes": 1}
+{"name": "minimised", "round": 1, "ok": true, "wall": 20.0, "cpu": 0.05, "processes": 1}
+{"name": "gif-tab", "round": 1, "ok": true, "wall": 20.0, "cpu": 31.1, "processes": 1}
+{"name": "panel-closed", "round": 1, "ok": true, "wall": 20.0, "cpu": 12.2, "processes": 1}
+{"name": "open", "round": 2, "ok": true, "wall": 20.0, "cpu": 12.61, "processes": 1}
+{"name": "minimised", "round": 2, "ok": true, "wall": 20.0, "cpu": 0.05, "processes": 1}
+{"name": "gif-tab", "round": 2, "ok": true, "wall": 20.0, "cpu": 31.38, "processes": 1}
+{"name": "panel-closed", "round": 2, "ok": true, "wall": 20.0, "cpu": 13.04, "processes": 1}
+exit 0
