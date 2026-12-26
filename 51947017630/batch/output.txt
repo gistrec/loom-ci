@@ -1,0 +1,8 @@
+shot a-videocall
+0x01200000  0 41   52   1100 740  950b811c335c Telegram
+0x00600008  0 385  344  512  176  950b811c335c 
+shot b-after
+shot c-contactedit
+shot d-newstory
+0x01200000  0 41   52   1100 740  950b811c335c Telegram
+exit 0
