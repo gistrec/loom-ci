@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Release numbers for the GIF tab of the emoji panel: build the real page on one side, then run both programs in turns on one machine."""
+"""Release numbers for the GIF tab of the emoji panel: build the real page on one side, then run all programs in turns on one machine."""
 import hashlib
+import itertools
 import json
 import os
 import pathlib
 import platform
+import random
 import re
 import shutil
 import statistics
@@ -17,7 +19,7 @@ import check_package as cp
 import check_suites
 
 OUT = pathlib.Path("out").resolve()
-ROUNDS = 8
+ROUNDS = 30
 REPOSITORY, BRANCH, WAIT_SECONDS = "gistrec/loom-ci", "measure-gif-tab", 5400
 FIELDS = ("call", "main", "process")
 
@@ -33,11 +35,12 @@ def build(label):
     tree = check_suites.Tree(values, OUT)
     tree.clone()
     folder = cp.unpack_engine()
-    tree.checkout(label)
+    side = "base" if label == "base" else "head"
+    tree.checkout(side)
     absent = tree.submodules(without=("submodules/tgcalls",))
     if absent:
         raise SystemExit(f"check: submodules can't be fetched: {', '.join(absent)}")
-    known = {"commit": values[label], "telegram_ios": tree.ios(), "stand_in": check_suites.stand_in_for_calls(tree), "native": str(cp.native_engine(folder)), "engine": str(folder)}
+    known = {"commit": values[side], "telegram_ios": tree.ios(), "stand_in": check_suites.stand_in_for_calls(tree), "native": str(cp.native_engine(folder)), "engine": str(folder)}
     pathlib.Path("known.json").write_text(json.dumps(known))
     attempt(label, 1)
 
@@ -119,30 +122,42 @@ def play(label, number):
             "count": {name: len(found["call"]) for name, found in samples.items()}, "made": steps, "seen": re.findall(r"^(?:SEEN|SHOWN) .*$", done.stdout, re.M)}
 
 
+def interval(differences):
+    """The 95 % bootstrap interval of the median."""
+    draw = random.Random(1)
+    found = sorted(statistics.median(draw.choices(differences, k=len(differences))) for _ in range(10000))
+    return found[249], found[9749]
+
+
 def measure():
     for path in pathlib.Path("programs").glob("*.tar.gz"):
         check.run(["tar", "-xzf", str(path), "-C", "programs"])
-    about = {label: json.loads(pathlib.Path(f"programs/program-{label}/about.json").read_text()) for label in ("base", "head")}
-    if about["base"]["driver"] != about["head"]["driver"]:
-        raise SystemExit("check: the two sides were built with different drivers")
-    if [about[label]["commit"] for label in about] != [os.environ["BASE_SHA"], os.environ["HEAD_SHA"]]:
+    commits = {"base": os.environ["BASE_SHA"], "a": os.environ["A_SHA"], "b": os.environ["B_SHA"]}
+    about = {label: json.loads(pathlib.Path(f"programs/program-{label}/about.json").read_text()) for label in commits}
+    if len({about[label]["driver"] for label in commits}) != 1:
+        raise SystemExit("check: the sides were built with different drivers")
+    if {label: about[label]["commit"] for label in commits} != commits:
         raise SystemExit("check: a program is not from its commit")
-    runs = {"base": [], "head": []}
+    cpu = re.search(r"model name\s*: (.*)", pathlib.Path("/proc/cpuinfo").read_text())[1]
+    runs, orders = {label: [] for label in commits}, list(itertools.permutations(commits))
     for number in range(ROUNDS):
-        for label in ("base", "head") if number % 2 == 0 else ("head", "base"):
+        for label in orders[number % len(orders)]:
             runs[label].append(play(label, number))
-    (OUT / "result.json").write_text(json.dumps({"about": about, "machine": platform.platform(), "cpu": re.search(r"model name\s*: (.*)", pathlib.Path("/proc/cpuinfo").read_text())[1], "runs": runs}, indent=1))
+        (OUT / "result.json").write_text(json.dumps({"about": about, "machine": platform.platform(), "cpu": cpu, "runs": runs}, indent=1))
+        print(f"check: round {number + 1} of {ROUNDS}", flush=True)
     maps = [run["made"] for label in runs for run in runs[label]]
     if any(found != maps[0] for found in maps):
-        raise SystemExit(f"check: the steps do not make the same GIFs on both sides: {maps}")
-    cpu = re.search(r"model name\s*: (.*)", pathlib.Path("/proc/cpuinfo").read_text())[1]
-    rows = [f"Base: {os.environ['BASE_SHA']}", f"Head: {os.environ['HEAD_SHA']}", f"Run: https://github.com/{REPOSITORY}/actions/runs/{os.environ['GITHUB_RUN_ID']}", f"Machine: {cpu}, {os.cpu_count()} processors, {platform.platform()}, Release build", ""]
-    rows += [f"{ROUNDS} runs of each side in turns. Microseconds of CPU time for one step: median of the runs' medians (lowest to highest run). A step of scroll or fling moves the list by one row and makes three GIFs.", "", "| Step | Time | Before | After | Change |", "|---|---|---|---|---|"]
-    for name in runs["base"][0]["median"]:
-        for field in FIELDS:
-            before, after = ([run["median"][name][field] for run in runs[label]] for label in ("base", "head"))
-            middle = [statistics.median(values) for values in (before, after)]
-            rows.append(f"| {name} | {field} | " + " | ".join(f"{m:.1f} ({min(v):.1f} to {max(v):.1f})" for m, v in zip(middle, (before, after))) + f" | {(middle[1] / middle[0] - 1) * 100:+.1f} % |")
+        raise SystemExit(f"check: the steps do not make the same GIFs on all sides: {maps}")
+    rows = [f"Base: {commits['base']}", f"A: {commits['a']}", f"B: {commits['b']}", f"Run: https://github.com/{REPOSITORY}/actions/runs/{os.environ['GITHUB_RUN_ID']}", f"Machine: {cpu}, {os.cpu_count()} processors, {platform.platform()}, Release build", "",
+            f"{ROUNDS} rounds, each side runs once in every round, in all orders. Microseconds of CPU time for one step. Difference: median of the paired differences and its 95 % bootstrap interval. A step of scroll or fling moves the list by one row and makes three GIFs."]
+    for variant in ("a", "b"):
+        rows += ["", f"{variant.upper()} against the base", "", "| Step | Time | Before | After | Difference | 95 % interval | Change |", "|---|---|---|---|---|---|---|"]
+        for name in runs["base"][0]["median"]:
+            for field in FIELDS:
+                before, after = ([run["median"][name][field] for run in runs[label]] for label in ("base", variant))
+                differences = [new - old for old, new in zip(before, after)]
+                middle, (low, high) = statistics.median(differences), interval(differences)
+                rows.append(f"| {name} | {field} | {statistics.median(before):.1f} | {statistics.median(after):.1f} | {middle:+.1f} | {low:+.1f} to {high:+.1f} | {middle / statistics.median(before) * 100:+.1f} % |")
     for label in runs:
         rows += ["", f"{label}: samples {runs[label][0]['count']}, steps by the GIFs they made {runs[label][0]['made']}", *dict.fromkeys(line for run in runs[label] for line in run["seen"])]
     text = "\n".join(rows) + "\n"

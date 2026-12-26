@@ -1,6 +1,6 @@
 name: measure-gif-tab
 
-# Release numbers for the GIF tab of the emoji panel, before and after one commit of telegram-macos.
+# Release numbers for the GIF tab of the emoji panel, on one commit of telegram-macos and with each of two variants of a change.
 on:
   workflow_dispatch:
   push:
@@ -13,8 +13,10 @@ permissions:
 
 env:
   ID: measure-gif-tab
-  BASE_SHA: f6902cd7196ace44d39648a397ef03adf4ce961b
-  HEAD_SHA: cdbfb202c61be16bac70cd83d7449bc699707cea
+  BASE_SHA: 9923ed7d14094b6ad8dd75c7ee24d2fbe3d4a33f
+  HEAD_SHA: c83b5bbbd7bced3bfb12da377912a7b75602872f
+  A_SHA: c83b5bbbd7bced3bfb12da377912a7b75602872f
+  B_SHA: 5dcf773a7ad77acb82fd0f3062aa4a23171a71eb
   PACKAGE: AppWiring
   MAC: "false"
 
@@ -45,7 +47,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: [base, head]
+        include:
+          - { side: base, commit: c83b5bbbd7bced3bfb12da377912a7b75602872f }
+          - { side: a, commit: c83b5bbbd7bced3bfb12da377912a7b75602872f }
+          - { side: b, commit: 5dcf773a7ad77acb82fd0f3062aa4a23171a71eb }
+    env:
+      HEAD_SHA: ${{ matrix.commit }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -102,7 +109,7 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
-    timeout-minutes: 60
+    timeout-minutes: 340
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:

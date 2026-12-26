@@ -104,14 +104,14 @@ final class GifTabMeasureTests: WiringTestCase {
             turn(6)
         }
         pass("warm", 0.07)
-        for _ in 0 ..< 3 { pass("scroll", 0.07) }
-        for _ in 0 ..< 8 { pass("fling", 0) }
+        pass("scroll", 0.07)
+        for _ in 0 ..< 3 { pass("fling", 0) }
         rest()
-        for index in 0 ..< 150 {
+        for index in 0 ..< 80 {
             sample("pause", index, { window.isMiniaturized = true }, 0.02)
             sample("resume", index, { window.isMiniaturized = false }, 0.07)
         }
-        for index in 0 ..< 150 {
+        for index in 0 ..< 80 {
             sample("leave", index, { page.view.removeFromSuperview() }, 0.02)
             sample("return", index, { window.root.addSubview(page.view) }, 0.07)
         }
