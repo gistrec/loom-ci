@@ -1,0 +1,7 @@
+{"name": "Start the app with the sample account", "ok": true}
+{"name": "Open the chat with Alice Cooper", "ok": true}
+{"name": "Open the emoji panel and its GIF tab: both GIFs play", "ok": true}
+{"name": "The picture stays inside its cell", "ok": true}
+{"name": "Hold the mouse button on a GIF: the large preview plays", "ok": true}
+{"name": "Send a GIF right after its tab opened", "ok": true}
+{"name": "Open the GIFs of the profile", "ok": false}

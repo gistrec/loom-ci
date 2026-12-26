@@ -1,0 +1,34 @@
+[try]   the window is there: yes
+[try] Start the app with the sample account: ok
+[try]   picture 01-chat
+[try] Open the chat with Alice Cooper: ok
+[try]   picture 02-tab-opens: 3 seconds, ten pictures a second
+[try]   picture 03-gif-tab
+[try]   the panel is open: yes
+[try]   GIF 1: 6 different pictures of the area 738,305 114x98
+[try]   GIF 1 plays: yes
+[try]   GIF 2: 6 different pictures of the area 854,305 114x98
+[try]   GIF 2 plays: yes
+[try] Open the emoji panel and its GIF tab: both GIFs play: ok
+[try]   the panel under the cells: 1 different pictures of the area 738,405 330x240
+[try]   nothing is drawn beside the cells: yes
+[try]   the panel right of the cells: 1 different pictures of the area 972,305 100x98
+[try]   nothing is drawn right of the cells: yes
+[try] The picture stays inside its cell: ok
+[try]   picture 14-preview: 6 seconds, ten pictures a second
+[try]   picture 15-preview-closed
+[try]   the panel is open: yes
+[try]   GIF 1: 6 different pictures of the area 738,305 114x98
+[try]   GIF 1 plays: yes
+[try]   GIF 2: 6 different pictures of the area 854,305 114x98
+[try]   GIF 2 plays: yes
+[try] Hold the mouse button on a GIF: the large preview plays: ok
+[try]   picture 19-flight-early: 4 seconds, ten pictures a second
+[try]   picture 20-sent-early
+[try]   the panel is closed: yes
+[try] Send a GIF right after its tab opened: ok
+[try]   picture 21-profile
+[try]   picture 22-profile-gifs
+[try]   the first GIF of the grid: 1 different pictures of the area 456,554 80x80
+[try]   the first GIF plays: NO
+[try] Open the GIFs of the profile: failed
