@@ -450,6 +450,8 @@ def run_suite(tree, label, build_flags=(), environment=None, repeat=False):
     """Build a package with its tests and run every test target in a process of its own. With `repeat`, a target that goes wrong runs twice."""
     scratch = pathlib.Path(f"build-{label}").resolve()
     place = ["--package-path", str(tree.package), "--scratch-path", str(scratch), *build_flags]
+    if os.environ.get("ID", "").endswith("-lean"):
+        place += ["--disable-index-store", "-Xswiftc", "-gnone"]
     environment = {**os.environ, **(environment or {})}
     log = tree.out / f"{label}-build.log"
     began = time.time()
