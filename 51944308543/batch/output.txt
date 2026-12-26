@@ -1,0 +1,6 @@
+shot a-video
+shot b-hover
+shot c-editor
+shot d-esc
+shot e-sent
+exit 0
