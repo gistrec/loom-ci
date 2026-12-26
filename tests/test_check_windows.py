@@ -1,3 +1,4 @@
+import json
 import os
 import pathlib
 import re
@@ -85,24 +86,91 @@ class FaultTests(Case):
         self.assertEqual(windows.FAULTS, [])
 
 
-class EngineCommitTests(unittest.TestCase):
-    def fetch(self, ios):
-        with tempfile.TemporaryDirectory() as folder:
-            target = pathlib.Path(folder) / "output"
-            values = {"REPO": "TelegramMessenger/telegram-macos", "COMMIT": "a" * 40, "IOS": ios, "SWIFT": "6.4.4", "GITHUB_OUTPUT": str(target)}
-            answers = lambda command, cwd=None: "b" * 40 + "\trefs/heads/loom-macos-pin" if "ls-remote" in command else "c" * 40
-            with patch.dict(os.environ, values), patch.object(windows, "ROOT", pathlib.Path(folder) / "t"), patch.object(windows, "run"), patch.object(windows, "output", answers):
-                windows.fetch()
-            return target.read_text()
+class LinkTests(Case):
+    """Links of the packages into telegram-ios."""
 
-    def test_a_given_commit_wins_over_the_branch(self):
-        self.assertIn("ios=" + "d" * 40, self.fetch("d" * 40))
-        self.assertIn("windows-engine-1-" + "d" * 12, self.fetch("d" * 40))
-        self.assertIn("ios=" + "b" * 40, self.fetch(""))
+    def setUp(self):
+        super().setUp()
+        self.root = self.log.parent / "t"
+        self.git = lambda *words, cwd=None: subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@b", *words], cwd=cwd or self.root, check=True, capture_output=True, text=True).stdout.strip()
+        self.ios = self.log.parent / "ios"
+        for folder in (self.root, self.ios):
+            folder.mkdir()
+            self.git("init", "-q", cwd=folder)
+        for name in ("MediaPlayer/Sources/Tap.swift", "MediaPlayer/Sources/More.swift", "Orbit/Orbit.swift", "Unused/A.swift"):
+            path = self.ios / "submodules" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("let a = 1\n")
+        self.git("add", "-A", cwd=self.ios)
+        self.git("commit", "-q", "-m", "ios", cwd=self.ios)
+        self.git("config", "uploadpack.allowAnySHA1InWant", "true", cwd=self.ios)
+        self.tip = self.git("rev-parse", "HEAD", cwd=self.ios)
+        for path, text in (("packages/Media/Package.swift", '.package(path: "../Theme")\n'), ("packages/Theme/Package.swift", "// none\n"), ("packages/Other/Package.swift", "// none\n")):
+            (self.root / path).parent.mkdir(parents=True)
+            (self.root / path).write_text(text)
+        self.link("packages/Media/Sources/Tap.swift", "../../../submodules/telegram-ios/submodules/MediaPlayer/Sources/Tap.swift")
+        self.link("packages/Media/Sources/Orbit", "../../../submodules/telegram-ios/submodules/Orbit")
+        self.link("packages/Theme/Color.swift", "Package.swift")
+        self.commit()
+        for name, value in (("ROOT", self.root), ("W", self.log.parent), ("OUT", self.log.parent), ("IOS_URL", str(self.ios)), ("IOS_FOLDERS", ["submodules/Orbit"])):
+            patcher = patch.object(windows, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
-    def test_a_branch_name_is_refused(self):
-        with self.assertRaises(SystemExit):
-            self.fetch("loom-macos-pin")
+    def link(self, path, target):
+        (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / path).symlink_to(target)
+
+    def commit(self, pinned=None):
+        self.git("add", "-A")
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{pinned or 'a' * 40},submodules/telegram-ios")
+        self.git("commit", "-q", "--allow-empty", "-m", "macos")
+
+    def test_the_folders_of_links_are_there(self):
+        self.assertEqual(len(windows.broken_links("Media")), 2)
+        with patch.dict(os.environ, {"IOS": self.tip}):
+            windows.ios_folders()
+        self.assertEqual(windows.broken_links("Media"), [])
+        self.assertEqual((self.root / "packages/Media/Sources/Tap.swift").read_text(), "let a = 1\n")
+        self.assertTrue((self.root / "packages/Media/Sources/Orbit/Orbit.swift").exists())
+        self.assertFalse((self.root / "submodules/telegram-ios/submodules/Unused").exists())
+        self.assertEqual(self.git("status", "--porcelain", "--", "packages"), "")
+
+    def test_a_link_that_leads_nowhere_fails_the_run(self):
+        with patch.dict(os.environ, {"IOS": self.tip, "PACKAGES": "Theme", "COMMIT": "c"}):
+            windows.ios_folders()
+            self.link("packages/Theme/Gone.swift", "../../submodules/telegram-ios/submodules/Gone.swift")
+            self.commit()
+            (self.root / "tools").mkdir()
+            (self.root / "tools/lint-linux.baseline.json").write_text('{"modules": {}}')
+            self.assertEqual(windows.broken_links("Other"), [])
+            for package in ("Theme", "Media"):
+                self.assertEqual(windows.broken_links(package), ["broken link: packages/Theme/Gone.swift -> submodules/telegram-ios/submodules/Gone.swift"])
+            with patch.object(windows, "ios_folders"), patch.object(windows, "output", lambda command, cwd=None, real=windows.output: "6.4" if command[0] == "swift" else real(command, cwd)), patch.object(windows, "swift") as swift, self.assertRaisesRegex(SystemExit, "proves nothing.*Gone"):
+                windows.check_all()
+            swift.assert_not_called()
+        result = json.loads((self.log.parent / "Theme.json").read_text())
+        self.assertEqual((result["whole"], result["tests_compile"], len(result["faults"])), (None, None, 1))
+
+    def test_a_warning_of_swiftpm_is_a_fault_even_when_the_build_passes(self):
+        self.swift((0, "warning: 'media': ignoring broken symlink D:\\w\\t\\packages\\Media\\Sources\\Tap.swift"), (0, "warning: 'media': ignoring broken symlink D:\\w\\t\\packages\\Media\\Sources\\Tap.swift"))
+        windows.build("Media", self.log)
+        windows.build("Media", self.log)
+        self.assertEqual(len(windows.FAULTS), 1)
+        self.assertTrue(windows.FAULTS[0].startswith("broken link: "))
+
+    def test_the_commit_is_the_one_of_the_linux_checks(self):
+        places = (patch.object(windows, "W", self.log.parent / name) for name in ("one", "two", "three"))
+        with next(places), patch.object(windows.native, "IOS_SUBSTITUTE", self.tip):
+            self.assertEqual(windows.ios_commit(), self.tip)
+        self.git("commit", "-q", "--allow-empty", "-m", "newer", cwd=self.ios)
+        pinned = self.git("rev-parse", "HEAD", cwd=self.ios)
+        self.commit(pinned)
+        with next(places), patch.object(windows.native, "IOS_SUBSTITUTE", self.tip):
+            self.assertEqual(windows.ios_commit(), pinned)
+        # Without an answer nobody knows whether the pinned commit is public.
+        with next(places), patch.object(windows, "IOS_URL", str(self.log.parent / "nothing")), patch.object(windows.time, "sleep"), self.assertRaisesRegex(SystemExit, "did not say"):
+            windows.ios_commit()
 
 
 class FailedTwiceTests(Case):

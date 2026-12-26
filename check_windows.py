@@ -11,6 +11,7 @@ summary   turns the results of all shards into one table; with STRICT=true exits
 import json
 import os
 import pathlib
+import posixpath
 import re
 import shutil
 import subprocess
@@ -18,6 +19,7 @@ import sys
 import time
 import xml.etree.ElementTree as ElementTree
 
+import native
 from check import ANSI, SWIFT_TESTING, XCTEST, parse_tests
 
 GROUPS = {
@@ -41,9 +43,9 @@ GROUPS = {
     "assistant": "AIAssistantUI AssistantStudio TelegramCoreBackend",
 }
 SUBMODULES = ["packages/Loom", "submodules/libprisma", "third-party/twidget", "third-party/widget-sandbox", "submodules/tinyasr", "tools/agent-harness"]
-IOS_URL = "https://github.com/TelegramMessenger/Telegram-iOS.git"
+IOS_URL = native.IOS_URL
 IOS_BRANCH = "loom-macos-pin"
-# The few folders of telegram-ios that portable manifests name directly; the rest comes from the staged engine.
+# Folders of telegram-ios that portable manifests name directly. linked_folders adds those that links of the packages point to; the rest comes from the staged engine.
 IOS_FOLDERS = ["submodules/Utils/RangeSet", "submodules/TelegramUI/Components/PeerInfo/ProfileMusicAnalysis"]
 TESTS = ["-Xcxx", "-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"]
 if os.environ.get("NATIVE") == "true":  # PortablePOSIX of the staged engine uses pc_random without naming the library that has it
@@ -104,13 +106,56 @@ def fetch():
     run(["git", "fetch", "--quiet", "--depth", "1", "origin", commit], ROOT, 4)
     run(["git", "checkout", "--quiet", "--detach", commit], ROOT)
     run(["git", "submodule", "update", "--init", "--depth", "1", "--", *SUBMODULES], ROOT, 4)
-    # The branch moves, so the engine job picks the commit and hands it to the jobs after it.
-    ios = os.environ.get("IOS") or output(["git", "ls-remote", IOS_URL, "refs/heads/" + IOS_BRANCH]).split()[0]
-    if not re.fullmatch(r"[0-9a-f]{40}", ios):
-        raise SystemExit("check_windows: ios is not the full hash of a commit")
+    # The engine job picks the commit and hands it to the jobs after it.
+    ios = os.environ.get("IOS") or ios_commit()
     tree = output(["git", "rev-parse", "HEAD:" + stage()[0].rsplit("/", 1)[0]], ROOT)
     with open(os.environ["GITHUB_OUTPUT"], "a") as file:
         file.write(f"key=windows-engine-1-{ios[:12]}-{tree[:12]}-{os.environ['SWIFT']}\nios={ios}\n")
+
+
+def ios_commit():
+    """The commit of telegram-ios that the Linux checks take too: the pinned one when it is public, otherwise the substitute."""
+    pinned = output(["git", "rev-parse", "HEAD:" + native.IOS], ROOT)
+    # In a repository of its own, because the filter stays in the settings of the one that fetches.
+    asked = W / "ios-commit"
+    run(["git", "init", "--quiet", "--bare", str(asked)])
+    run(["git", "remote", "add", "origin", IOS_URL], asked)
+    for commit in (pinned, native.IOS_SUBSTITUTE):
+        for attempt in range(4):
+            done = subprocess.run(["git", "fetch", "--quiet", "--depth", "1", "--filter=tree:0", "origin", commit], cwd=asked, stderr=subprocess.PIPE, text=True)
+            if not done.returncode:
+                return commit
+            print(done.stderr, flush=True)
+            if "not our ref" in done.stderr:
+                break
+            time.sleep(10 * (attempt + 1))
+        else:
+            raise SystemExit("check_windows: GitHub did not say whether it has a commit of telegram-ios")
+    raise SystemExit("check_windows: neither the pinned telegram-ios commit nor the substitute can be fetched")
+
+
+def links():
+    """Every link in the packages: {its path: the path it points to}, both from the root of telegram-macos."""
+    rows = [row.split("\t", 1) for row in output(["git", "ls-files", "-s", "-z", "--", "packages"], ROOT).split("\0") if row.startswith("120000 ")]
+    return {path: posixpath.normpath(posixpath.join(posixpath.dirname(path), output(["git", "cat-file", "blob", head.split()[1]], ROOT))) for head, path in rows}
+
+
+def linked_folders(found):
+    """The folders inside telegram-ios that these links need."""
+    inside = [target[len(native.IOS) + 1:] for target in found.values() if target.startswith(native.IOS + "/")]
+    return sorted({posixpath.dirname(target) if posixpath.splitext(target)[1] else target for target in inside})
+
+
+def broken_links(package):
+    """Links of a package, or of one that it reaches through its manifest, that lead nowhere. SwiftPM leaves such a file out and only warns, so the build then fails in a file that has no fault."""
+    reached, pending = set(), [package]
+    while pending:
+        name = pending.pop()
+        manifest = ROOT / "packages" / name / "Package.swift"
+        if name not in reached and manifest.exists():
+            reached.add(name)
+            pending += re.findall(r'"\.\./(\w+)"', manifest.read_text(encoding="utf-8"))
+    return [f"broken link: {path} -> {target}" for path, target in sorted(links().items()) if path.split("/")[1] in reached and not (ROOT / target).exists()]
 
 
 def stage():
@@ -126,9 +171,16 @@ def ios_folders():
         ios.rmdir()
     run(["git", "init", "--quiet", str(ios)])
     run(["git", "remote", "add", "origin", IOS_URL], ios)
-    run(["git", "sparse-checkout", "set", *IOS_FOLDERS], ios)
+    found = links()
+    run(["git", "sparse-checkout", "set", *IOS_FOLDERS, *linked_folders(found)], ios)
     run(["git", "fetch", "--quiet", "--depth", "1", "--filter=blob:none", "origin", os.environ["IOS"]], ios, 4)
     run(["git", "checkout", "--quiet", "--detach", os.environ["IOS"]], ios, 3)
+    # Windows has links to files and links to folders, and Git could not know which one while the target was missing.
+    again = [path for path, target in found.items() if target.startswith(native.IOS + "/")]
+    for path in again:
+        (ROOT / path).unlink()
+    if again:
+        run(["git", "checkout", "--quiet", "--", *again], ROOT)
 
 
 def engine():
@@ -136,6 +188,7 @@ def engine():
     if ios.is_dir():
         ios.rmdir()
     run(["git", "clone", "--quiet", "--filter=blob:none", "--single-branch", "--branch", IOS_BRANCH, IOS_URL, str(ios)], tries=2)
+    run(["git", "fetch", "--quiet", "--filter=blob:none", "origin", os.environ["IOS"]], ios, 4)
     run(["git", "checkout", "--quiet", "--detach", os.environ["IOS"]], ios)
     run(["git", "submodule", "update", "--init", "--", "third-party/mtproto-engine"], ios, 3)
     folder = W / "e"
@@ -201,6 +254,9 @@ def swift(package, log, *arguments, limit=5400):
     print("+", *command, flush=True)
     code, text = execute(command, log, limit)
     note(" ".join(["swift", *arguments])[:200], code, text, limit)
+    for line in text.splitlines():
+        if "broken symlink" in line and (fault := f"broken link: {line.strip()[:300]}") not in FAULTS:
+            FAULTS.append(fault)
     return code, text
 
 
@@ -410,6 +466,10 @@ def check(package):
     began, log = time.time(), OUT / f"{package}.log"
     recorded = json.loads((ROOT / "tools/lint-linux.baseline.json").read_text(encoding="utf-8"))["modules"].get(package, [])
     result = {"package": package, "commit": os.environ.get("COMMIT"), "ios": os.environ.get("IOS"), "recorded": recorded, "manifest": True, "whole": False, "tests_compile": False, "errors": [], "failed_targets": {}, "faults": FAULTS}
+    FAULTS.extend(broken_links(package))
+    if FAULTS:
+        log.write_text("\n".join(FAULTS), encoding="utf-8")
+        return {**result, "whole": None, "tests_compile": None, "seconds": 0}
     describe = ["swift", "package", "--package-path", str(ROOT / "packages" / package), "--scratch-path", str(W / "b"), "describe", "--type", "json"]
     try:
         done = subprocess.run(describe, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=1800)
@@ -465,6 +525,7 @@ def check_all():
     OUT.mkdir(exist_ok=True)
     ios_folders()
     print(output(["swift", "--version"]), flush=True)
+    broken = []
     for package in os.environ["PACKAGES"].split():
         print(f"::group::{package}", flush=True)
         result = check(package)
@@ -478,6 +539,9 @@ def check_all():
         for state in ("crashed", "failed", "not_run"):
             for name in result.get("tests", {}).get(state, [])[:20]:
                 print("   ", state, name, flush=True)
+        broken += [fault for fault in result["faults"] if fault.startswith("broken link")]
+    if broken:
+        raise SystemExit("check_windows: this run proves nothing, a link of a package leads nowhere: " + "; ".join(broken[:5]))
 
 
 def row(result):
@@ -485,7 +549,7 @@ def row(result):
     counts = " | ".join(str(len(done[state])) for state in ("passed", "failed", "skipped")) if done else "- | - | -"
     if done and done.get("isolated"):
         counts = f"{len(done['passed'])} | {len(done['failed'])}, {len(done['crashed'])} crashed, {len(done['not_run'])} not run | {len(done['skipped'])}"
-    built = "manifest fails" if not result["manifest"] else "yes" if result["whole"] else "no"
+    built = "manifest fails" if not result["manifest"] else "yes" if result["whole"] else "not tried" if result["whole"] is None else "no"
     compiled = "none" if not result.get("test_targets") else "yes" if result["tests_compile"] else "partly" if result.get("partial") else "no"
     first = (result["errors"] or [""])[0].replace("|", "\\|")
     return f"| {result['package']} | {built} | {compiled} | {counts} | {', '.join(result.get('not_in_graph', []))} | {result['seconds']} | {first} |"

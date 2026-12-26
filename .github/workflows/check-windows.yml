@@ -13,9 +13,6 @@ on:
       commit:
         description: Full hash of a telegram-macos commit
         required: true
-      ios:
-        description: Full hash of a commit of loom-macos-pin in Telegram-iOS, empty for its newest one
-        default: ""
       packages:
         description: Package names separated by spaces, empty for every package of tools/lint-linux.baseline.json
         default: ""
@@ -53,7 +50,7 @@ on:
   # A workflow outside the default branch can only be started by hand once it has run. This push does that with four packages.
   push:
     branches: [check-windows]
-    paths: [.github/workflows/check-windows.yml, check_windows.py, check_modules.py]
+    paths: [.github/workflows/check-windows.yml, check_windows.py, check_modules.py, native.py]
 
 permissions:
   contents: read
@@ -95,8 +92,6 @@ jobs:
           persist-credentials: false
       - run: echo "W=${GITHUB_WORKSPACE:0:2}/w" >> "$GITHUB_ENV"
       - id: fetch
-        env:
-          IOS: ${{ inputs.ios }}
         run: python check_windows.py fetch
       - id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
