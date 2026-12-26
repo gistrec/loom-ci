@@ -31,9 +31,13 @@ func isPlainEmoji(_ scalar: Unicode.Scalar) -> Bool {
 }
 
 func isColoured(_ bytes: [UInt8]) -> Bool {
-    stride(from: 0, to: bytes.count, by: 4).contains { start in
-        bytes[start + 3] > 200 && (bytes[start] != bytes[start + 1] || bytes[start + 1] != bytes[start + 2])
+    var start = 0
+    while start + 3 < bytes.count {
+        let red: UInt8 = bytes[start], green: UInt8 = bytes[start + 1], blue: UInt8 = bytes[start + 2]
+        if bytes[start + 3] > 200, red != green || green != blue { return true }
+        start += 4
     }
+    return false
 }
 
 let known = (UInt32(0x1F300) ... 0x1F9FF).compactMap { Unicode.Scalar($0) }.filter(isPlainEmoji).map { String($0) }
