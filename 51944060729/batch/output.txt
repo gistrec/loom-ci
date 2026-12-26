@@ -1,0 +1,11 @@
+shot a-newcall
+shot b-callsettings
+shot c-callmenu
+0x01200000  0 41   52   1100 740  57f84b87bdbc Telegram
+shot d-add
+shot e-mute
+shot f-ended
+0x01200000  0 41   52   1100 740  57f84b87bdbc Telegram
+shot g-video
+0x01200000  0 41   52   1100 740  57f84b87bdbc Telegram
+exit 0
