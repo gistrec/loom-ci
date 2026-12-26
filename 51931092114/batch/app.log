@@ -1,0 +1,3 @@
+=== start r 
+The system keyring can't keep the key of the databases, so /tmp/roots/r holds it unprotected
+2026-12-26 09:58:30.173 Telegram.bin[238:4a94d6c0] OfflineAccountSeed: switched to the offline account
