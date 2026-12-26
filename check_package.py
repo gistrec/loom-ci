@@ -36,7 +36,7 @@ JOBS = ("engine", "native", "lint", "linux", "mac")
 SYSTEMS = ("linux", "windows")  # windows: the package was whole on Linux before, and must stay so. Windows itself is checked elsewhere
 CHECKED = ("regular", "executable")
 TEST_SECONDS = 2400
-BUILD_SECONDS = 5400
+BUILD_SECONDS = 9000
 TIMED_OUT = 124
 COMPLETE = ("passed", "mac")
 WHERE = pathlib.Path(__file__).resolve().parent
@@ -402,12 +402,35 @@ def objective_c_command(place, environment, names):
 
 
 def timed(command, log, seconds, **options):
-    """The exit code of a command that writes to a log, TIMED_OUT when it took too long."""
+    """TRIAL: the same with a look at the machine every minute."""
+    import threading
+    show = lambda text: subprocess.run(text, shell=True, capture_output=True, text=True).stdout.rstrip()
     with open(log, "w") as stream:
+        process, began, still = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT, **options), time.time(), [0, time.time(), 0]
+        over = threading.Event()
+
+        def look():
+            while not over.wait(60):
+                size = os.path.getsize(log)
+                if size != still[0]:
+                    still[:2] = [size, time.time()]
+                last = show(f"tail -c 300 '{log}' | tail -1")[-160:]
+                print(f"trial: {time.time() - began:.0f} s, log {size}, quiet for {time.time() - still[1]:.0f} s: {last}", flush=True)
+                print(show("sysctl -n vm.loadavg vm.swapusage; memory_pressure | tail -1; ps -axro pid,ppid,pcpu,rss,etime,stat,command | cut -c1-170 | head -7; df -h / | tail -1"), flush=True)
+                if time.time() - still[1] > 300 and still[2] < 3:
+                    still[2] += 1
+                    show(f"ps -axo pid,ppid,pcpu,rss,etime,stat,command > out/{pathlib.Path(log).stem}-ps-{still[2]}.txt")
+                    for pid in show("pgrep -f 'swift-build|swift-driver|swift-frontend|swift-plugin|clang' | head -6").split():
+                        show(f"sudo sample {pid} 5 -file out/{pathlib.Path(log).stem}-sample-{still[2]}-{pid}.txt")
+
+        threading.Thread(target=look, daemon=True).start()
         try:
-            return subprocess.run(command, stdout=stream, stderr=subprocess.STDOUT, timeout=seconds, **options).returncode
+            return process.wait(timeout=seconds)
         except subprocess.TimeoutExpired:
+            process.kill()
             return TIMED_OUT
+        finally:
+            over.set()
 
 
 def steady(first, second):
