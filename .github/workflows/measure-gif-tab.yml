@@ -1,6 +1,6 @@
 name: measure-gif-tab
 
-# Release numbers for scrolling the GIF tab of the emoji panel, before and after one commit of telegram-macos.
+# Release numbers for the GIF tab of the emoji panel, before and after one commit of telegram-macos.
 on:
   workflow_dispatch:
   push:

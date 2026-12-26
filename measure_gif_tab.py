@@ -102,14 +102,15 @@ def play(label, number):
     if done.returncode or "\nDONE" not in done.stdout:
         raise SystemExit(f"check: the {label} exited {done.returncode}\n{done.stdout[-5000:]}")
     samples = {}
-    steps = {}
-    for match in re.finditer(r"SAMPLE (\w+) made=(\d+) call=(\S+) main=(\S+) process=(\S+)", done.stdout):
-        moves = match[1] in ("scroll", "fling")
-        if moves:
-            made = steps.setdefault(match[1], {})
-            made[match[2]] = made.get(match[2], 0) + 1
-        if moves and match[2] != "3":
-            continue  # near the ends of the list, where a step makes no row
+    # Looking at the layers makes layers for plain views, so the driver first measures and then repeats the same steps to see what each one makes.
+    made, steps = {}, {}
+    for match in re.finditer(r"MADE (\w+) step=(\d+) gifs=(\d+)", done.stdout):
+        made[match[1], match[2]] = match[3]
+        found = steps.setdefault(match[1], {})
+        found[match[3]] = found.get(match[3], 0) + 1
+    for match in re.finditer(r"SAMPLE (\w+) step=(\d+) call=(\S+) main=(\S+) process=(\S+)", done.stdout):
+        if match[1] == "warm" or match[1] in ("scroll", "fling") and made.get((match[1], match[2])) != "3":
+            continue  # near the ends of the list a step makes no row
         for field, value in zip(FIELDS, match.groups()[2:]):
             samples.setdefault(match[1], {}).setdefault(field, []).append(float(value))
     if any(name not in samples for name in ("scroll", "fling", "pause", "resume", "leave", "return")):

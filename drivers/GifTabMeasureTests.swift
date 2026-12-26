@@ -77,55 +77,74 @@ final class GifTabMeasureTests: WiringTestCase {
         let view = try XCTUnwrap(page.loomView), grid = try XCTUnwrap(view.element(id: "grid")), row = CGFloat(101)
         let steps = Int((grid.contentSize.height - grid.frame.height) / row)
         XCTAssertGreaterThan(steps, 100)
-        let still = shown(in: view)
-        print("SHOWN pictures=\(still.pictures.count) players=\(still.players) steps=\(steps) scale=\(scale)")
+        let order = Array(1 ... steps) + (0 ..< steps).reversed()
 
-        func sample(_ name: String, _ work: () -> Void, _ wait: Double, made: () -> Int = { 0 }) {
+        func sample(_ name: String, _ index: Int, _ work: () -> Void, _ wait: Double) {
             let all = cpu(CLOCK_PROCESS_CPUTIME_ID), main = cpu(CLOCK_THREAD_CPUTIME_ID)
             work()
             let call = cpu(CLOCK_THREAD_CPUTIME_ID)
             turn(wait)
             let mainEnd = cpu(CLOCK_THREAD_CPUTIME_ID), allEnd = cpu(CLOCK_PROCESS_CPUTIME_ID)
-            print("SAMPLE \(name) made=\(made()) call=\(call - main) main=\(mainEnd - main) process=\(allEnd - all)")
+            print("SAMPLE \(name) step=\(index) call=\(call - main) main=\(mainEnd - main) process=\(allEnd - all)")
         }
-        func pass(_ name: String, _ wait: Double, measured: Bool = true) {
-            var before = shown(in: view), least = (Int.max, Int.max), most = (0, 0)
-            for step in Array(1 ... steps) + (0 ..< steps).reversed() {
+        func move(to step: Int) { _ = view.scroll(id: "grid", toOffset: CGFloat(step) * row, animated: false) }
+        func pass(_ name: String, _ wait: Double) {
+            for (index, step) in order.enumerated() {
                 keepThumbnails(around: step)
-                let move = { _ = view.scroll(id: "grid", toOffset: CGFloat(step) * row, animated: false) }
-                func made() -> Int {
-                    let now = shown(in: view), new = now.pictures.subtracting(before.pictures).count
-                    least = (min(least.0, now.pictures.count), min(least.1, now.players))
-                    most = (max(most.0, now.pictures.count), max(most.1, now.players))
-                    before = now
-                    return new
-                }
-                if measured { sample(name, move, wait, made: made) } else { move(); turn(wait); _ = made() }
+                sample(name, index, { move(to: step) }, wait)
+            }
+        }
+        func rest() {
+            move(to: 0)
+            keepThumbnails(around: 0)
+            turn(6)
+        }
+        pass("warm", 0.07)
+        for _ in 0 ..< 3 { pass("scroll", 0.07) }
+        for _ in 0 ..< 8 { pass("fling", 0) }
+        rest()
+        for index in 0 ..< 150 {
+            sample("pause", index, { window.isMiniaturized = true }, 0.02)
+            sample("resume", index, { window.isMiniaturized = false }, 0.07)
+        }
+        for index in 0 ..< 150 {
+            sample("leave", index, { page.view.removeFromSuperview() }, 0.02)
+            sample("return", index, { window.root.addSubview(page.view) }, 0.07)
+        }
+
+        func look(_ name: String) -> Shown {
+            let now = shown(in: view)
+            print("SEEN \(name) pictures=\(now.pictures.count) players=\(now.players)")
+            return now
+        }
+        let playing = look("return")
+        XCTAssertGreaterThan(playing.pictures.count, 0)
+        XCTAssertGreaterThan(playing.players, 0)
+        window.isMiniaturized = true
+        turn(0.02)
+        _ = look("pause")
+        window.isMiniaturized = false
+        turn(0.07)
+        _ = look("resume")
+        page.view.removeFromSuperview()
+        turn(0.02)
+        XCTAssertEqual(look("leave").players, 0)
+        window.root.addSubview(page.view)
+        rest()
+        for (name, wait) in [("scroll", 0.07), ("fling", 0)] {
+            var before = shown(in: view), least = (Int.max, Int.max), most = (0, 0)
+            for (index, step) in order.enumerated() {
+                keepThumbnails(around: step)
+                move(to: step)
+                turn(wait)
+                let now = shown(in: view)
+                print("MADE \(name) step=\(index) gifs=\(now.pictures.subtracting(before.pictures).count)")
+                least = (min(least.0, now.pictures.count), min(least.1, now.players))
+                most = (max(most.0, now.pictures.count), max(most.1, now.players))
+                before = now
             }
             print("SEEN \(name) pictures=\(least.0)...\(most.0) players=\(least.1)...\(most.1)")
         }
-        pass("scroll", 0.07, measured: false)
-        for _ in 0 ..< 3 { pass("scroll", 0.07) }
-        for _ in 0 ..< 8 { pass("fling", 0) }
-        _ = view.scroll(id: "grid", toOffset: 0, animated: false)
-        keepThumbnails(around: 0)
-        turn(6)
-        let playing = shown(in: view)
-        print("SEEN rest pictures=\(playing.pictures.count) players=\(playing.players)")
-        XCTAssertGreaterThan(playing.pictures.count, 0)
-        XCTAssertGreaterThan(playing.players, 0)
-        for _ in 0 ..< 60 {
-            sample("pause", { window.isMiniaturized = true }, 0.02)
-            sample("resume", { window.isMiniaturized = false }, 0.07)
-        }
-        var gone = 0
-        for _ in 0 ..< 60 {
-            sample("leave", { page.view.removeFromSuperview() }, 0.02)
-            gone = shown(in: view).players
-            sample("return", { window.root.addSubview(page.view) }, 0.07)
-        }
-        print("SEEN leave players=\(gone)")
-        print("SEEN return players=\(shown(in: view).players)")
         page.view.removeFromSuperview()
         print("DONE")
     }
