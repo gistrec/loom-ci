@@ -1,0 +1,55 @@
+--- Start the app with the sample account
+18874368
+  the window is there: yes
+Start the app with the sample account: ok
+--- Open the group Message Lab
+  picture 01-message-lab
+Open the group Message Lab: ok
+--- Look at the two reactions under the last message
+import-im6.q16: unrecognized option `-scale' @ error/import.c/ImportImageCommand/1176.
+  picture 02-reactions, four times larger
+  the place of the first emoji: 2 colours in the area 500,677 22x20
+  the first reaction shows an emoji: NO
+  the place of the second emoji: 1 colours in the area 576,677 20x20
+  the second reaction shows an emoji: NO
+Look at the two reactions under the last message: failed
+--- Click the first reaction to add my own
+  picture 03-clicked
+import-im6.q16: unrecognized option `-scale' @ error/import.c/ImportImageCommand/1176.
+  picture 04-clicked, four times larger
+Click the first reaction to add my own: ok
+--- Switch to another chat and back
+  picture 05-back
+import-im6.q16: unrecognized option `-scale' @ error/import.c/ImportImageCommand/1176.
+  picture 06-back, four times larger
+Switch to another chat and back: ok
+--- Scroll to the first messages and rest the pointer on a link
+  picture 07-first-messages
+Scroll to the first messages and rest the pointer on a link: ok
+--- Use the night theme
+  picture 08-night
+import-im6.q16: unrecognized option `-scale' @ error/import.c/ImportImageCommand/1176.
+  picture 09-night, four times larger
+Use the night theme: ok
+[try]   the window is there: yes
+[try] Start the app with the sample account: ok
+[try]   picture 01-message-lab
+[try] Open the group Message Lab: ok
+[try]   picture 02-reactions, four times larger
+[try]   the place of the first emoji: 2 colours in the area 500,677 22x20
+[try]   the first reaction shows an emoji: NO
+[try]   the place of the second emoji: 1 colours in the area 576,677 20x20
+[try]   the second reaction shows an emoji: NO
+[try] Look at the two reactions under the last message: failed
+[try]   picture 03-clicked
+[try]   picture 04-clicked, four times larger
+[try] Click the first reaction to add my own: ok
+[try]   picture 05-back
+[try]   picture 06-back, four times larger
+[try] Switch to another chat and back: ok
+[try]   picture 07-first-messages
+[try] Scroll to the first messages and rest the pointer on a link: ok
+[try]   picture 08-night
+[try]   picture 09-night, four times larger
+[try] Use the night theme: ok
+exit 0

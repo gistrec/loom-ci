@@ -1,0 +1,7 @@
+{"name": "Start the app with the sample account", "ok": true}
+{"name": "Open the group Message Lab", "ok": true}
+{"name": "Look at the two reactions under the last message", "ok": false}
+{"name": "Click the first reaction to add my own", "ok": true}
+{"name": "Switch to another chat and back", "ok": true}
+{"name": "Scroll to the first messages and rest the pointer on a link", "ok": true}
+{"name": "Use the night theme", "ok": true}
