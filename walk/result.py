@@ -38,7 +38,9 @@ if head["build_exit"] != 0: errors.append("the head did not build")
 if not head["started"]: errors.append("the head did not start")
 errors += [f"the head failed: {step['name']}" for step in head["steps"] if not step["ok"]]
 if [step["name"] for step in head["steps"]] != [step["name"] for step in sides["base"]["steps"]]: errors.append("the two sides did not do the same steps")
-if (head["rest"] is None) != (sides["base"]["rest"] is None): errors.append("only one side was measured at rest")
+base = sides["base"]
+base_ran = base["started"] and all(step["ok"] for step in base["steps"])
+if base["rest"] is not None and head["rest"] is None or base["rest"] is None and head["rest"] is not None and base_ran: errors.append("only one side was measured at rest")
 if not head["steps"]: errors.append("the head did no steps")
 if not whole: errors.append("the steps did not reach their end")
 steps_file = env["STEPS"]
