@@ -1,0 +1,9 @@
+shot a-ring
+shot b-strip
+shot c-strip-open
+shot d-next
+shot e-pause
+shot f-esc
+shot g-archive
+shot h-back
+exit 0
