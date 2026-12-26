@@ -22,7 +22,7 @@ display() { # display [WxH]
   Xvfb :99 -screen 0 ${size}x24 >/tmp/xvfb.log 2>&1 & sleep 1.5
   openbox >/tmp/openbox.log 2>&1 & sleep 0.5
   if ! pgrep -f 'dbus-daemon --session' >/dev/null; then
-    dbus-daemon --session --address=$DBUS_SESSION_BUS_ADDRESS --fork
+    dbus-daemon --session --address=$DBUS_SESSION_BUS_ADDRESS --fork >/dev/null 2>&1 </dev/null
     mkdir -p $HOME/.config/xdg-desktop-portal; printf '[preferred]\ndefault=gtk\n' > $HOME/.config/xdg-desktop-portal/portals.conf
     printf '' | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1 &
     dunst >/tmp/dunst.log 2>&1 &
