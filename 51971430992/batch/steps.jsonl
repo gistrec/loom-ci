@@ -1,0 +1,6 @@
+{"name": "Start the app with the sample account", "ok": true}
+{"name": "Open the chat with Alice Cooper", "ok": true}
+{"name": "Open the emoji panel and its GIF tab: both GIFs play", "ok": true}
+{"name": "Send a playing GIF: it flies into the chat", "ok": true}
+{"name": "Send a GIF right after its tab opened", "ok": true}
+{"name": "Open the GIFs of the profile", "ok": true}
