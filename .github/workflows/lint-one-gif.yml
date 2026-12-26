@@ -1,0 +1,27 @@
+name: lint-one-gif
+on:
+  push:
+    branches: [lint-one-gif]
+permissions:
+  contents: read
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: [f6902cd7196ace44d39648a397ef03adf4ce961b, cdbfb202c61be16bac70cd83d7449bc699707cea]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: gistrec/telegram-macos
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - name: Links and dependencies
+        run: |
+          git submodule update --init --depth 1 packages/Loom || true
+          set +e
+          for tool in lint-deps lint-libraries lint-platform lint-native-ui; do
+            echo "== $tool"; python3 "tools/$tool"; echo "exit $?"
+          done
