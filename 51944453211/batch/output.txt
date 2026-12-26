@@ -1,0 +1,6 @@
+shot a-tabs
+shot b-chats
+shot c-info
+shot d-keys
+ALIVE
+exit 0
