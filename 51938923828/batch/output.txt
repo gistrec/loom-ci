@@ -1,0 +1,11 @@
+shot a-window
+0x01200000  0 41   52   1100 740  10fc8b99fcfd Telegram
+shot b-mute
+shot c-preview
+shot d-folder
+shot e-delete
+shot f-pinned
+shot g-dragging
+shot h-dropped
+shot i-foldermenu
+exit 0
