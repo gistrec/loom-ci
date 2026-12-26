@@ -1,0 +1,13 @@
+shot p201
+shot p243
+shot p285
+shot p383
+shot p424
+shot p465
+shot q-lockdown
+shot r-photos
+shot s-folder
+shot t-export
+shot u-private
+shot v-sound
+exit 0
