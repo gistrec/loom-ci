@@ -18,7 +18,7 @@ import TelegramUtils
 import XCTest
 
 final class GifTabMeasureTests: WiringTestCase {
-    private struct Shown: Equatable { var pictures = 0, players = 0 }
+    private struct Shown { var pictures = Set<ObjectIdentifier>(), players = 0 }
 
     private func cpu(_ clock: clockid_t) -> Double {
         var time = timespec()
@@ -34,13 +34,13 @@ final class GifTabMeasureTests: WiringTestCase {
     private func shown(in view: LoomHostView) -> Shown {
         var found = Shown()
         func look(_ layer: SimpleLayer) {
-            if layer is LoomVideoLayer { found.players += 1 } else if layer.contents is LoomPixelImage { found.pictures += 1 }
+            if layer is LoomVideoLayer { found.players += 1 } else if layer.contents is LoomPixelImage { found.pictures.insert(ObjectIdentifier(layer)) }
             layer.sublayers?.forEach(look)
         }
         for child in view.subviews {
             if let host = child as? LoomLayerView { look(host.hosted) } else if let layer = child.layer { look(layer) }
             let deeper = shown(in: child)
-            (found.pictures, found.players) = (found.pictures + deeper.pictures, found.players + deeper.players)
+            (found.pictures, found.players) = (found.pictures.union(deeper.pictures), found.players + deeper.players)
         }
         return found
     }
@@ -54,15 +54,13 @@ final class GifTabMeasureTests: WiringTestCase {
         setvbuf(stdout, nil, _IOLBF, 0)
         let context = try account(), chat = ChatInteraction(chatLocation: .peer(context.peerId), context: context)
         let picker = StickersPanelChat(), interactions = EntertainmentInteractions(.gifs, peerId: context.peerId)
-        let rows = 30, gifs = (1 ... Int64(rows * 3)).map(gif), size = CGSize(width: 114, height: 98)
+        let rows = 120, gifs = (1 ... Int64(rows * 3)).map(gif), size = CGSize(width: 114, height: 98)
         let saved = try gifs.map { OrderedItemListEntry(id: RecentMediaItemId($0.fileId).rawValue, contents: try XCTUnwrap(CodableEntry(RecentMediaItem($0)))) }
         _ = context.account.postbox.transaction { $0.replaceOrderedItemListItems(collectionId: Namespaces.OrderedItemList.CloudRecentGifs, items: saved) }.start()
         let arguments = TransformImageArguments(corners: LoomImageOptions(radius: 0), imageSize: CGSize(width: 320, height: 240).aspectFilled(size), boundingSize: size)
-        func keepThumbnails() throws {
-            for scale in [1, 2] {
-                let image = try picture(width: 114 * scale, height: 98 * scale)
-                for file in gifs { cacheMedia(TransformImageResult(image, true), media: file, arguments: arguments, scale: CGFloat(scale)) }
-            }
+        let scale = window.backingScaleFactor, image = try picture(width: Int(114 * scale), height: Int(98 * scale))
+        func keepThumbnails(around row: Int) {
+            for file in gifs[max(0, row - 25) * 3 ..< min(rows, row + 30) * 3] { cacheMedia(TransformImageResult(image, true), media: file, arguments: arguments, scale: scale) }
         }
         picker.update(interactions: interactions, chatInteraction: chat)
         AppData.install(libraries, backend: AppData.backend { nil })
@@ -74,55 +72,60 @@ final class GifTabMeasureTests: WiringTestCase {
         page.handle("willAppear")
         waitUntil("The saved GIFs are shown") { (page.slotValue("saved") ?? .null) != ["items": []] }
         page.handle("appear")
-        try keepThumbnails()
+        keepThumbnails(around: 0)
         turn(0.5)
         let view = try XCTUnwrap(page.loomView), grid = try XCTUnwrap(view.element(id: "grid")), row = CGFloat(101)
         let steps = Int((grid.contentSize.height - grid.frame.height) / row)
-        XCTAssertGreaterThan(steps, 15)
+        XCTAssertGreaterThan(steps, 100)
         let still = shown(in: view)
-        print("SHOWN pictures=\(still.pictures) players=\(still.players) steps=\(steps) scale=\(window.backingScaleFactor)")
+        print("SHOWN pictures=\(still.pictures.count) players=\(still.players) steps=\(steps) scale=\(scale)")
 
-        func sample(_ name: String, cells: Int, _ work: () -> Void, _ wait: Double) {
+        func sample(_ name: String, _ work: () -> Void, _ wait: Double, made: () -> Int = { 0 }) {
             let all = cpu(CLOCK_PROCESS_CPUTIME_ID), main = cpu(CLOCK_THREAD_CPUTIME_ID)
             work()
             let call = cpu(CLOCK_THREAD_CPUTIME_ID)
-            if wait >= 0 { turn(wait) }
-            print("SAMPLE \(name) cells=\(cells) call=\(call - main) main=\(cpu(CLOCK_THREAD_CPUTIME_ID) - main) process=\(cpu(CLOCK_PROCESS_CPUTIME_ID) - all)")
+            turn(wait)
+            let mainEnd = cpu(CLOCK_THREAD_CPUTIME_ID), allEnd = cpu(CLOCK_PROCESS_CPUTIME_ID)
+            print("SAMPLE \(name) made=\(made()) call=\(call - main) main=\(mainEnd - main) process=\(allEnd - all)")
         }
-        func pass(_ name: String, _ wait: Double, measured: Bool = true) throws {
-            try keepThumbnails()
-            var least = Shown(pictures: .max, players: .max), most = Shown()
+        func pass(_ name: String, _ wait: Double, measured: Bool = true) {
+            var before = shown(in: view), least = (Int.max, Int.max), most = (0, 0)
             for step in Array(1 ... steps) + (0 ..< steps).reversed() {
+                keepThumbnails(around: step)
                 let move = { _ = view.scroll(id: "grid", toOffset: CGFloat(step) * row, animated: false) }
-                if measured { sample(name, cells: 3, move, wait) } else { move(); turn(max(wait, 0)) }
-                let now = shown(in: view)
-                least = Shown(pictures: min(least.pictures, now.pictures), players: min(least.players, now.players))
-                most = Shown(pictures: max(most.pictures, now.pictures), players: max(most.players, now.players))
+                func made() -> Int {
+                    let now = shown(in: view), new = now.pictures.subtracting(before.pictures).count
+                    least = (min(least.0, now.pictures.count), min(least.1, now.players))
+                    most = (max(most.0, now.pictures.count), max(most.1, now.players))
+                    before = now
+                    return new
+                }
+                if measured { sample(name, move, wait, made: made) } else { move(); turn(wait); _ = made() }
             }
-            print("SEEN \(name) pictures=\(least.pictures)...\(most.pictures) players=\(least.players)...\(most.players)")
+            print("SEEN \(name) pictures=\(least.0)...\(most.0) players=\(least.1)...\(most.1)")
         }
-        try pass("scroll", 0.07, measured: false)
-        for _ in 0 ..< 6 { try pass("scroll", 0.07) }
-        for _ in 0 ..< 20 { try pass("fling", 0) }
+        pass("scroll", 0.07, measured: false)
+        for _ in 0 ..< 3 { pass("scroll", 0.07) }
+        for _ in 0 ..< 8 { pass("fling", 0) }
         _ = view.scroll(id: "grid", toOffset: 0, animated: false)
-        try keepThumbnails()
-        turn(0.3)
-        let playing = shown(in: view), cells = playing.pictures
-        XCTAssertGreaterThan(cells, 0)
+        keepThumbnails(around: 0)
+        turn(6)
+        let playing = shown(in: view)
+        print("SEEN rest pictures=\(playing.pictures.count) players=\(playing.players)")
+        XCTAssertGreaterThan(playing.pictures.count, 0)
         XCTAssertGreaterThan(playing.players, 0)
         for _ in 0 ..< 60 {
-            sample("pause", cells: cells, { window.isMiniaturized = true }, 0.02)
-            sample("resume", cells: cells, { window.isMiniaturized = false }, 0.07)
+            sample("pause", { window.isMiniaturized = true }, 0.02)
+            sample("resume", { window.isMiniaturized = false }, 0.07)
         }
-        print("SEEN resume \(shown(in: view))")
-        var gone = Shown()
+        var gone = 0
         for _ in 0 ..< 60 {
-            sample("leave", cells: cells, { page.view.removeFromSuperview() }, 0.02)
-            gone = shown(in: view)
-            sample("return", cells: cells, { window.root.addSubview(page.view) }, 0.07)
+            sample("leave", { page.view.removeFromSuperview() }, 0.02)
+            gone = shown(in: view).players
+            sample("return", { window.root.addSubview(page.view) }, 0.07)
         }
-        print("SEEN leave \(gone)")
-        print("SEEN return \(shown(in: view))")
+        print("SEEN leave players=\(gone)")
+        print("SEEN return players=\(shown(in: view).players)")
         page.view.removeFromSuperview()
         print("DONE")
     }

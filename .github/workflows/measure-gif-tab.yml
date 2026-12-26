@@ -2,6 +2,7 @@ name: measure-gif-tab
 
 # Release numbers for scrolling the GIF tab of the emoji panel, before and after one commit of telegram-macos.
 on:
+  workflow_dispatch:
   push:
     branches: [measure-gif-tab]
     # A push that only repairs the driver starts no new run: the jobs that wait for it take it.

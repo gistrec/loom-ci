@@ -102,11 +102,20 @@ def play(label, number):
     if done.returncode or "\nDONE" not in done.stdout:
         raise SystemExit(f"check: the {label} exited {done.returncode}\n{done.stdout[-5000:]}")
     samples = {}
-    for match in re.finditer(r"SAMPLE (\w+) cells=(\d+) call=(\S+) main=(\S+) process=(\S+)", done.stdout):
+    steps = {}
+    for match in re.finditer(r"SAMPLE (\w+) made=(\d+) call=(\S+) main=(\S+) process=(\S+)", done.stdout):
+        moves = match[1] in ("scroll", "fling")
+        if moves:
+            made = steps.setdefault(match[1], {})
+            made[match[2]] = made.get(match[2], 0) + 1
+        if moves and match[2] != "3":
+            continue  # near the ends of the list, where a step makes no row
         for field, value in zip(FIELDS, match.groups()[2:]):
-            samples.setdefault(match[1], {}).setdefault(field, []).append(float(value) / int(match[2]))
+            samples.setdefault(match[1], {}).setdefault(field, []).append(float(value))
+    if any(name not in samples for name in ("scroll", "fling", "pause", "resume", "leave", "return")):
+        raise SystemExit(f"check: the {label} has no samples of some steps, GIFs made per step: {steps}")
     return {"median": {name: {field: statistics.median(values) for field, values in found.items()} for name, found in samples.items()},
-            "count": {name: len(found["call"]) for name, found in samples.items()}, "seen": re.findall(r"^(?:SEEN|SHOWN) .*$", done.stdout, re.M)}
+            "count": {name: len(found["call"]) for name, found in samples.items()}, "made": steps, "seen": re.findall(r"^(?:SEEN|SHOWN) .*$", done.stdout, re.M)}
 
 
 def measure():
@@ -122,14 +131,14 @@ def measure():
         for label in ("base", "head") if number % 2 == 0 else ("head", "base"):
             runs[label].append(play(label, number))
     (OUT / "result.json").write_text(json.dumps({"about": about, "machine": platform.platform(), "cpu": re.search(r"model name\s*: (.*)", pathlib.Path("/proc/cpuinfo").read_text())[1], "runs": runs}, indent=1))
-    rows = [f"{ROUNDS} runs of each side in turns. Microseconds of CPU time for one GIF: median of the runs' medians (lowest to highest run).", "", "| Step | Time | Before | After | Change |", "|---|---|---|---|---|"]
+    rows = [f"{ROUNDS} runs of each side in turns. Microseconds of CPU time for one step: median of the runs' medians (lowest to highest run). A step of scroll or fling moves the list by one row and makes three GIFs.", "", "| Step | Time | Before | After | Change |", "|---|---|---|---|---|"]
     for name in runs["base"][0]["median"]:
         for field in FIELDS:
             before, after = ([run["median"][name][field] for run in runs[label]] for label in ("base", "head"))
             middle = [statistics.median(values) for values in (before, after)]
             rows.append(f"| {name} | {field} | " + " | ".join(f"{m:.1f} ({min(v):.1f} to {max(v):.1f})" for m, v in zip(middle, (before, after))) + f" | {(middle[1] / middle[0] - 1) * 100:+.1f} % |")
     for label in runs:
-        rows += ["", f"{label}: samples {runs[label][0]['count']}", *dict.fromkeys(line for run in runs[label] for line in run["seen"])]
+        rows += ["", f"{label}: samples {runs[label][0]['count']}, steps by the GIFs they made {runs[label][0]['made']}", *dict.fromkeys(line for run in runs[label] for line in run["seen"])]
     text = "\n".join(rows) + "\n"
     (OUT / "report.md").write_text(text)
     print(text)
