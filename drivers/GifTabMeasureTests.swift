@@ -18,7 +18,7 @@ import TelegramUtils
 import XCTest
 
 final class GifTabMeasureTests: WiringTestCase {
-    private struct Shown { var pictures = Set<ObjectIdentifier>(), players = 0 }
+    private struct Shown { var pictures: [ObjectIdentifier: SimpleLayer] = [:], players = 0 }
 
     private func cpu(_ clock: clockid_t) -> Double {
         var time = timespec()
@@ -34,13 +34,13 @@ final class GifTabMeasureTests: WiringTestCase {
     private func shown(in view: LoomHostView) -> Shown {
         var found = Shown()
         func look(_ layer: SimpleLayer) {
-            if layer is LoomVideoLayer { found.players += 1 } else if layer.contents is LoomPixelImage { found.pictures.insert(ObjectIdentifier(layer)) }
+            if layer is LoomVideoLayer { found.players += 1 } else if layer.contents is LoomPixelImage { found.pictures[ObjectIdentifier(layer)] = layer }
             layer.sublayers?.forEach(look)
         }
         for child in view.subviews {
             if let host = child as? LoomLayerView { look(host.hosted) } else if let layer = child.layer { look(layer) }
             let deeper = shown(in: child)
-            (found.pictures, found.players) = (found.pictures.union(deeper.pictures), found.players + deeper.players)
+            (found.pictures, found.players) = (found.pictures.merging(deeper.pictures) { $1 }, found.players + deeper.players)
         }
         return found
     }
@@ -58,9 +58,13 @@ final class GifTabMeasureTests: WiringTestCase {
         let saved = try gifs.map { OrderedItemListEntry(id: RecentMediaItemId($0.fileId).rawValue, contents: try XCTUnwrap(CodableEntry(RecentMediaItem($0)))) }
         _ = context.account.postbox.transaction { $0.replaceOrderedItemListItems(collectionId: Namespaces.OrderedItemList.CloudRecentGifs, items: saved) }.start()
         let arguments = TransformImageArguments(corners: LoomImageOptions(radius: 0), imageSize: CGSize(width: 320, height: 240).aspectFilled(size), boundingSize: size)
-        let scale = window.backingScaleFactor, image = try picture(width: Int(114 * scale), height: Int(98 * scale))
+        let scale = window.backingScaleFactor, images = try gifs.map { _ in try picture(width: Int(114 * scale), height: Int(98 * scale)) }
         func keepThumbnails(around row: Int) {
-            for file in gifs[max(0, row - 25) * 3 ..< min(rows, row + 30) * 3] { cacheMedia(TransformImageResult(image, true), media: file, arguments: arguments, scale: scale) }
+            for index in max(0, row - 25) * 3 ..< min(rows, row + 30) * 3 {
+                var isKept = false
+                _ = cachedMedia(media: gifs[index], arguments: arguments, scale: scale).start(next: { isKept = $0?.image != nil })
+                if !isKept { cacheMedia(TransformImageResult(images[index], true), media: gifs[index], arguments: arguments, scale: scale) }
+            }
         }
         picker.update(interactions: interactions, chatInteraction: chat)
         AppData.install(libraries, backend: AppData.backend { nil })
@@ -138,7 +142,7 @@ final class GifTabMeasureTests: WiringTestCase {
                 move(to: step)
                 turn(wait)
                 let now = shown(in: view)
-                print("MADE \(name) step=\(index) gifs=\(now.pictures.subtracting(before.pictures).count)")
+                print("MADE \(name) step=\(index) gifs=\(now.pictures.keys.filter { before.pictures[$0] == nil }.count)")
                 least = (min(least.0, now.pictures.count), min(least.1, now.players))
                 most = (max(most.0, now.pictures.count), max(most.1, now.players))
                 before = now

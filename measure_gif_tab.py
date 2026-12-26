@@ -132,6 +132,9 @@ def measure():
         for label in ("base", "head") if number % 2 == 0 else ("head", "base"):
             runs[label].append(play(label, number))
     (OUT / "result.json").write_text(json.dumps({"about": about, "machine": platform.platform(), "cpu": re.search(r"model name\s*: (.*)", pathlib.Path("/proc/cpuinfo").read_text())[1], "runs": runs}, indent=1))
+    maps = [run["made"] for label in runs for run in runs[label]]
+    if any(found != maps[0] for found in maps):
+        raise SystemExit(f"check: the steps do not make the same GIFs on both sides: {maps}")
     rows = [f"{ROUNDS} runs of each side in turns. Microseconds of CPU time for one step: median of the runs' medians (lowest to highest run). A step of scroll or fling moves the list by one row and makes three GIFs.", "", "| Step | Time | Before | After | Change |", "|---|---|---|---|---|"]
     for name in runs["base"][0]["median"]:
         for field in FIELDS:
