@@ -1,0 +1,9 @@
+shot a-editprofile
+shot b-editprofile-end
+shot c-qr
+shot d-groupedit
+shot e-groupedit-end
+shot f-row1
+shot g-row2
+shot h-row3
+exit 0
