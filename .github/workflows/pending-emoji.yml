@@ -22,8 +22,8 @@ permissions:
   contents: read
 
 env:
-  BASE_SHA: ${{ inputs.base || '3212c522966d8b6ba5255c385a3fea580fab1ae0' }}
-  HEAD_SHA: ${{ inputs.head || '90c3d640a9adce353ae99400f9a515a2eb2751e5' }}
+  BASE_SHA: ${{ inputs.base || 'f6902cd7196ace44d39648a397ef03adf4ce961b' }}
+  HEAD_SHA: ${{ inputs.head || '664d13a606866e01f9c3f80a3fdd40e040df9290' }}
   ROUNDS: ${{ inputs.rounds || '30' }}
 
 jobs:
