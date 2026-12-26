@@ -1,0 +1,8 @@
+shot a-main
+shot b-chat
+shot c-alice
+shot d-menu
+shot e-tab1
+shot f-tab2
+shot g-msgmenu
+exit 0
