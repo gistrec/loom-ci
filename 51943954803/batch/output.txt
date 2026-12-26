@@ -1,0 +1,12 @@
+shot story
+1
+shot group
+1
+shot secret
+1
+shot channel
+1
+shot p-search
+shot q-esc
+shot r-again
+exit 0
