@@ -1,0 +1,5 @@
+shot a
+shot b-helvetica
+shot c-menu
+shot d-serif
+exit 0
