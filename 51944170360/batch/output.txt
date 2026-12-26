@@ -1,0 +1,11 @@
+shot a-search
+shot b-picked
+shot c-esc
+shot d-slash
+shot e-at
+shot f-colon
+shot g-md
+shot h-sent
+shot i-lines
+shot j-undo
+exit 0

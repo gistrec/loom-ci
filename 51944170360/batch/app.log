@@ -1,0 +1,10 @@
+=== start a 
+The system keyring can't keep the key of the databases, so /tmp/roots/a holds it unprotected
+2026-12-26 11:59:06.152 Telegram.bin[238:d7fff6c0] OfflineAccountSeed: switched to the offline account
+SQL error 1: no such table: t19 on SQL
+SQL error 1: no such table: t19 on SQL
+SQL error 1: no such table: t19 on SQL
+SQL error 1: no such table: t19 on SQL
+=== start a 
+The system keyring can't keep the key of the databases, so /tmp/roots/a holds it unprotected
+2026-12-26 11:59:51.269 Telegram.bin[416:48e40140] emoji panel churn/s: layers created=1 reused=0 players created=1 destroyed=0
