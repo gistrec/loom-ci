@@ -1,0 +1,35 @@
+[try]   picture 23-quiet-chat
+[try] Open the group Message Lab in a new account and wait until it is quiet: ok
+[try]   processor, chat open, round 1: 38.43 s of processor time in 60.0 s (64.0 % of one core): Telegram.bin 38.43
+[try]   chat open was measured: yes
+[try]   processor, window minimised, round 1: 0.21 s of processor time in 60.0 s (0.3 % of one core): Telegram.bin 0.21
+[try]   window minimised was measured: yes
+[try]   processor, GIF tab open and playing, round 1: 95.91 s of processor time in 60.0 s (159.8 % of one core): Telegram.bin 95.91
+[try]   GIF tab open and playing was measured: yes
+[try]   the panel is open: yes
+[try]   GIF 1: 6 different pictures of the area 738,305 114x98
+[try]   GIF 1 plays: yes
+[try]   GIF 2: 6 different pictures of the area 854,305 114x98
+[try]   GIF 2 plays: yes
+[try]   picture 24-tab-round-1
+[try]   the panel is closed: yes
+[try]   processor, panel closed again, round 1: 40.52 s of processor time in 60.0 s (67.5 % of one core): Telegram.bin 40.52
+[try]   panel closed again was measured: yes
+[try] Processor time at rest, round 1: ok
+[try]   processor, chat open, round 2: 40.19 s of processor time in 60.0 s (67.0 % of one core): Telegram.bin 40.19
+[try]   chat open was measured: yes
+[try]   processor, window minimised, round 2: 0.15 s of processor time in 60.0 s (0.2 % of one core): Telegram.bin 0.15
+[try]   window minimised was measured: yes
+[try]   processor, GIF tab open and playing, round 2: 98.42 s of processor time in 60.0 s (164.0 % of one core): Telegram.bin 98.42
+[try]   GIF tab open and playing was measured: yes
+[try]   the panel is open: yes
+[try]   GIF 1: 6 different pictures of the area 738,305 114x98
+[try]   GIF 1 plays: yes
+[try]   GIF 2: 6 different pictures of the area 854,305 114x98
+[try]   GIF 2 plays: yes
+[try]   picture 24-tab-round-2
+[try]   the panel is closed: yes
+[try]   processor, panel closed again, round 2: 40.36 s of processor time in 60.0 s (67.3 % of one core): Telegram.bin 40.36
+[try]   panel closed again was measured: yes
+[try]   picture 25-end
+[try] Processor time at rest, round 2: ok
