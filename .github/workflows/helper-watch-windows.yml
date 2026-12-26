@@ -1,0 +1,40 @@
+name: helper-watch-windows
+
+on:
+  push:
+    branches: [openhunt-package]
+    paths: [.github/workflows/helper-watch-windows.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: ${{ matrix.side }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - side: base
+            commit: df731dd454201a8966bf62bc846fa4742920faa4
+          - side: head
+            commit: 41986d14a795000d6fb2b1ccfeb0313b4d9c2dfd
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - run: |
+          git config --global core.longpaths true; git config --global core.autocrlf false
+          git init -q /d/t; cd /d/t
+          git remote add origin https://github.com/gistrec/telegram-macos
+          git sparse-checkout set --no-cone /packages/PlatformIsolation/ /packages/PlatformServices/ /packages/BoundedInflate/
+          git fetch -q --depth 1 --filter=blob:none origin ${{ matrix.commit }}
+          git checkout -q FETCH_HEAD; git log -1 --format='%H %s'; ls packages
+      - run: cd /d/t/packages/PlatformIsolation; swift build --build-tests
+      - run: cd /d/t/packages/PlatformIsolation; swift test --skip-build
