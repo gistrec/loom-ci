@@ -89,6 +89,15 @@ def finish_checkout(root):
     run(["git", "checkout", "--quiet", "--", "packages/CallVideoLayer/Package.swift"], root)
     run(["git", "checkout", "--quiet", "--", "submodules/MetalEngine/Package.swift"], root / IOS)
     one_signal_kit(root)
+    utils = root / "packages/TelegramUtils/Package.swift"
+    text = utils.read_text()
+    if "UITestSupport" in text and "LoomAppKit" not in text:
+        for old, new in (('        .package(name: "PlatformMac", path: "../PlatformMac"),\n', '        .package(name: "LoomAppKit", path: "../LoomAppKit"),\n        .package(name: "PlatformMac", path: "../PlatformMac"),\n'),
+                         ('(portableOnly ? [] : [.product(name: "PlatformMac", package: "PlatformMac")])', '(portableOnly ? [] : [.product(name: "LoomAppKit", package: "LoomAppKit"), .product(name: "PlatformMac", package: "PlatformMac")])')):
+            assert text.count(old) == 1, old
+            text = text.replace(old, new)
+        utils.write_text(text)
+        print("trial: UITestSupport names LoomAppKit", flush=True)
     ring = root / IOS / "submodules/RingBuffer"
     if not ring.is_symlink():
         # As in upstream's workflow: Xcode resolves RingBuffer to packages/RingBuffer, SwiftPM needs to be told.
