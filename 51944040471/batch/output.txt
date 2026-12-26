@@ -1,0 +1,10 @@
+shot a-set
+shot b-second
+shot c-done
+shot d-list
+shot e-locked
+shot f-wrong
+shot g-unlocked
+shot h-restart
+shot i-open
+exit 0
