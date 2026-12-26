@@ -1,0 +1,293 @@
+[base] commit f6902cd7196ace44d39648a397ef03adf4ce961b, build exit 0
+[base]   the window is there: yes
+[base] Start the app with the sample account: ok
+[base]   picture 01-chat
+[base] Open the chat with Alice Cooper: ok
+[base]   picture 02-tab-opens: 3 seconds, ten pictures a second
+[base]   picture 03-gif-tab
+[base]   the panel is open: yes
+[base]   GIF 1: 6 different pictures of the area 738,305 114x98
+[base]   GIF 1 plays: yes
+[base]   GIF 2: 6 different pictures of the area 854,305 114x98
+[base]   GIF 2 plays: yes
+[base] Open the emoji panel and its GIF tab: both GIFs play: ok
+[base]   the panel under the cells: 1 different pictures of the area 738,405 330x240
+[base]   nothing is drawn beside the cells: yes
+[base]   the panel right of the cells: 1 different pictures of the area 972,305 100x98
+[base]   nothing is drawn right of the cells: yes
+[base] The picture stays inside its cell: ok
+[base]   Telegram has no focus: yes
+[base]   the panel is open: yes
+[base]   GIF 1: 6 different pictures of the area 738,305 114x98
+[base]   GIF 1 plays: yes
+[base]   GIF 2: 6 different pictures of the area 854,305 114x98
+[base]   GIF 2 plays: yes
+[base]   picture 04-no-focus
+[base] Give another window the focus: the GIFs play on: ok
+[base]   Telegram has no focus: yes
+[base]   the panel is open: yes
+[base]   GIF 1: 6 different pictures of the area 738,305 114x98
+[base]   GIF 1 plays: yes
+[base]   GIF 2: 6 different pictures of the area 854,305 114x98
+[base]   GIF 2 plays: yes
+[base]   picture 05-opened-without-focus
+[base] Open the GIF tab while the window has no focus: ok
+[base]   the panel is open: yes
+[base]   GIF 1: 6 different pictures of the area 738,305 114x98
+[base]   GIF 1 plays: yes
+[base]   GIF 2: 6 different pictures of the area 854,305 114x98
+[base]   GIF 2 plays: yes
+[base] Go to the emoji tab and back at once: ok
+[base]   picture 06-tab-back: 3 seconds, ten pictures a second
+[base]   the panel is open: yes
+[base]   GIF 1: 6 different pictures of the area 738,305 114x98
+[base]   GIF 1 plays: yes
+[base]   GIF 2: 6 different pictures of the area 854,305 114x98
+[base]   GIF 2 plays: yes
+[base] Go to the emoji tab and back after eight seconds: ok
+[base]   the panel is closed: yes
+[base]   picture 07-closed
+[base]   picture 08-reopened
+[base]   the panel is open: yes
+[base]   GIF 1: 6 different pictures of the area 738,305 114x98
+[base]   GIF 1 plays: yes
+[base]   GIF 2: 6 different pictures of the area 854,305 114x98
+[base]   GIF 2 plays: yes
+[base] Close the panel and open it again at once: ok
+[base]   the panel is closed: yes
+[base]   picture 09-reopens: 3 seconds, ten pictures a second
+[base]   the panel is open: yes
+[base]   GIF 1: 6 different pictures of the area 738,305 114x98
+[base]   GIF 1 plays: yes
+[base]   GIF 2: 6 different pictures of the area 854,305 114x98
+[base]   GIF 2 plays: yes
+[base] Close the panel and open it again after eight seconds: ok
+[base]   the panel is open: yes
+[base]   GIF 1: 6 different pictures of the area 738,305 114x98
+[base]   GIF 1 plays: yes
+[base]   GIF 2: 6 different pictures of the area 854,305 114x98
+[base]   GIF 2 plays: yes
+[base]   picture 10-restored
+[base] Minimise the window for eight seconds and bring it back: ok
+[base]   picture 11-smaller
+[base]   picture 12-smaller-panel
+[base]   the panel is open: yes
+[base]   GIF 1: 6 different pictures of the area 738,305 114x98
+[base]   GIF 1 plays: yes
+[base]   GIF 2: 6 different pictures of the area 854,305 114x98
+[base]   GIF 2 plays: yes
+[base]   picture 13-larger
+[base] Make the window smaller, open the panel there, and make the window larger again: ok
+[base]   picture 14-preview: 6 seconds, ten pictures a second
+[base]   picture 15-preview-closed
+[base]   the panel is open: yes
+[base]   GIF 1: 6 different pictures of the area 738,305 114x98
+[base]   GIF 1 plays: yes
+[base]   GIF 2: 6 different pictures of the area 854,305 114x98
+[base]   GIF 2 plays: yes
+[base] Hold the mouse button on a GIF: the large preview plays: ok
+[base]   picture 16-menu
+[base]   the panel is open: yes
+[base]   GIF 1: 6 different pictures of the area 738,305 114x98
+[base]   GIF 1 plays: yes
+[base]   GIF 2: 6 different pictures of the area 854,305 114x98
+[base]   GIF 2 plays: yes
+[base] Open the menu of a GIF: ok
+[base]   picture 17-flight: 4 seconds, ten pictures a second
+[base]   picture 18-sent
+[base]   the panel is closed: yes
+[base]   the chat list has a new first row: yes
+[base] Send a playing GIF: it flies into the chat: ok
+[base]   picture 19-flight-early: 4 seconds, ten pictures a second
+[base]   picture 20-sent-early
+[base]   the panel is closed: yes
+[base] Send a GIF right after its tab opened: ok
+[base]   picture 21-profile
+[base]   picture 22-profile-gifs
+[base]   GIF 1 of the grid: 6 different pictures of the area 456,164 84x84
+[base]   GIF 1 of the grid plays: yes
+[base]   GIF 2 of the grid: 6 different pictures of the area 550,164 84x84
+[base]   GIF 2 of the grid plays: yes
+[base] Open the GIFs of the profile: ok
+[base]   picture 23-quiet-chat
+[base] Open the group Message Lab in a new account and wait until it is quiet: ok
+[base] rest open 1: 34.56 s of processor in 60.0 s, 1 processes
+    Telegram.bin 34.56
+[base] rest minimised 1: 0.25 s of processor in 60.0 s, 1 processes
+    Telegram.bin 0.25
+[base] rest gif-tab 1: 103.14 s of processor in 60.0 s, 1 processes
+    Telegram.bin 103.14
+[base]   the panel is open: yes
+[base]   GIF 1: 6 different pictures of the area 738,305 114x98
+[base]   GIF 1 plays: yes
+[base]   GIF 2: 6 different pictures of the area 854,305 114x98
+[base]   GIF 2 plays: yes
+[base]   picture 24-tab-round-1
+[base]   the panel is closed: yes
+[base] rest panel-closed 1: 36.30 s of processor in 60.0 s, 1 processes
+    Telegram.bin 36.30
+[base] Processor time at rest, round 1: ok
+[base] rest open 2: 35.24 s of processor in 60.0 s, 1 processes
+    Telegram.bin 35.24
+[base] rest minimised 2: 0.20 s of processor in 60.0 s, 1 processes
+    Telegram.bin 0.20
+[base] rest gif-tab 2: 100.89 s of processor in 60.0 s, 1 processes
+    Telegram.bin 100.89
+[base]   the panel is open: yes
+[base]   GIF 1: 6 different pictures of the area 738,305 114x98
+[base]   GIF 1 plays: yes
+[base]   GIF 2: 6 different pictures of the area 854,305 114x98
+[base]   GIF 2 plays: yes
+[base]   picture 24-tab-round-2
+[base]   the panel is closed: yes
+[base] rest panel-closed 2: 34.48 s of processor in 60.0 s, 1 processes
+    Telegram.bin 34.48
+[base]   picture 25-end
+[base] Processor time at rest, round 2: ok
+
+[head] commit e4705d427f3ea6901f7d038f5f984e334ccffbf0, build exit 0
+[head]   the window is there: yes
+[head] Start the app with the sample account: ok
+[head]   picture 01-chat
+[head] Open the chat with Alice Cooper: ok
+[head]   picture 02-tab-opens: 3 seconds, ten pictures a second
+[head]   picture 03-gif-tab
+[head]   the panel is open: yes
+[head]   GIF 1: 6 different pictures of the area 738,305 114x98
+[head]   GIF 1 plays: yes
+[head]   GIF 2: 6 different pictures of the area 854,305 114x98
+[head]   GIF 2 plays: yes
+[head] Open the emoji panel and its GIF tab: both GIFs play: ok
+[head]   the panel under the cells: 1 different pictures of the area 738,405 330x240
+[head]   nothing is drawn beside the cells: yes
+[head]   the panel right of the cells: 1 different pictures of the area 972,305 100x98
+[head]   nothing is drawn right of the cells: yes
+[head] The picture stays inside its cell: ok
+[head]   Telegram has no focus: yes
+[head]   the panel is open: yes
+[head]   GIF 1: 6 different pictures of the area 738,305 114x98
+[head]   GIF 1 plays: yes
+[head]   GIF 2: 6 different pictures of the area 854,305 114x98
+[head]   GIF 2 plays: yes
+[head]   picture 04-no-focus
+[head] Give another window the focus: the GIFs play on: ok
+[head]   Telegram has no focus: yes
+[head]   the panel is open: yes
+[head]   GIF 1: 6 different pictures of the area 738,305 114x98
+[head]   GIF 1 plays: yes
+[head]   GIF 2: 6 different pictures of the area 854,305 114x98
+[head]   GIF 2 plays: yes
+[head]   picture 05-opened-without-focus
+[head] Open the GIF tab while the window has no focus: ok
+[head]   the panel is open: yes
+[head]   GIF 1: 6 different pictures of the area 738,305 114x98
+[head]   GIF 1 plays: yes
+[head]   GIF 2: 6 different pictures of the area 854,305 114x98
+[head]   GIF 2 plays: yes
+[head] Go to the emoji tab and back at once: ok
+[head]   picture 06-tab-back: 3 seconds, ten pictures a second
+[head]   the panel is open: yes
+[head]   GIF 1: 6 different pictures of the area 738,305 114x98
+[head]   GIF 1 plays: yes
+[head]   GIF 2: 6 different pictures of the area 854,305 114x98
+[head]   GIF 2 plays: yes
+[head] Go to the emoji tab and back after eight seconds: ok
+[head]   the panel is closed: yes
+[head]   picture 07-closed
+[head]   picture 08-reopened
+[head]   the panel is open: yes
+[head]   GIF 1: 6 different pictures of the area 738,305 114x98
+[head]   GIF 1 plays: yes
+[head]   GIF 2: 6 different pictures of the area 854,305 114x98
+[head]   GIF 2 plays: yes
+[head] Close the panel and open it again at once: ok
+[head]   the panel is closed: yes
+[head]   picture 09-reopens: 3 seconds, ten pictures a second
+[head]   the panel is open: yes
+[head]   GIF 1: 6 different pictures of the area 738,305 114x98
+[head]   GIF 1 plays: yes
+[head]   GIF 2: 6 different pictures of the area 854,305 114x98
+[head]   GIF 2 plays: yes
+[head] Close the panel and open it again after eight seconds: ok
+[head]   the panel is open: yes
+[head]   GIF 1: 6 different pictures of the area 738,305 114x98
+[head]   GIF 1 plays: yes
+[head]   GIF 2: 6 different pictures of the area 854,305 114x98
+[head]   GIF 2 plays: yes
+[head]   picture 10-restored
+[head] Minimise the window for eight seconds and bring it back: ok
+[head]   picture 11-smaller
+[head]   picture 12-smaller-panel
+[head]   the panel is open: yes
+[head]   GIF 1: 6 different pictures of the area 738,305 114x98
+[head]   GIF 1 plays: yes
+[head]   GIF 2: 6 different pictures of the area 854,305 114x98
+[head]   GIF 2 plays: yes
+[head]   picture 13-larger
+[head] Make the window smaller, open the panel there, and make the window larger again: ok
+[head]   picture 14-preview: 6 seconds, ten pictures a second
+[head]   picture 15-preview-closed
+[head]   the panel is open: yes
+[head]   GIF 1: 6 different pictures of the area 738,305 114x98
+[head]   GIF 1 plays: yes
+[head]   GIF 2: 6 different pictures of the area 854,305 114x98
+[head]   GIF 2 plays: yes
+[head] Hold the mouse button on a GIF: the large preview plays: ok
+[head]   picture 16-menu
+[head]   the panel is open: yes
+[head]   GIF 1: 6 different pictures of the area 738,305 114x98
+[head]   GIF 1 plays: yes
+[head]   GIF 2: 6 different pictures of the area 854,305 114x98
+[head]   GIF 2 plays: yes
+[head] Open the menu of a GIF: ok
+[head]   picture 17-flight: 4 seconds, ten pictures a second
+[head]   picture 18-sent
+[head]   the panel is closed: yes
+[head]   the chat list has a new first row: yes
+[head] Send a playing GIF: it flies into the chat: ok
+[head]   picture 19-flight-early: 4 seconds, ten pictures a second
+[head]   picture 20-sent-early
+[head]   the panel is closed: yes
+[head] Send a GIF right after its tab opened: ok
+[head]   picture 21-profile
+[head]   picture 22-profile-gifs
+[head]   GIF 1 of the grid: 6 different pictures of the area 456,164 84x84
+[head]   GIF 1 of the grid plays: yes
+[head]   GIF 2 of the grid: 6 different pictures of the area 550,164 84x84
+[head]   GIF 2 of the grid plays: yes
+[head] Open the GIFs of the profile: ok
+[head]   picture 23-quiet-chat
+[head] Open the group Message Lab in a new account and wait until it is quiet: ok
+[head] rest open 1: 36.93 s of processor in 60.0 s, 1 processes
+    Telegram.bin 36.93
+[head] rest minimised 1: 0.26 s of processor in 60.0 s, 1 processes
+    Telegram.bin 0.26
+[head] rest gif-tab 1: 102.65 s of processor in 60.0 s, 1 processes
+    Telegram.bin 102.65
+[head]   the panel is open: yes
+[head]   GIF 1: 6 different pictures of the area 738,305 114x98
+[head]   GIF 1 plays: yes
+[head]   GIF 2: 6 different pictures of the area 854,305 114x98
+[head]   GIF 2 plays: yes
+[head]   picture 24-tab-round-1
+[head]   the panel is closed: yes
+[head] rest panel-closed 1: 37.16 s of processor in 60.0 s, 1 processes
+    Telegram.bin 37.16
+[head] Processor time at rest, round 1: ok
+[head] rest open 2: 37.05 s of processor in 60.0 s, 1 processes
+    Telegram.bin 37.05
+[head] rest minimised 2: 0.22 s of processor in 60.0 s, 1 processes
+    Telegram.bin 0.22
+[head] rest gif-tab 2: 102.73 s of processor in 60.0 s, 1 processes
+    Telegram.bin 102.73
+[head]   the panel is open: yes
+[head]   GIF 1: 6 different pictures of the area 738,305 114x98
+[head]   GIF 1 plays: yes
+[head]   GIF 2: 6 different pictures of the area 854,305 114x98
+[head]   GIF 2 plays: yes
+[head]   picture 24-tab-round-2
+[head]   the panel is closed: yes
+[head] rest panel-closed 2: 35.88 s of processor in 60.0 s, 1 processes
+    Telegram.bin 35.88
+[head]   picture 25-end
+[head] Processor time at rest, round 2: ok

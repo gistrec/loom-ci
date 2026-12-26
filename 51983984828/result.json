@@ -1,0 +1,346 @@
+{
+ "id": "one-gif-player-e4705d42 app linux",
+ "run": 51983984828,
+ "ci_sha": "5f8b8b58b86784b4dbcc90770a7e1299d33b91eb",
+ "repo": "TelegramMessenger/telegram-macos",
+ "base": "f6902cd7196ace44d39648a397ef03adf4ce961b",
+ "head": "e4705d427f3ea6901f7d038f5f984e334ccffbf0",
+ "system": "linux",
+ "steps_file": "drivers/one-gif-player/walk.sh",
+ "steps_sha256": "69062264475c99a7708952a05af2b88f13b81b5ca7cd38437c12404a09496811",
+ "build_run": 51970756379,
+ "finished": true,
+ "errors": [],
+ "sides": {
+  "base": {
+   "commit": "f6902cd7196ace44d39648a397ef03adf4ce961b",
+   "build_exit": 0,
+   "started": true,
+   "steps": [
+    {
+     "name": "Start the app with the sample account",
+     "ok": true
+    },
+    {
+     "name": "Open the chat with Alice Cooper",
+     "ok": true
+    },
+    {
+     "name": "Open the emoji panel and its GIF tab: both GIFs play",
+     "ok": true
+    },
+    {
+     "name": "The picture stays inside its cell",
+     "ok": true
+    },
+    {
+     "name": "Give another window the focus: the GIFs play on",
+     "ok": true
+    },
+    {
+     "name": "Open the GIF tab while the window has no focus",
+     "ok": true
+    },
+    {
+     "name": "Go to the emoji tab and back at once",
+     "ok": true
+    },
+    {
+     "name": "Go to the emoji tab and back after eight seconds",
+     "ok": true
+    },
+    {
+     "name": "Close the panel and open it again at once",
+     "ok": true
+    },
+    {
+     "name": "Close the panel and open it again after eight seconds",
+     "ok": true
+    },
+    {
+     "name": "Minimise the window for eight seconds and bring it back",
+     "ok": true
+    },
+    {
+     "name": "Make the window smaller, open the panel there, and make the window larger again",
+     "ok": true
+    },
+    {
+     "name": "Hold the mouse button on a GIF: the large preview plays",
+     "ok": true
+    },
+    {
+     "name": "Open the menu of a GIF",
+     "ok": true
+    },
+    {
+     "name": "Send a playing GIF: it flies into the chat",
+     "ok": true
+    },
+    {
+     "name": "Send a GIF right after its tab opened",
+     "ok": true
+    },
+    {
+     "name": "Open the GIFs of the profile",
+     "ok": true
+    },
+    {
+     "name": "Open the group Message Lab in a new account and wait until it is quiet",
+     "ok": true
+    },
+    {
+     "name": "Processor time at rest, round 1",
+     "ok": true
+    },
+    {
+     "name": "Processor time at rest, round 2",
+     "ok": true
+    }
+   ],
+   "pictures": [
+    "before-01-chat.jpg",
+    "before-02-tab-opens.jpg",
+    "before-03-gif-tab.jpg",
+    "before-04-no-focus.jpg",
+    "before-05-opened-without-focus.jpg",
+    "before-06-tab-back.jpg",
+    "before-07-closed.jpg",
+    "before-08-reopened.jpg",
+    "before-09-reopens.jpg",
+    "before-10-restored.jpg",
+    "before-11-smaller.jpg",
+    "before-12-smaller-panel.jpg",
+    "before-13-larger.jpg",
+    "before-14-preview.jpg",
+    "before-15-preview-closed.jpg",
+    "before-16-menu.jpg",
+    "before-17-flight.jpg",
+    "before-18-sent.jpg",
+    "before-19-flight-early.jpg",
+    "before-20-sent-early.jpg",
+    "before-21-profile.jpg",
+    "before-22-profile-gifs.jpg",
+    "before-23-quiet-chat.jpg",
+    "before-24-tab-round-1.jpg",
+    "before-24-tab-round-2.jpg",
+    "before-25-end.jpg"
+   ],
+   "rest": {
+    "open": [
+     {
+      "wall": 60.0,
+      "cpu": 34.56,
+      "processes": 1
+     },
+     {
+      "wall": 60.0,
+      "cpu": 35.24,
+      "processes": 1
+     }
+    ],
+    "minimised": [
+     {
+      "wall": 60.0,
+      "cpu": 0.25,
+      "processes": 1
+     },
+     {
+      "wall": 60.0,
+      "cpu": 0.2,
+      "processes": 1
+     }
+    ],
+    "gif-tab": [
+     {
+      "wall": 60.0,
+      "cpu": 103.14,
+      "processes": 1
+     },
+     {
+      "wall": 60.0,
+      "cpu": 100.89,
+      "processes": 1
+     }
+    ],
+    "panel-closed": [
+     {
+      "wall": 60.0,
+      "cpu": 36.3,
+      "processes": 1
+     },
+     {
+      "wall": 60.0,
+      "cpu": 34.48,
+      "processes": 1
+     }
+    ]
+   }
+  },
+  "head": {
+   "commit": "e4705d427f3ea6901f7d038f5f984e334ccffbf0",
+   "build_exit": 0,
+   "started": true,
+   "steps": [
+    {
+     "name": "Start the app with the sample account",
+     "ok": true
+    },
+    {
+     "name": "Open the chat with Alice Cooper",
+     "ok": true
+    },
+    {
+     "name": "Open the emoji panel and its GIF tab: both GIFs play",
+     "ok": true
+    },
+    {
+     "name": "The picture stays inside its cell",
+     "ok": true
+    },
+    {
+     "name": "Give another window the focus: the GIFs play on",
+     "ok": true
+    },
+    {
+     "name": "Open the GIF tab while the window has no focus",
+     "ok": true
+    },
+    {
+     "name": "Go to the emoji tab and back at once",
+     "ok": true
+    },
+    {
+     "name": "Go to the emoji tab and back after eight seconds",
+     "ok": true
+    },
+    {
+     "name": "Close the panel and open it again at once",
+     "ok": true
+    },
+    {
+     "name": "Close the panel and open it again after eight seconds",
+     "ok": true
+    },
+    {
+     "name": "Minimise the window for eight seconds and bring it back",
+     "ok": true
+    },
+    {
+     "name": "Make the window smaller, open the panel there, and make the window larger again",
+     "ok": true
+    },
+    {
+     "name": "Hold the mouse button on a GIF: the large preview plays",
+     "ok": true
+    },
+    {
+     "name": "Open the menu of a GIF",
+     "ok": true
+    },
+    {
+     "name": "Send a playing GIF: it flies into the chat",
+     "ok": true
+    },
+    {
+     "name": "Send a GIF right after its tab opened",
+     "ok": true
+    },
+    {
+     "name": "Open the GIFs of the profile",
+     "ok": true
+    },
+    {
+     "name": "Open the group Message Lab in a new account and wait until it is quiet",
+     "ok": true
+    },
+    {
+     "name": "Processor time at rest, round 1",
+     "ok": true
+    },
+    {
+     "name": "Processor time at rest, round 2",
+     "ok": true
+    }
+   ],
+   "pictures": [
+    "after-01-chat.jpg",
+    "after-02-tab-opens.jpg",
+    "after-03-gif-tab.jpg",
+    "after-04-no-focus.jpg",
+    "after-05-opened-without-focus.jpg",
+    "after-06-tab-back.jpg",
+    "after-07-closed.jpg",
+    "after-08-reopened.jpg",
+    "after-09-reopens.jpg",
+    "after-10-restored.jpg",
+    "after-11-smaller.jpg",
+    "after-12-smaller-panel.jpg",
+    "after-13-larger.jpg",
+    "after-14-preview.jpg",
+    "after-15-preview-closed.jpg",
+    "after-16-menu.jpg",
+    "after-17-flight.jpg",
+    "after-18-sent.jpg",
+    "after-19-flight-early.jpg",
+    "after-20-sent-early.jpg",
+    "after-21-profile.jpg",
+    "after-22-profile-gifs.jpg",
+    "after-23-quiet-chat.jpg",
+    "after-24-tab-round-1.jpg",
+    "after-24-tab-round-2.jpg",
+    "after-25-end.jpg"
+   ],
+   "rest": {
+    "open": [
+     {
+      "wall": 60.0,
+      "cpu": 36.93,
+      "processes": 1
+     },
+     {
+      "wall": 60.0,
+      "cpu": 37.05,
+      "processes": 1
+     }
+    ],
+    "minimised": [
+     {
+      "wall": 60.0,
+      "cpu": 0.26,
+      "processes": 1
+     },
+     {
+      "wall": 60.0,
+      "cpu": 0.22,
+      "processes": 1
+     }
+    ],
+    "gif-tab": [
+     {
+      "wall": 60.0,
+      "cpu": 102.65,
+      "processes": 1
+     },
+     {
+      "wall": 60.0,
+      "cpu": 102.73,
+      "processes": 1
+     }
+    ],
+    "panel-closed": [
+     {
+      "wall": 60.0,
+      "cpu": 37.16,
+      "processes": 1
+     },
+     {
+      "wall": 60.0,
+      "cpu": 35.88,
+      "processes": 1
+     }
+    ]
+   }
+  }
+ }
+}
