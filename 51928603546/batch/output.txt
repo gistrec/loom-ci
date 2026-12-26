@@ -1,0 +1,14 @@
+shot a-newcall
+shot b-callsettings
+shot c-callmenu
+0x01200000  0 41   52   1100 740  888d8d5defc4 Telegram
+0x00600008  0 385  344  512  176  888d8d5defc4 
+shot d-add
+shot e-mute
+shot f-ended
+0x01200000  0 41   52   1100 740  888d8d5defc4 Telegram
+0x00600008  0 385  344  512  176  888d8d5defc4 
+shot g-video
+0x01200000  0 41   52   1100 740  888d8d5defc4 Telegram
+0x00600008  0 385  344  512  176  888d8d5defc4 
+exit 0
