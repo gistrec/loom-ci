@@ -33,7 +33,7 @@ step "Make the window smaller, open the panel there, and make the window larger 
 xdotool windowsize $w 900 620; sleep 3; pic 11-smaller; click 858 618; sleep 3; pic 12-smaller-panel
 xdotool windowsize $w 1100 740; sleep 3; light 760 640 || panel 3; both; pic 13-larger
 step "Hold the mouse button on a GIF: the large preview plays"
-at 795 354; xdotool mousedown 1; sleep 2; pic 14-preview; check "the preview plays" moves "the middle of the panel" 760 420 300 200; xdotool mouseup 1; sleep 1.5; pic 15-preview-closed; both
+film 14-preview 40 30 1100 740 6 press 795 354 4; sleep 1.5; pic 15-preview-closed; both
 step "Open the menu of a GIF"
 rclick 795 354; sleep 1; pic 16-menu; key Escape; sleep 1; light 760 640 || panel 3; both
 step "Send a playing GIF: it flies into the chat"
@@ -42,4 +42,4 @@ check "the panel is closed" shut; check "the chat list has a new first row" [ "$
 step "Send a GIF right after its tab opened"
 panel; click 850 675; sleep 1; press 965 675; film 19-flight-early 432 30 708 740 4 press 911 354; sleep 2; pic 20-sent-early; check "the panel is closed" shut
 step "Open the GIFs of the profile"
-click 545 62; sleep 2; pic 21-profile; scroll 800 500 10; sleep 1; pic 22-profile-media
+click 545 62; sleep 2; pic 21-profile; click 886 514; sleep 3; pic 22-profile-gifs; check "GIF 1 of the grid plays" moves "GIF 1 of the grid" 456 164 84 84; check "GIF 2 of the grid plays" moves "GIF 2 of the grid" 550 164 84 84
