@@ -43,3 +43,15 @@ step "Send a GIF right after its tab opened"
 panel; click 850 675; sleep 1; press 965 675; film 19-flight-early 432 30 708 740 4 press 911 354; sleep 2; pic 20-sent-early; check "the panel is closed" shut
 step "Open the GIFs of the profile"
 click 545 62; sleep 2; pic 21-profile; click 886 514; sleep 3; pic 22-profile-gifs; check "GIF 1 of the grid plays" moves "GIF 1 of the grid" 456 164 84 84; check "GIF 2 of the grid plays" moves "GIF 2 of the grid" 550 164 84 84
+
+# Processor time at rest, in the group Message Lab: Alice's chat has animations of its own that would hide a difference.
+away() { w=$(win); xdotool windowminimize $w; rest minimised $round; xdotool windowactivate --sync $w; sleep 2; }
+step "Open the group Message Lab in a new account and wait until it is quiet"
+export TG_OFFLINE_SEED_MESSAGES=1; WARM=28 start c; WARM=20 start c; click 280 155; sleep 10; pic 23-quiet-chat
+for round in 1 2; do
+  step "Processor time at rest, round $round"
+  rest open $round; away
+  panel; [ $round = 1 ] && gifs; rest gif-tab $round; both; pic 24-tab-round-$round
+  at 795 600; key Escape; check "the panel is closed" shut; rest panel-closed $round
+done
+pic 25-end

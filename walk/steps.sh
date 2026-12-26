@@ -37,4 +37,20 @@ drawn() { local n; n=$(colours "${@:2}"); note "$1: $n colours in the area $2,$3
 zoom() { import -window root -crop "$4x$5+$2+$3" +repage /tmp/zoom.png; convert /tmp/zoom.png -scale 400% -quality 90 "$OUT/$1.jpg"; echo "$1" >> "$OUT/pictures.txt"; say "  picture $1, four times larger"; } # zoom NAME X Y W H
 focused() { [ "$(xdotool getactivewindow)" = "$(win)" ]; }
 unfocused() { ! focused; }
+hidden() { xprop -id "$(xdotool search --name '^Telegram$' | tail -1)" _NET_WM_STATE | grep -q _NET_WM_STATE_HIDDEN; }
+rest() { # rest NAME ROUND : processor time over 60 seconds in which nobody touches the app; NAME minimised needs a minimised window
+  at 1250 790; sleep 8
+  local n ok=true; n=$(python3 /walk-lib/cpu.py 60)
+  if [ "$1" = minimised ]; then hidden || { ok=false; say "  the window is not minimised"; }; fi
+  alive || ok=false
+  say "$(N="$n" OK=$ok python3 - "$1" "$2" "$OUT/rest.jsonl" <<'P'
+import json, os, sys
+n, ok, (name, number, file) = json.loads(os.environ["N"]), os.environ["OK"] == "true", sys.argv[1:]
+parts = n.pop("parts")
+open(file, "a").write(json.dumps({"name": name, "round": int(number), "ok": ok, **n}) + "\n")
+print(f"rest {name} {number}: {n['cpu']:.2f} s of processor in {n['wall']:.1f} s, {n['processes']} processes")
+print("    " + ", ".join(f"{part} {value:.2f}" for part, value in parts.items()))
+P
+)"
+  [ $ok = true ] || STEP_OK=false; }
 fixtures; display ${SCREEN:-1280x800}

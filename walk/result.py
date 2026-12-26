@@ -21,7 +21,14 @@ for side, word in (("base", "before"), ("head", "after")):
     if Path(f"apps/app-{side}/build.log").is_file():
         shutil.copy(f"apps/app-{side}/build.log", result / f"{word}-build.log")
     steps = [json.loads(line) for line in lines("steps.jsonl")]
-    sides[side] = {"commit": build.get("commit"), "build_exit": build.get("build_exit"), "started": (raw / "started").is_file(), "steps": steps, "pictures": pictures}
+    rounds, rest = [json.loads(line) for line in lines("rest.jsonl")], None
+    if rounds and all(one["ok"] for one in rounds):
+        rest = {}
+        for one in rounds:
+            rest.setdefault(one["name"], []).append({key: one[key] for key in ("wall", "cpu", "processes")})
+    elif rounds and side == "head":
+        errors.append("the head was not measured at rest: it ended or its window was not minimised")
+    sides[side] = {"commit": build.get("commit"), "build_exit": build.get("build_exit"), "started": (raw / "started").is_file(), "steps": steps, "pictures": pictures, "rest": rest}
     log += [f"[{side}] commit {build.get('commit')}, build exit {build.get('build_exit')}"] + lines("walk.txt") + [""]
     whole = whole and (raw / "done").is_file()
     if build.get("commit") != env["BASE" if side == "base" else "HEAD"] or build.get("run") != int(env["BUILD_RUN"]):
@@ -31,6 +38,7 @@ if head["build_exit"] != 0: errors.append("the head did not build")
 if not head["started"]: errors.append("the head did not start")
 errors += [f"the head failed: {step['name']}" for step in head["steps"] if not step["ok"]]
 if [step["name"] for step in head["steps"]] != [step["name"] for step in sides["base"]["steps"]]: errors.append("the two sides did not do the same steps")
+if (head["rest"] is None) != (sides["base"]["rest"] is None): errors.append("only one side was measured at rest")
 if not head["steps"]: errors.append("the head did no steps")
 if not whole: errors.append("the steps did not reach their end")
 steps_file = env["STEPS"]

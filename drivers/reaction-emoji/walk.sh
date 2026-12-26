@@ -23,3 +23,13 @@ stop; WARM=9 start a --night; click 280 225; sleep 1; click 280 155; sleep 3; pi
 step "Start with the picture in the sample folder, open the group and wait"
 export SAMPLE=/tmp/fix; WARM=28 start b; WARM=9 start b; film 09-picture-arrives 470 610 260 100 8 press 280 155; sleep 5; at 900 300; pic 10-with-picture
 check "the first reaction shows something" drawn "the place of the first emoji" 500 677 22 20
+
+# Processor time at rest, with the reactions in sight and their pictures missing.
+away() { w=$(win); xdotool windowminimize $w; rest minimised $round; xdotool windowactivate --sync $w; sleep 2; }
+step "Start again with the empty sample folder and wait until it is quiet"
+export SAMPLE=/tmp/empty; WARM=28 start c; WARM=20 start c; click 280 155; sleep 10; pic 11-quiet-chat
+for round in 1 2; do
+  step "Processor time at rest, round $round"
+  rest open $round; away
+done
+pic 12-end
