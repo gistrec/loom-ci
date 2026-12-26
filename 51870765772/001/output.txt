@@ -1,0 +1,55 @@
+Invalid repeat value '0' (must be >= 1)
+Usage: click [options] <button>
+--clearmodifiers       - reset active modifiers (alt, etc) while typing
+--window WINDOW        - specify a window to send click to
+--repeat REPEATS       - number of times to click. Default is 1
+--delay MILLISECONDS   - delay in milliseconds between clicks.
+    This has no effect if you do not use --repeat.
+    Default is 100ms
+
+Button is a button number. Generally, left = 1, middle = 2, 
+right = 3, wheel up = 4, wheel down = 5
+shot a-profile
+shot b-profile-end
+Invalid repeat value '0' (must be >= 1)
+Usage: click [options] <button>
+--clearmodifiers       - reset active modifiers (alt, etc) while typing
+--window WINDOW        - specify a window to send click to
+--repeat REPEATS       - number of times to click. Default is 1
+--delay MILLISECONDS   - delay in milliseconds between clicks.
+    This has no effect if you do not use --repeat.
+    Default is 100ms
+
+Button is a button number. Generally, left = 1, middle = 2, 
+right = 3, wheel up = 4, wheel down = 5
+shot c-more
+Invalid repeat value '0' (must be >= 1)
+Usage: click [options] <button>
+--clearmodifiers       - reset active modifiers (alt, etc) while typing
+--window WINDOW        - specify a window to send click to
+--repeat REPEATS       - number of times to click. Default is 1
+--delay MILLISECONDS   - delay in milliseconds between clicks.
+    This has no effect if you do not use --repeat.
+    Default is 100ms
+
+Button is a button number. Generally, left = 1, middle = 2, 
+right = 3, wheel up = 4, wheel down = 5
+shot d-chatsearch
+Invalid repeat value '0' (must be >= 1)
+Usage: click [options] <button>
+--clearmodifiers       - reset active modifiers (alt, etc) while typing
+--window WINDOW        - specify a window to send click to
+--repeat REPEATS       - number of times to click. Default is 1
+--delay MILLISECONDS   - delay in milliseconds between clicks.
+    This has no effect if you do not use --repeat.
+    Default is 100ms
+
+Button is a button number. Generally, left = 1, middle = 2, 
+right = 3, wheel up = 4, wheel down = 5
+shot e-call
+0x01200000  0 41   52   1100 740  4ee0872b9f77 Telegram
+0x0120000b  0 281  142  720  560  4ee0872b9f77 
+shot f-group
+shot g-groupprofile
+shot h-groupprofile-end
+exit 0
