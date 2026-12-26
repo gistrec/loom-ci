@@ -1,0 +1,20 @@
+=== start m 
+The system keyring can't keep the key of the databases, so /tmp/roots/m holds it unprotected
+2026-12-26 15:31:50.338 Telegram.bin[237:b95ea6c0] OfflineAccountSeed: switched to the offline account
+SQL error 1: no such table: t19 on SQL
+SQL error 1: no such table: t19 on SQL
+SQL error 1: no such table: t19 on SQL
+SQL error 1: no such table: t19 on SQL
+=== start m 
+The system keyring can't keep the key of the databases, so /tmp/roots/m holds it unprotected
+Rejected arguments for media.transferStatus (2 supplied)
+Rejected arguments for media.transferStatus (2 supplied)
+=== start n 
+The system keyring can't keep the key of the databases, so /tmp/roots/n holds it unprotected
+2026-12-26 15:32:41.706 Telegram.bin[655:1f446c0] OfflineAccountSeed: switched to the offline account
+SQL error 1: no such table: t19 on SQL
+SQL error 1: no such table: t19 on SQL
+SQL error 1: no such table: t19 on SQL
+SQL error 1: no such table: t19 on SQL
+=== start n 
+The system keyring can't keep the key of the databases, so /tmp/roots/n holds it unprotected

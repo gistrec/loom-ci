@@ -1,0 +1,7 @@
+shot a-list
+shot b-row1
+shot c-row2
+shot d-row1
+shot e-row2
+shot f-row3
+exit 0
