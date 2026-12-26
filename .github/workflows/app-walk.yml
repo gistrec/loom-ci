@@ -10,6 +10,9 @@ on:
       build:
         description: Run id of app-build, empty for walk/build-run
         default: ""
+      app:
+        description: Name of the artifact with the app
+        default: app
 
 permissions:
   contents: read
@@ -29,7 +32,7 @@ jobs:
       - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet; echo "RUN=${BUILD:-$(cat walk/build-run)}" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
-          name: app
+          pattern: ${{ inputs.app || 'app' }}
           run-id: ${{ env.RUN }}
           github-token: ${{ github.token }}
           path: app
