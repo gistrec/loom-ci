@@ -1,0 +1,14 @@
+=== start r --open settings.general
+The system keyring can't keep the key of the databases, so /tmp/roots/r holds it unprotected
+2026-12-26 09:58:55.259 Telegram.bin[238:1a3466c0] OfflineAccountSeed: switched to the offline account
+=== start r --open settings.notifications
+The system keyring can't keep the key of the databases, so /tmp/roots/r holds it unprotected
+=== start r --open settings.privacy
+The system keyring can't keep the key of the databases, so /tmp/roots/r holds it unprotected
+=== start r --open settings.appearance
+The system keyring can't keep the key of the databases, so /tmp/roots/r holds it unprotected
+=== start r --open settings.datastorage
+The system keyring can't keep the key of the databases, so /tmp/roots/r holds it unprotected
+settings.datastorage can't be opened
+=== start r --open chat.screen --peer 1
+The system keyring can't keep the key of the databases, so /tmp/roots/r holds it unprotected
