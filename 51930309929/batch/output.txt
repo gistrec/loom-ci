@@ -1,0 +1,9 @@
+shot a-find
+shot b-next
+shot c-x
+shot d-closed
+shot e-none
+shot f-searchnone
+shot g-searchreport
+shot h-open
+exit 0
