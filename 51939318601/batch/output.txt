@@ -1,0 +1,9 @@
+shot a-draft
+/walk-lib/lib.sh: line 42:   238 Killed                  ( cd /tmp && exec setsid /app/Telegram/Telegram --root /tmp/roots/$root --sample /tmp/fix --size ${SIZE:-1100x740} "$@" >> /tmp/app.log 2>&1 )
+shot b-restart
+shot c-draftback
+shot d-ctrlw  *** APP NOT RUNNING
+shot e-voice
+shot f-voice2
+shot g-toggle
+exit 0
