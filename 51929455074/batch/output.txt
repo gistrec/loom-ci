@@ -1,0 +1,7 @@
+shot a-info
+shot b-edit
+shot c-done
+shot d-again
+shot e-resized
+shot f-addcontact
+exit 0
