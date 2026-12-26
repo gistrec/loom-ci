@@ -1,0 +1,10 @@
+shot a-end
+shot b-logout
+0x01200000  0 41   52   1100 740  f5787e431c43 Telegram
+0x01200009  0 391  122  500  600  f5787e431c43 Alice Cooper @ Media
+shot c-after
+0x01200000  0 41   52   1100 740  f5787e431c43 Telegram
+0x01200009  0 391  122  500  600  f5787e431c43 Alice Cooper @ Media
+ALIVE
+shot d-restart
+exit 0
