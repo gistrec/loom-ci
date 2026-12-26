@@ -1,0 +1,16 @@
+shot a-call
+0x01200000  0 41   52   1100 740  820060bd82d1 Telegram
+0x01200009  0 281  142  720  560  820060bd82d1 
+shot b-settings
+0x01200000  0 41   52   1100 740  820060bd82d1 Telegram
+0x01200009  0 281  142  720  560  820060bd82d1 
+shot c-mute
+shot d-end
+0x01200000  0 41   52   1100 740  820060bd82d1 Telegram
+0x01200009  0 281  142  720  560  820060bd82d1 
+shot e-video
+0x01200000  0 41   52   1100 740  820060bd82d1 Telegram
+0x0120000e  0 2    44   1278 773  820060bd82d1 Media Viewer
+shot f-callset
+shot g-granted
+exit 0
