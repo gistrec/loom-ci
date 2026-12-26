@@ -1,0 +1,8 @@
+shot a-dialog
+shot b-many
+shot c-sent
+shot d-text
+shot e-typed
+shot f-saved
+shot g-sent
+exit 0
