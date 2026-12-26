@@ -92,6 +92,15 @@ def finish_checkout(root):
     # which takes more than an hour for ChatUI. Fixed on SwiftPM's main: swiftlang/swift-package-manager#10744.
     manifest = root / IOS / "submodules/ManagedFile/Package.swift"
     manifest.write_text(manifest.read_text().replace('path: "../../submodules/telegram-ios/submodules/SSignalKit"', 'path: "../SSignalKit"'))
+    utils = root / "packages/TelegramUtils/Package.swift"
+    text = utils.read_text()
+    if "UITestSupport" in text and "LoomAppKit" not in text:
+        for old, new in (('        .package(name: "PlatformMac", path: "../PlatformMac"),\n', '        .package(name: "LoomAppKit", path: "../LoomAppKit"),\n        .package(name: "PlatformMac", path: "../PlatformMac"),\n'),
+                         ('(portableOnly ? [] : [.product(name: "PlatformMac", package: "PlatformMac")])', '(portableOnly ? [] : [.product(name: "LoomAppKit", package: "LoomAppKit"), .product(name: "PlatformMac", package: "PlatformMac")])')):
+            assert text.count(old) == 1, old
+            text = text.replace(old, new)
+        utils.write_text(text)
+        print("trial: UITestSupport names LoomAppKit", flush=True)
     ring = root / IOS / "submodules/RingBuffer"
     if not ring.is_symlink():
         # As in upstream's workflow: Xcode resolves RingBuffer to packages/RingBuffer, SwiftPM needs to be told.
