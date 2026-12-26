@@ -1,0 +1,12 @@
+shot a-call
+0x01200000  0 41   52   1100 740  35ca79624df1 Telegram
+shot b-settings
+0x01200000  0 41   52   1100 740  35ca79624df1 Telegram
+shot c-mute
+shot d-end
+0x01200000  0 41   52   1100 740  35ca79624df1 Telegram
+shot e-video
+0x01200000  0 41   52   1100 740  35ca79624df1 Telegram
+shot f-callset
+shot g-granted
+exit 0
