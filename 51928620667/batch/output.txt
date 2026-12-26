@@ -1,0 +1,11 @@
+shot a-playlist
+shot b-speed
+shot c-pdf
+0x01200000  0 41   52   1100 740  c1349a042719 Telegram
+0x01a00007  0 640  337  640  480  c1349a042719 lab-downloads - Thunar
+shot d-menu
+shot e-sendmenu
+shot f-format
+shot g-link
+shot h-calendar
+exit 0
