@@ -1,0 +1,30 @@
+name: app-walk
+run-name: app-walk
+
+on:
+  push:
+    branches: [app-walk]
+    paths: [.github/workflows/app-walk.yml, walk/**]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  walk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet; echo "RUN=$(cat walk/build-run)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: app
+          run-id: ${{ env.RUN }}
+          github-token: ${{ github.token }}
+          path: app
+      - run: bash walk/server.sh
+        env:
+          TOKEN: ${{ github.token }}

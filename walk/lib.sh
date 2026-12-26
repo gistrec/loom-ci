@@ -1,0 +1,49 @@
+# Sourced by every batch. The app runs without a network, in the made-up account of --sample.
+export DISPLAY=:99 HOME=/tmp/home XDG_RUNTIME_DIR=/tmp/run LANG=C.UTF-8 PULSE_SERVER=unix:/tmp/run/pulse/native
+mkdir -p $HOME $XDG_RUNTIME_DIR; chmod 700 $XDG_RUNTIME_DIR
+: "${OUT:=/walk/out/none}"; mkdir -p "$OUT"
+PAUSE=0.8
+fixtures() {
+  [ -f /tmp/fix/photo.jpg ] && return
+  mkdir -p /tmp/fix /tmp/send; cd /tmp/fix
+  ffmpeg -loglevel error -y -f lavfi -i testsrc2=s=1280x720:d=1 -frames:v 1 photo.jpg
+  ffmpeg -loglevel error -y -f lavfi -i mandelbrot=s=1280x720 -frames:v 1 photo.png
+  ffmpeg -loglevel error -y -f lavfi -i testsrc=s=640x360:d=20:r=25 -f lavfi -i sine=f=440:d=20 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest -movflags +faststart video.mp4
+  ffmpeg -loglevel error -y -f lavfi -i testsrc2=s=400x400:d=2:r=25 -c:v libx264 -pix_fmt yuv420p -an -movflags +faststart animation.mp4
+  ffmpeg -loglevel error -y -f lavfi -i sine=f=330:d=20 -c:a aac audio.m4a
+  printf '%%!PS\n/Helvetica findfont 40 scalefont setfont 72 700 moveto (Quarterly Report) show showpage\n' | gs -q -sDEVICE=pdfwrite -o document.pdf -
+  cp "$(find /app/Telegram -name '*.tgs' | sort | head -1)" sticker.tgs
+  cp photo.jpg photo.png video.mp4 /tmp/send/; cp audio.m4a "/tmp/send/song.m4a"; cp document.pdf /tmp/send/report.pdf; echo hello > /tmp/send/notes.txt
+  ffmpeg -loglevel error -y -i animation.mp4 /tmp/send/anim.gif
+}
+display() { # display [WxH]
+  local size=${1:-1280x800}
+  pkill openbox; pkill Xvfb; sleep 0.5; rm -f /tmp/.X99-lock
+  Xvfb :99 -screen 0 ${size}x24 >/tmp/xvfb.log 2>&1 & sleep 1.5
+  openbox >/tmp/openbox.log 2>&1 & sleep 0.5
+  pgrep pulseaudio >/dev/null || pulseaudio --start --exit-idle-time=-1 --load="module-null-sink sink_name=out" >/dev/null 2>&1
+}
+start() { # start ROOT [args]
+  stop; local root=$1; shift
+  touch /tmp/app.log; echo "=== start $root $*" >> /tmp/app.log
+  (cd /tmp && exec setsid /app/Telegram/Telegram --root /tmp/roots/$root --sample /tmp/fix --size ${SIZE:-1100x740} "$@" >>/tmp/app.log 2>&1) &
+  for i in $(seq 60); do sleep 1; win >/dev/null && break; done
+  sleep ${WARM:-6}; place
+}
+win() { xdotool search --onlyvisible --name '^Telegram$' 2>/dev/null | tail -1 | grep .; }
+place() { local w; w=$(win) && xdotool windowactivate --sync $w windowmove $w ${X:-40} ${Y:-30}; sleep 0.3; }
+stop() { pkill -x Telegram.bin 2>/dev/null; for i in 1 2 3 4 5 6; do alive || return 0; sleep 0.5; done; pkill -9 -x Telegram.bin; sleep 0.5; }
+alive() { pgrep -x Telegram.bin >/dev/null; }
+at() { xdotool mousemove $1 $2; sleep 0.12; }
+click() { at $1 $2; xdotool mousedown 1; sleep 0.06; xdotool mouseup 1; sleep $PAUSE; }
+rclick() { at $1 $2; xdotool mousedown 3; sleep 0.06; xdotool mouseup 3; sleep $PAUSE; }
+mclick() { at $1 $2; xdotool click 2; sleep $PAUSE; }
+dbl() { at $1 $2; xdotool click --repeat 2 --delay 90 1; sleep $PAUSE; }
+hover() { at $1 $2; sleep ${3:-0.8}; }
+drag() { at $1 $2; xdotool mousedown 1; sleep 0.25; local i; for i in 1 2 3 4 5 6 7 8; do xdotool mousemove $(( $1 + ($3-$1)*i/8 )) $(( $2 + ($4-$2)*i/8 )); sleep 0.07; done; [ -n "$5" ] && shot "$5"; sleep 0.3; xdotool mouseup 1; sleep $PAUSE; }
+hold() { at $1 $2; xdotool mousedown 1; sleep $3; xdotool mouseup 1; sleep $PAUSE; }
+scroll() { at $1 $2; local b=5 n=$3; [ $n -lt 0 ] && b=4 && n=$((-n)); xdotool click --repeat $n --delay 40 $b; sleep $PAUSE; }
+key() { xdotool key --clearmodifiers "$@"; sleep $PAUSE; }
+text() { xdotool type --delay 40 -- "$1"; sleep $PAUSE; }
+paste() { printf '%s' "$1" | xclip -selection clipboard -i >/dev/null 2>&1; sleep 0.2; key ctrl+v; }
+shot() { import -window root "$OUT/$1.png" 2>/dev/null; convert "$OUT/$1.png" -quality 82 "$OUT/$1.jpg"; rm -f "$OUT/$1.png"; alive && echo "shot $1" || echo "shot $1  *** APP NOT RUNNING"; }
