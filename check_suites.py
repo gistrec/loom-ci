@@ -8,6 +8,7 @@ With RED_SHA or MUTANT_SHA the tests run on the head and on those commits, which
 This script judges nothing: a failed test or a file that does not compile is a result, and the job is green. It is red when it does not know what happened.
 """
 import hashlib
+import json
 import os
 import pathlib
 import platform
@@ -99,16 +100,106 @@ def crash_reports(out, label, folder=pathlib.Path.home() / "Library/Logs/Diagnos
         shutil.move(str(path), str(out / f"{label}-crash-{path.name}"))
 
 
-def run_sides(part, tree, prepare):
+SCHEMES = "Telegram-Mac.xcworkspace/xcshareddata/xcschemes"
+BUILT = "** TEST BUILD SUCCEEDED **"
+
+
+def xcode_scheme(tree):
+    """The Xcode scheme with which upstream tests this package on the Mac, None when it has none on one of the sides.
+
+    SwiftPM links LoomUI both into libSharedCore.dylib and into the test bundle, and then a test that shows a view may crash. Xcode links it once."""
+    found = set()
+    for label in sides(tree.values):
+        text = tree.git("show", f"{tree.values[label]}:packages/{tree.values['package']}/Tests/run-tests.sh", check_exit=False)
+        match = re.search(r'/scripts/xcodebuild-package-tests\.sh" (\w+) "\$@"\s*$', text)
+        found.add(match[1] if match and tree.git("ls-tree", tree.values[label], f"{SCHEMES}/{match[1]}.xcscheme").strip() else None)
+    if len(found) != 1:
+        raise SystemExit(f"check: the sides are tested in different ways on the Mac: {found}")
+    return found.pop()
+
+
+def every_target(text, package, targets):
+    """The scheme with all test targets of the package. Upstream's leaves some out and names some of other packages."""
+    rows = "".join(f'''<TestableReference skipped = "NO"><BuildableReference BuildableIdentifier = "primary" BlueprintIdentifier = "{name}" BuildableName = "{name}" BlueprintName = "{name}" ReferencedContainer = "container:packages/{package}"></BuildableReference></TestableReference>''' for name in targets)
+    text, count = re.subn(r"<Testables>.*</Testables>", f"<Testables>{rows}</Testables>", text, flags=re.S)
+    if count != 1:
+        raise SystemExit("check: the scheme has no list of tests")
+    return text
+
+
+def enumerated(data):
+    """{target: its tests} from `xcodebuild -enumerate-tests`."""
+    found = {}
+    for value in data["values"]:
+        for row in value["enabledTests"]:
+            target, group, test = row["identifier"].split("/")
+            found.setdefault(target, set()).add(f"{group}.{test.removesuffix('()')}")
+    return found
+
+
+def by_target(text):
+    """{target: its part of the log of all tests}, which run one after the other."""
+    parts, now = {}, None
+    for line in cp.plain_log(text).splitlines(keepends=True):
+        match = re.match(r"Test Case '-\[(\w+)\.\w+ \w+\]' started", line)
+        now = match[1] if match else now
+        if now:
+            parts.setdefault(now, []).append(line)
+    return {name: "".join(lines) for name, lines in parts.items()}
+
+
+def xcode_suite(tree, label, scheme):
+    """What cp.run_suite gives, by upstream's own script. Xcode starts again by itself after a test that takes the process down."""
+    place, package = pathlib.Path(f"build-{label}").resolve(), tree.values["package"]
+    suite = {"runner": "xcodebuild", "build_exit": 0, "targets": {}, "declared": [target["name"] for target in cp.dumped(tree.package, dict(os.environ))["targets"] if target["type"] == "test"]}
+    path = tree.root / SCHEMES / f"{scheme}.xcscheme"
+    path.write_text(every_target(path.read_text(), package, suite["declared"]))
+    flags = ["-derivedDataPath", str(place), "MACOSX_DEPLOYMENT_TARGET=12.0", "CODE_SIGNING_ALLOWED=NO", "COMPILER_INDEX_STORE_ENABLE=NO", "-skipMacroValidation"]
+
+    def tests(log, *more):
+        """The exit code, and what the log says before and after the build was done."""
+        code = cp.timed(["bash", "scripts/xcodebuild-package-tests.sh", scheme, *flags, *more], log, cp.BUILD_SECONDS + cp.TEST_SECONDS, cwd=tree.root)
+        return (code, *log.read_text(errors="replace").partition(BUILT)[::2])
+
+    whole, log = tree.out / f"{label}-xcode.log", tree.out / f"{label}-build.log"
+    code, build, text = tests(whole)
+    log.write_text(build)
+    if BUILT not in whole.read_text(errors="replace"):
+        return {**suite, "build_exit": code or 1, "build_errors": cp.build_errors(build)}
+    listing = tree.out / f"{label}-list.json"
+    check.run(["xcodebuild", "test-without-building", "-workspace", "Telegram-Mac.xcworkspace", "-scheme", scheme, "-destination", "platform=macOS,arch=arm64", "-derivedDataPath", str(place), "-disableAutomaticPackageResolution",
+               "-skipPackagePluginValidation", "-enumerate-tests", "-test-enumeration-style", "flat", "-test-enumeration-format", "json", "-test-enumeration-output-path", str(listing)], cwd=tree.root)
+    listed, parts = enumerated(json.loads(listing.read_text())), by_target(text)
+    if set(listed) != set(suite["declared"]):
+        raise SystemExit(f"check: Xcode lists the tests of {sorted(listed)}, the manifest has {sorted(suite['declared'])}")
+    outcome = lambda name, said, code: cp.target_result({"xctest": listed[name], "swift_testing": 0}, said, code)
+    first = {name: outcome(name, parts.get(name, ""), 0) for name in listed}
+    blamed = {name for name, result in first.items() if result["failed"] or result["not_run"]}
+    for name in sorted(listed):
+        logs = [tree.out / f"{label}-{name}{end}.log" for end in ("", "-again")]
+        logs[0].write_text(parts.get(name, ""))
+        # One exit code speaks for all targets. When none of them explains it, nobody knows whose fault it is.
+        own = code if code == cp.TIMED_OUT or not blamed or name in blamed else 0
+        result = outcome(name, parts.get(name, ""), own)
+        if result["failed"] or result["not_run"]:
+            again, _, said = tests(logs[1], f"-only-testing:{name}")
+            logs[1].write_text(said)
+            result = cp.steady(result, outcome(name, said, again))
+        suite["targets"][name] = result
+        print(f"check: {label} {name}: exit {own}, " + ", ".join(f"{len(result[key])} {key}" for key in ("passed", "failed", "skipped", "not_run")), flush=True)
+    return suite
+
+
+def run_sides(part, tree, prepare, run=None):
     """Every side in turn. A test target that goes wrong runs twice, and only what goes wrong twice counts."""
     part.data["sides"] = {}
     for label in sides(tree.values):
         flags, environment = prepare(label)
-        suite = cp.run_suite(tree, label, flags, environment, repeat=True)
+        suite = run(tree, label) if run else cp.run_suite(tree, label, flags, environment, repeat=True)
         known_failure(suite, (tree.out / f"{label}-build.log").read_text(errors="replace"), label)
         for name, result in suite["targets"].items():
             result["failed_twice"] = failed_twice(result, tree.out / f"{label}-{name}.log", tree.out / f"{label}-{name}-again.log")
-            if result["not_run"]:
+            if result["not_run"] and not run:
                 alone(tree, label, name, result, flags, {**os.environ, **(environment or {})})
         crash_reports(tree.out, label)
         part.data["sides"][label] = suite
@@ -192,7 +283,22 @@ def mac(part, tree):
         native.update(tree.root, ["submodules/libprisma"])
         return native.build_flags(tree.root), None
 
-    run_sides(part, tree, prepare)
+    scheme = xcode_scheme(tree)
+
+    def prepare_xcode(label):
+        cp.prepare_mac(tree, label)
+        # Xcode resolves every package of the workspace, not only what this one needs.
+        native.update(tree.root, [path for path in tree.git("config", "-f", ".gitmodules", "--get-regexp", r"\.path$").split()[1::2] if path != native.IOS])
+        native.run(["bash", "scripts/xcode27.sh", "apply"], tree.root)
+        if not (tree.root / native.IOS / "submodules/MTProtoRustEngine/MTProtoEngineFFI.xcframework").exists():
+            native.update(tree.root / native.IOS, native.RUST)
+            native.run(["sh", "core-xprojects/mtproto-engine/mtproto-engine/build.sh", f"{native.IOS}/third-party/mtproto-engine", "core-xprojects/mtproto-engine/build", f"{native.IOS}/submodules/MTProtoRustEngine"], tree.root)
+        return (), None
+
+    if scheme:
+        run_sides(part, tree, prepare_xcode, lambda tree, label: xcode_suite(tree, label, scheme))
+    else:
+        run_sides(part, tree, prepare)
 
 
 def main(command):

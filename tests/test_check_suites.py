@@ -151,9 +151,81 @@ class RunTests(unittest.TestCase):
     def test_the_mac_gets_the_grammars_too(self):
         steps = []
         with mock.patch.object(cs.sys, "platform", "darwin"), mock.patch.object(cp, "prepare_mac", lambda tree, label: steps.append(label)), mock.patch.object(cs.native, "update", lambda root, paths: steps.append(paths)), mock.patch.object(cs.native, "build_flags", lambda root: ["-x"]), \
-                mock.patch.object(cs, "run_sides", lambda part, tree, prepare: steps.append(prepare("base"))):
+                mock.patch.object(cs, "xcode_scheme", lambda tree: None), mock.patch.object(cs, "run_sides", lambda part, tree, prepare: steps.append(prepare("base"))):
             cs.mac(cp.Part("mac", cs.read_values(GOOD), self.out), types.SimpleNamespace(root=self.out, clone=lambda: {}))
         self.assertEqual(steps, ["base", ["submodules/libprisma"], (["-x"], None)])
+
+    def test_upstreams_script_is_used_when_both_sides_have_it(self):
+        script = 'exec /bin/bash "$repo_root/scripts/xcodebuild-package-tests.sh" DemoTests "$@"\n'
+        def tree(texts, schemes=("a", "b")):
+            def git(*arguments, check_exit=True):
+                commit = arguments[1][0]
+                return texts.get(commit, "") if arguments[0] == "show" else "blob" if commit in schemes and arguments[2].endswith("/DemoTests.xcscheme") else ""
+            return types.SimpleNamespace(values=cs.read_values(GOOD), git=git)
+        self.assertEqual(cs.xcode_scheme(tree({"a": script, "b": script})), "DemoTests")
+        for texts, schemes in (({}, "ab"), ({"a": "swift test\n", "b": "swift test\n"}, "ab"), ({"a": script, "b": script}, ""), ({"a": script + "true\n", "b": script + "true\n"}, "ab")):
+            self.assertIsNone(cs.xcode_scheme(tree(texts, schemes)))
+        for texts in ({"a": script}, {"b": script}, {"a": script, "b": script.replace("DemoTests", "OtherTests")}):
+            with self.assertRaisesRegex(SystemExit, "in different ways"):
+                cs.xcode_scheme(tree(texts))
+
+    def xcode(self, *answers, listed=("T/A/one()", "T/A/two()", "U/B/one()"), declared=("T", "U")):
+        """The suite of a package with two test targets. Each answer is the exit code and the log of one call of the script."""
+        root, answers, calls = self.out / "tree", iter(answers), []
+        (root / cs.SCHEMES).mkdir(parents=True, exist_ok=True)
+        (root / cs.SCHEMES / "S.xcscheme").write_text("<Scheme><Testables>\n<TestableReference/>\n</Testables></Scheme>")
+        def timed(command, log, seconds, **options):
+            calls.append(command)
+            code, text = next(answers)
+            pathlib.Path(log).write_text(text)
+            return code
+        def run(command, **options):
+            pathlib.Path(command[-1]).write_text(json.dumps({"errors": [], "values": [{"enabledTests": [{"identifier": name} for name in listed], "disabledTests": []}]}))
+        with mock.patch.object(cp, "timed", timed), mock.patch.object(cs.check, "run", run), mock.patch.object(cp, "dumped", lambda *_: {"targets": [{"type": "test", "name": name} for name in declared] + [{"type": "regular", "name": "K"}]}):
+            suite = cs.xcode_suite(types.SimpleNamespace(root=root, out=self.out, package=root / "packages/Demo", values=cs.read_values(GOOD)), "head", "S")
+        self.assertIsNone(next(answers, None))
+        return suite, calls, (root / cs.SCHEMES / "S.xcscheme").read_text()
+
+    @staticmethod
+    def said(*rows, built=True):
+        lines = "".join(f"Test Case '-[{name}]' started.\n" + (f"Test Case '-[{name}]' {word} (0.1 seconds).\n" if word else "boom\nRestarting after unexpected exit, crash, or test timeout\n") for name, word in rows)
+        return f"compiling\n{cs.BUILT if built else '/w/source/packages/Demo/A.swift:3:8: error: no'}\n{lines}"
+
+    def test_a_suite_that_xcode_runs(self):
+        good = [("T.A one", "passed"), ("T.A two", "skipped"), ("U.B one", "passed")]
+        suite, calls, scheme = self.xcode((0, self.said(*good)))
+        self.assertEqual((suite["build_exit"], suite["runner"], len(calls)), (0, "xcodebuild", 1))
+        self.assertEqual([suite["targets"][name][key] for name in "TU" for key in ("exit", "passed", "failed", "skipped", "not_run")], [0, ["A.one"], [], ["A.two"], [], 0, ["B.one"], [], [], []])
+        self.assertEqual([scheme.count(f'BlueprintIdentifier = "{name}"') for name in "TUK"], [1, 1, 0])
+        self.assertIn('ReferencedContainer = "container:packages/Demo"', scheme)
+        # One target goes wrong twice, by a failure and by a crash, and the other one keeps its good exit.
+        bad = [("T.A one", "failed"), ("T.A two", ""), ("U.B one", "passed")]
+        suite, calls, _ = self.xcode((65, self.said(*bad)), (65, self.said(*bad[:2])))
+        self.assertEqual(calls[1][-1], "-only-testing:T")
+        self.assertEqual((suite["targets"]["T"]["failed"], suite["targets"]["T"]["exits"], suite["targets"]["U"]["exit"]), (["A.one", "A.two"], [65, 65], 0))
+        self.assertEqual(cs.failed_twice(suite["targets"]["T"], self.out / "head-T.log", self.out / "head-T-again.log"), ["A.one"])
+        # Once only.
+        suite, _, _ = self.xcode((65, self.said(*bad)), (0, self.said(("T.A one", "passed"), ("T.A two", "passed"))))
+        self.assertEqual((suite["targets"]["T"]["failed"], suite["targets"]["T"]["unsteady"]), ([], ["A.one", "A.two"]))
+        # A target that never came is not lost.
+        suite, _, _ = self.xcode((65, self.said(*good[:2])), (65, self.said()))
+        self.assertEqual(suite["targets"]["U"]["not_run"], ["B.one"])
+
+    def test_a_suite_of_xcode_that_nobody_can_judge(self):
+        good = self.said(("T.A one", "passed"), ("T.A two", "passed"), ("U.B one", "passed"))
+        suite, _, _ = self.xcode((65, good), (65, good), (65, good))
+        self.assertEqual([suite["targets"][name]["failed"] for name in "TU"], [[cp.check.PROCESS]] * 2)
+        suite, _, _ = self.xcode((cp.TIMED_OUT, good), (0, good), (0, good))
+        self.assertEqual([suite["targets"][name]["exits"][0] for name in "TU"], [cp.TIMED_OUT] * 2)
+        suite, calls, _ = self.xcode((65, self.said(built=False)))
+        self.assertEqual((suite["build_exit"], suite["build_errors"], suite["targets"], len(calls)), (65, ["/w/source/packages/Demo/A.swift:3:8: error: no"], {}, 1))
+        suite, _, _ = self.xcode((cp.TIMED_OUT, "compiling\n"))
+        self.assertEqual(suite["build_exit"], cp.TIMED_OUT)
+        for listed, declared in ((("T/A/one()",), ("T", "U")), (("T/A/one()", "K/C/one()"), ("T",))):
+            with self.assertRaisesRegex(SystemExit, "Xcode lists"):
+                self.xcode((0, good), listed=listed, declared=declared)
+        with self.assertRaisesRegex(SystemExit, "no list of tests"):
+            cs.every_target("<Scheme/>", "Demo", ["T"])
 
     def test_a_class_that_a_crash_kept_from_running_runs_alone(self):
         case = lambda name, word: f"Test Case '{name}' started at 2026\n" + (f"Test Case '{name}' {word} (0.1 seconds)\n" if word else "")
