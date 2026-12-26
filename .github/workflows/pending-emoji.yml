@@ -1,0 +1,60 @@
+name: pending-emoji
+run-name: ${{ inputs.id || 'pending-emoji' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        required: true
+      base:
+        description: Full hash of the parent of the head
+        required: true
+      head:
+        description: Full hash of a commit in gistrec/telegram-macos
+        required: true
+      rounds:
+        default: "30"
+  push:
+    branches: [pending-emoji]
+    paths: [.github/workflows/pending-emoji.yml, pending_emoji.py, emoji/main.swift]
+
+permissions:
+  contents: read
+
+env:
+  BASE_SHA: ${{ inputs.base || '3212c522966d8b6ba5255c385a3fea580fab1ae0' }}
+  HEAD_SHA: ${{ inputs.head || '90c3d640a9adce353ae99400f9a515a2eb2751e5' }}
+  ROUNDS: ${{ inputs.rounds || '30' }}
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          apt-get update -qq
+          apt-get install -y -qq ca-certificates curl g++ git make python3 util-linux fonts-noto-color-emoji pkg-config \
+            libasound2-dev libfontconfig-dev libfreetype-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev
+          git config --global --add safe.directory '*'
+      - run: python3 -u pending_emoji.py fetch
+      - name: Install Rust
+        run: |
+          curl --fail --silent --show-error --location -o rustup-init https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init
+          echo '20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c  rustup-init' | sha256sum --check
+          chmod +x rustup-init; ./rustup-init -y --no-modify-path --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          (cd work/loom/Devkit/gpui && "$HOME/.cargo/bin/rustup" toolchain install)
+      - run: python3 -u pending_emoji.py build
+      - run: python3 -u pending_emoji.py measure
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: pending-emoji
+          path: out/
