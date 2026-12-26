@@ -49,12 +49,14 @@ class Tree(cp.Tree):
         return found
 
 
-def known_failure(suite, log):
+def known_failure(suite, log, label):
     """Refuse a build that failed for a reason that may not lie in the code: then nobody knows what the tests say."""
     if not suite["build_exit"]:
         return
+    if suite["build_exit"] == cp.TIMED_OUT:
+        raise SystemExit(f"check: the build of the {label} timed out after {cp.BUILD_SECONDS} s, its log ends with: {(cp.plain_log(log).strip().splitlines() or ['nothing'])[-1][:200]}")
     faults = cp.machine_faults(log)
-    if suite["build_exit"] == cp.TIMED_OUT or faults or not any(cp.PLACED.search(line) for line in suite["build_errors"]):
+    if faults or not any(cp.PLACED.search(line) for line in suite["build_errors"]):
         raise SystemExit(f"check: the build failed and no line of the code is to blame: {'; '.join([*faults, *suite['build_errors']][:5]) or 'no error in the log'}")
 
 
@@ -97,7 +99,7 @@ def run_sides(part, tree, prepare):
     for label in sides(tree.values):
         flags, environment = prepare(label)
         suite = cp.run_suite(tree, label, flags, environment, repeat=True)
-        known_failure(suite, (tree.out / f"{label}-build.log").read_text(errors="replace"))
+        known_failure(suite, (tree.out / f"{label}-build.log").read_text(errors="replace"), label)
         for name, result in suite["targets"].items():
             result["failed_twice"] = failed_twice(result, tree.out / f"{label}-{name}.log", tree.out / f"{label}-{name}-again.log")
             if sys.platform == "linux" and result["not_run"]:

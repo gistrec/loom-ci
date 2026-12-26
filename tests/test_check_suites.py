@@ -28,12 +28,16 @@ class ValueTests(unittest.TestCase):
 
 class BuildTests(unittest.TestCase):
     def test_only_an_error_in_the_code_is_a_result(self):
-        cs.known_failure({"build_exit": 0}, "")
-        cs.known_failure({"build_exit": 1, "build_errors": [ERROR]}, ERROR)
-        for suite, log in (({"build_exit": 1, "build_errors": []}, ""), ({"build_exit": 1, "build_errors": ["error: fatalError"]}, ""), ({"build_exit": 1, "build_errors": [ERROR]}, ERROR + "\nerror: No space left on device"),
-                           ({"build_exit": cp.TIMED_OUT, "build_errors": [ERROR]}, ERROR)):
-            with self.assertRaises(SystemExit, msg=suite):
-                cs.known_failure(suite, log)
+        cs.known_failure({"build_exit": 0}, "", "base")
+        cs.known_failure({"build_exit": 1, "build_errors": [ERROR]}, ERROR, "base")
+        for suite, log in (({"build_exit": 1, "build_errors": []}, ""), ({"build_exit": 1, "build_errors": ["error: fatalError"]}, ""), ({"build_exit": 1, "build_errors": [ERROR]}, ERROR + "\nerror: No space left on device")):
+            with self.assertRaisesRegex(SystemExit, "no line of the code is to blame", msg=suite):
+                cs.known_failure(suite, log, "base")
+
+    def test_a_build_that_ran_out_of_time_says_so(self):
+        for log, words in ((ERROR + "\n[7/9] Compiling A B.swift\n", r"the build of the head timed out after \d+ s, its log ends with: \[7/9\] Compiling A B.swift$"), ("", "ends with: nothing")):
+            with self.assertRaisesRegex(SystemExit, words):
+                cs.known_failure({"build_exit": cp.TIMED_OUT, "build_errors": [ERROR]}, log, "head")
 
 
 class RunTests(unittest.TestCase):
