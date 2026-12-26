@@ -1,0 +1,206 @@
+{
+ "id": "reaction-emoji-664d13a6 app linux",
+ "run": 51998566320,
+ "ci_sha": "c9087c551fedb3e3e73573c631d554ddbde9e212",
+ "repo": "TelegramMessenger/telegram-macos",
+ "base": "f6902cd7196ace44d39648a397ef03adf4ce961b",
+ "head": "664d13a606866e01f9c3f80a3fdd40e040df9290",
+ "system": "linux",
+ "steps_file": "drivers/reaction-emoji/walk.sh",
+ "steps_sha256": "079ae9e0bc768d53fb37109bdd8a08005fa4c8987d54e5962ca1cf4224af05f2",
+ "build_run": 51985895943,
+ "finished": true,
+ "errors": [],
+ "sides": {
+  "base": {
+   "commit": "f6902cd7196ace44d39648a397ef03adf4ce961b",
+   "build_exit": 0,
+   "started": true,
+   "steps": [
+    {
+     "name": "Start the app with the sample account and an empty sample folder, so that the pictures of the reactions never arrive",
+     "ok": true
+    },
+    {
+     "name": "Open the group Message Lab",
+     "ok": true
+    },
+    {
+     "name": "Look at the two reactions under the last message",
+     "ok": false
+    },
+    {
+     "name": "Look again after ten seconds",
+     "ok": false
+    },
+    {
+     "name": "Switch to another chat and back",
+     "ok": false
+    },
+    {
+     "name": "Click the first reaction to make it mine",
+     "ok": false
+    },
+    {
+     "name": "Scroll to the first messages and rest the pointer on a link",
+     "ok": true
+    },
+    {
+     "name": "Start with the night theme",
+     "ok": true
+    },
+    {
+     "name": "Start with the picture in the sample folder, open the group and wait",
+     "ok": true
+    },
+    {
+     "name": "Start a new account that counts as connected, with the empty sample folder, open the group in a narrow window and wait until it is quiet",
+     "ok": true
+    },
+    {
+     "name": "Processor time at rest, round 1",
+     "ok": true
+    },
+    {
+     "name": "Processor time at rest, round 2",
+     "ok": true
+    }
+   ],
+   "pictures": [
+    "before-01-message-lab.jpg",
+    "before-02-reactions.jpg",
+    "before-03-after-ten-seconds.jpg",
+    "before-04-back.jpg",
+    "before-05-clicked.jpg",
+    "before-06-clicked.jpg",
+    "before-07-link.jpg",
+    "before-08-night.jpg",
+    "before-09-picture-arrives.jpg",
+    "before-10-with-picture.jpg",
+    "before-11-quiet-chat.jpg",
+    "before-12-end.jpg"
+   ],
+   "rest": {
+    "open": [
+     {
+      "wall": 60.0,
+      "cpu": 0.14,
+      "processes": 1
+     },
+     {
+      "wall": 60.0,
+      "cpu": 0.14,
+      "processes": 1
+     }
+    ],
+    "minimised": [
+     {
+      "wall": 60.0,
+      "cpu": 0.14,
+      "processes": 1
+     },
+     {
+      "wall": 60.0,
+      "cpu": 0.15,
+      "processes": 1
+     }
+    ]
+   }
+  },
+  "head": {
+   "commit": "664d13a606866e01f9c3f80a3fdd40e040df9290",
+   "build_exit": 0,
+   "started": true,
+   "steps": [
+    {
+     "name": "Start the app with the sample account and an empty sample folder, so that the pictures of the reactions never arrive",
+     "ok": true
+    },
+    {
+     "name": "Open the group Message Lab",
+     "ok": true
+    },
+    {
+     "name": "Look at the two reactions under the last message",
+     "ok": true
+    },
+    {
+     "name": "Look again after ten seconds",
+     "ok": true
+    },
+    {
+     "name": "Switch to another chat and back",
+     "ok": true
+    },
+    {
+     "name": "Click the first reaction to make it mine",
+     "ok": true
+    },
+    {
+     "name": "Scroll to the first messages and rest the pointer on a link",
+     "ok": true
+    },
+    {
+     "name": "Start with the night theme",
+     "ok": true
+    },
+    {
+     "name": "Start with the picture in the sample folder, open the group and wait",
+     "ok": true
+    },
+    {
+     "name": "Start a new account that counts as connected, with the empty sample folder, open the group in a narrow window and wait until it is quiet",
+     "ok": true
+    },
+    {
+     "name": "Processor time at rest, round 1",
+     "ok": true
+    },
+    {
+     "name": "Processor time at rest, round 2",
+     "ok": true
+    }
+   ],
+   "pictures": [
+    "after-01-message-lab.jpg",
+    "after-02-reactions.jpg",
+    "after-03-after-ten-seconds.jpg",
+    "after-04-back.jpg",
+    "after-05-clicked.jpg",
+    "after-06-clicked.jpg",
+    "after-07-link.jpg",
+    "after-08-night.jpg",
+    "after-09-picture-arrives.jpg",
+    "after-10-with-picture.jpg",
+    "after-11-quiet-chat.jpg",
+    "after-12-end.jpg"
+   ],
+   "rest": {
+    "open": [
+     {
+      "wall": 60.0,
+      "cpu": 0.16,
+      "processes": 1
+     },
+     {
+      "wall": 60.0,
+      "cpu": 0.15,
+      "processes": 1
+     }
+    ],
+    "minimised": [
+     {
+      "wall": 60.0,
+      "cpu": 0.13,
+      "processes": 1
+     },
+     {
+      "wall": 60.0,
+      "cpu": 0.14,
+      "processes": 1
+     }
+    ]
+   }
+  }
+ }
+}
