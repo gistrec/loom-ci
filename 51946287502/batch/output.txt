@@ -1,0 +1,32 @@
+shot a-draw
+shot b-drawn
+shot c-2s
+shot d-7s
+shot e-22s
+/tmp/roots/a/account-5770209109500883112/postbox/db/db_sqlite-wal
+/tmp/roots/a/account-5770209109500883112/postbox/db/db_sqlite-shm
+/tmp/roots/a/account-5770209109500883112/postbox/media/telegram-local-file-9004
+/tmp/roots/a/account-5770209109500883112/postbox/media/storage/db/db_sqlite-wal
+/tmp/roots/a/account-5770209109500883112/postbox/media/storage/db/db_sqlite-shm
+/tmp/roots/a/account-5770209109500883112/postbox/media/local-file--2316021901298850283
+/tmp/roots/a/account-5770209109500883112/network-telemetry/failures.jsonl
+/tmp/home/.config/Telegram.bin.plist
+/tmp/home/.config/Telegram.bin.saved/settings.plist
+/tmp/tg-DriL06/tg_image_7E718030-8134-43C3-89BC-D4593424E277.jpeg
+/tmp/tg-DriL06/tg_image_21E88C2D-C978-46EF-9F09-CAB956E2E807.jpeg
+/tmp/home/.config/Telegram.bin.plist
+/tmp/home/.config/Telegram.bin.saved/settings.plist
+/tmp/tg-DriL06:
+total 192
+drwx------ 2 root root  4096 Dec 26 12:20 .
+drwxrwxrwt 1 root root  4096 Dec 26 12:19 ..
+-rw-r--r-- 1 root root 69728 Dec 26 12:19 tg_image_21E88C2D-C978-46EF-9F09-CAB956E2E807.jpeg
+-rw-r--r-- 1 root root 57743 Dec 26 12:20 tg_image_7E718030-8134-43C3-89BC-D4593424E277.jpeg
+-rw-r--r-- 1 root root 52343 Dec 26 12:19 tg_image_8843B1D2-D676-4BBE-82FC-F2ED705CC450.jpeg
+
+/tmp/tg-XJQ4eb:
+total 8
+drwx------ 2 root root 4096 Dec 26 12:18 .
+drwxrwxrwt 1 root root 4096 Dec 26 12:19 ..
+shot f-window
+exit 0
