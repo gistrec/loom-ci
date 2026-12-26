@@ -1,0 +1,10 @@
+shot a-comma
+shot b-appearance
+shot c-app2
+shot d-app3
+shot e-end
+shot f-language
+shot g-lang2
+shot h-privacy
+shot i-privacyend
+exit 0
