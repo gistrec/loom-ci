@@ -1,0 +1,6 @@
+shot a-hover
+shot b-crop
+shot c-after
+shot d-draw
+shot e-after
+exit 0
