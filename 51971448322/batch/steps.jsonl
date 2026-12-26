@@ -1,0 +1,9 @@
+{"name": "Start the app with the sample account and an empty sample folder, so that the pictures of the reactions never arrive", "ok": true}
+{"name": "Open the group Message Lab", "ok": true}
+{"name": "Look at the two reactions under the last message", "ok": false}
+{"name": "Look again after ten seconds", "ok": true}
+{"name": "Switch to another chat and back", "ok": true}
+{"name": "Click the first reaction to make it mine", "ok": true}
+{"name": "Scroll to the first messages and rest the pointer on a link", "ok": true}
+{"name": "Start with the night theme", "ok": true}
+{"name": "Start with the picture in the sample folder, open the group and wait", "ok": true}
