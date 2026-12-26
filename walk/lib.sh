@@ -1,0 +1,68 @@
+# Sourced by every batch. The app runs without a network, in the made-up account of --sample.
+export DISPLAY=:99 HOME=/tmp/home XDG_RUNTIME_DIR=/tmp/run LANG=C.UTF-8 PULSE_SERVER=unix:/tmp/run/pulse/native DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/run/bus XDG_CURRENT_DESKTOP=X-Test XDG_SESSION_TYPE=x11
+mkdir -p $HOME $XDG_RUNTIME_DIR; chmod 700 $XDG_RUNTIME_DIR
+: "${OUT:=/walk/out/none}"; mkdir -p "$OUT"
+PAUSE=0.8
+fixtures() {
+  [ -f /tmp/fix/photo.jpg ] && return
+  mkdir -p /tmp/fix /tmp/send; cd /tmp/fix
+  ffmpeg -loglevel error -y -f lavfi -i testsrc2=s=1280x720:d=1 -frames:v 1 photo.jpg
+  ffmpeg -loglevel error -y -f lavfi -i mandelbrot=s=1280x720 -frames:v 1 photo.png
+  ffmpeg -loglevel error -y -f lavfi -i testsrc=s=640x360:d=20:r=25 -f lavfi -i sine=f=440:d=20 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest -movflags +faststart video.mp4
+  ffmpeg -loglevel error -y -f lavfi -i testsrc2=s=400x400:d=2:r=25,drawbox=c=magenta:t=14 -c:v libx264 -pix_fmt yuv420p -an -movflags +faststart animation.mp4
+  ffmpeg -loglevel error -y -f lavfi -i sine=f=330:d=20 -c:a aac audio.m4a
+  printf '%%!PS\n/Helvetica findfont 40 scalefont setfont 72 700 moveto (Quarterly Report) show showpage\n' | gs -q -sDEVICE=pdfwrite -o document.pdf -
+  cp "$(find /app/Telegram -name '*.tgs' | sort | head -1)" sticker.tgs
+  cp photo.jpg photo.png video.mp4 /tmp/send/; cp audio.m4a "/tmp/send/song.m4a"; cp document.pdf /tmp/send/report.pdf; echo hello > /tmp/send/notes.txt
+  ffmpeg -loglevel error -y -i animation.mp4 /tmp/send/anim.gif
+}
+display() { # display [WxH]
+  local size=${1:-1280x800}
+  pkill openbox; pkill Xvfb; sleep 0.5; rm -f /tmp/.X99-lock
+  Xvfb :99 -screen 0 ${size}x24 >/tmp/xvfb.log 2>&1 & sleep 1.5
+  openbox >/tmp/openbox.log 2>&1 & sleep 0.5
+  if ! pgrep -f 'dbus-daemon --session' >/dev/null; then
+    dbus-daemon --session --address=$DBUS_SESSION_BUS_ADDRESS --fork >/dev/null 2>&1 </dev/null
+    mkdir -p $HOME/.config/xdg-desktop-portal; printf '[preferred]\ndefault=gtk\n' > $HOME/.config/xdg-desktop-portal/portals.conf
+    printf '' | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1 &
+    dunst >/tmp/dunst.log 2>&1 &
+    for p in /usr/libexec/xdg-desktop-portal-gtk /usr/libexec/xdg-desktop-portal; do $p >/tmp/$(basename $p).log 2>&1 & sleep 1; done
+  fi
+  pgrep pulseaudio >/dev/null || pulseaudio --start --exit-idle-time=-1 --load="module-null-sink sink_name=out" >/dev/null 2>&1
+}
+start() { # start ROOT [args]
+  stop; local root=$1; shift
+  touch /tmp/app.log; echo "=== start $root $*" >> /tmp/app.log
+  (cd /tmp && exec setsid /app/Telegram/Telegram --root /tmp/roots/$root --sample ${SAMPLE:-/tmp/fix} --size ${SIZE:-1100x740} "$@" >>/tmp/app.log 2>&1) &
+  for i in $(seq 60); do sleep 1; win >/dev/null && break; done
+  sleep ${WARM:-6}; place
+}
+win() { xdotool search --onlyvisible --name '^Telegram$' 2>/dev/null | tail -1 | grep .; }
+place() { local w; w=$(win) && xdotool windowactivate --sync $w windowmove $w ${X:-40} ${Y:-30}; sleep 0.3; }
+stop() { pkill -x Telegram.bin 2>/dev/null; for i in 1 2 3 4 5 6; do alive || return 0; sleep 0.5; done; pkill -9 -x Telegram.bin; sleep 0.5; }
+alive() { pgrep -x Telegram.bin >/dev/null; }
+at() { xdotool mousemove $1 $2; sleep 0.12; }
+click() { at $1 $2; xdotool mousedown 1; sleep 0.06; xdotool mouseup 1; sleep $PAUSE; }
+rclick() { at $1 $2; xdotool mousedown 3; sleep 0.06; xdotool mouseup 3; sleep $PAUSE; }
+mclick() { at $1 $2; xdotool click 2; sleep $PAUSE; }
+dbl() { at $1 $2; xdotool click --repeat 2 --delay 90 1; sleep $PAUSE; }
+hover() { at $1 $2; sleep ${3:-0.8}; }
+drag() { at $1 $2; xdotool mousedown 1; sleep 0.25; local i; for i in 1 2 3 4 5 6 7 8; do xdotool mousemove $(( $1 + ($3-$1)*i/8 )) $(( $2 + ($4-$2)*i/8 )); sleep 0.07; done; [ -n "$5" ] && shot "$5"; sleep 0.3; xdotool mouseup 1; sleep $PAUSE; }
+hold() { at $1 $2; xdotool mousedown 1; sleep $3; xdotool mouseup 1; sleep $PAUSE; }
+scroll() { [ ${3:-0} -eq 0 ] && return; at $1 $2; local b=5 n=$3; [ $n -lt 0 ] && b=4 && n=$((-n)); xdotool click --repeat $n --delay 40 $b; sleep $PAUSE; }
+key() { xdotool key --clearmodifiers "$@"; sleep $PAUSE; }
+text() { xdotool type --delay 40 -- "$1"; sleep $PAUSE; }
+paste() { printf '%s' "$1" | xclip -selection clipboard -i >/dev/null 2>&1; sleep 0.2; key ctrl+v; }
+shot() { import -window root "$OUT/$1.png" 2>/dev/null; convert "$OUT/$1.png" -quality 82 "$OUT/$1.jpg"; rm -f "$OUT/$1.png"; alive && echo "shot $1" || echo "shot $1  *** APP NOT RUNNING"; }
+
+export TG_OFFLINE_SEED_TABS=1
+sheet() { # sheet NAME shot... : 2 columns, the window only
+  local n=$1; shift; local f=(); local s; for s in "$@"; do f+=("$OUT/$s.jpg"); done
+  montage "${f[@]}" -crop 1104x766+38+8 +repage -resize 800x -tile 2x -geometry +4+4 -background '#c00' "$OUT/sheet-$n.jpg"; }
+auto() { local all=() i=0 k; for k in "$OUT"/*.jpg; do k=$(basename $k .jpg); case $k in sheet*) ;; *) all+=($k);; esac; done
+  while [ $i -lt ${#all[@]} ]; do sheet $((i/4+1)) "${all[@]:$i:4}"; i=$((i+4)); done; }
+alice() { click 280 155; click 280 295; sleep 0.8; scroll 800 400 ${1:-0}; }
+grp() { click 280 225; sleep 0.8; }
+
+item() { rclick $1 $2; click $3 $4; }
+choose() { sleep 2; xdotool key ctrl+l; sleep 0.5; xdotool type --delay 30 -- "$1"; sleep 0.5; xdotool key Return; sleep 3; } # path in the GTK file dialog

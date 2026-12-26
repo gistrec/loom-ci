@@ -1,0 +1,130 @@
+name: real-app
+run-name: ${{ inputs.id || 'real-app' }}
+
+# Builds the full Telegram app for Linux from two commits and walks both with the same steps, in the made-up account.
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        description: Free text, the name of the run
+        required: true
+      repo:
+        description: Upstream repository
+        default: TelegramMessenger/telegram-macos
+      base:
+        description: Full hash without the change
+        required: true
+      head:
+        description: Full hash with the change
+        required: true
+      system:
+        description: Only linux works
+        default: linux
+      steps:
+        description: Step file, drivers/<name>/<file>.sh
+        required: true
+      build:
+        description: Id of a run of this workflow whose built apps are walked again, empty to build
+        default: ""
+  push:
+    branches: [real-app]
+    paths: [.github/workflows/real-app.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  ID: ${{ inputs.id }}
+  REPO: ${{ inputs.repo }}
+  BASE: ${{ inputs.base }}
+  HEAD: ${{ inputs.head }}
+  SYSTEM: ${{ inputs.system }}
+  STEPS: ${{ inputs.steps }}
+  BUILD_RUN: ${{ inputs.build || github.run_id }}
+  CI_SHA: ${{ github.sha }}
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    container:
+      image: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+      volumes:
+        - /usr/local/lib/android:/host/android
+        - /usr/share/dotnet:/host/dotnet
+        - /opt/hostedtoolcache:/host/tools
+    timeout-minutes: 355
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: bash walk/inputs.sh
+      - name: Make room and install the tools
+        if: ${{ !inputs.build }}
+        run: |
+          rm -rf /host/android/* /host/dotnet/* /host/tools/*; df -h .
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends ca-certificates curl git python3 unzip xz-utils zstd patch g++ clang-18 lld-18 llvm-18 make cmake ninja-build meson nasm perl pkg-config ffmpeg gperf \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev libglib2.0-dev libgbm-dev libdrm-dev libegl-dev libgl-dev zlib1g-dev \
+            libfontconfig-dev libfreetype-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libx11-dev libxcomposite-dev libxdamage-dev libxext-dev libxfixes-dev libxrandr-dev libxtst-dev libdbus-1-dev
+          curl --fail --silent --show-error --location -o rustup-init https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init
+          echo '20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c  rustup-init' | sha256sum --check
+          chmod +x rustup-init
+          ./rustup-init -y --no-modify-path --profile minimal --default-toolchain 1.96.1
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Build the base
+        if: ${{ !inputs.build }}
+        run: bash walk/build.sh base
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !inputs.build }}
+        with:
+          name: app-base
+          path: built/base
+          compression-level: 0
+          retention-days: 60
+      - name: Build the head
+        if: ${{ !inputs.build }}
+        run: bash walk/build.sh head
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !inputs.build }}
+        with:
+          name: app-head
+          path: built/head
+          compression-level: 0
+          retention-days: 60
+      - name: The head has to build
+        if: ${{ !inputs.build }}
+        run: python3 -c "import json, sys; sys.exit(json.load(open('built/head/built.json'))['build_exit'])"
+
+  walk:
+    needs: build
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: bash walk/inputs.sh
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          pattern: app-*
+          run-id: ${{ env.BUILD_RUN }}
+          github-token: ${{ github.token }}
+          path: apps
+      - run: bash walk/walk.sh
+      - run: python3 walk/result.py
+        if: always()
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: result-app-linux
+          path: result
+          retention-days: 90
+      - name: The head has to pass
+        run: python3 -c "import json, sys; sys.exit(bool(json.load(open('result/result.json'))['errors']))"
