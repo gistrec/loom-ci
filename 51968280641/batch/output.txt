@@ -1,0 +1,12 @@
+shot a-chat
+shot b-panel
+shot c-gifs1
+shot d-gifs5
+shot e-gifs6
+shot f-hover
+shot g-send1
+shot g-send2
+shot g-send3
+shot g-send4
+shot h-sent
+exit 0
