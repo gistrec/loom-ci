@@ -1,0 +1,6 @@
+shot a-crop
+shot b-cropped
+shot c-after
+shot d-text
+shot e-aftertext
+exit 0
