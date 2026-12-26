@@ -1,0 +1,27 @@
+/tmp/fix:
+total 1164
+drwxr-xr-x 2 root root   4096 Dec 26 00:18 .
+drwxrwxrwt 1 root root   4096 Dec 26 00:18 ..
+-rw-r--r-- 1 root root 139898 Dec 26 00:18 animation.mp4
+-rw-r--r-- 1 root root 177592 Dec 26 00:18 audio.m4a
+-rw-r--r-- 1 root root   2320 Dec 26 00:18 document.pdf
+-rw-r--r-- 1 root root  44923 Dec 26 00:18 photo.jpg
+-rw-r--r-- 1 root root 483726 Dec 26 00:18 photo.png
+-rw-r--r-- 1 root root   8635 Dec 26 00:18 sticker.tgs
+-rw-r--r-- 1 root root 307205 Dec 26 00:18 video.mp4
+
+/tmp/send:
+total 1612
+drwxr-xr-x 2 root root   4096 Dec 26 00:18 .
+drwxrwxrwt 1 root root   4096 Dec 26 00:18 ..
+-rw-r--r-- 1 root root 606855 Dec 26 00:18 anim.gif
+-rw-r--r-- 1 root root      6 Dec 26 00:18 notes.txt
+-rw-r--r-- 1 root root  44923 Dec 26 00:18 photo.jpg
+-rw-r--r-- 1 root root 483726 Dec 26 00:18 photo.png
+-rw-r--r-- 1 root root   2320 Dec 26 00:18 report.pdf
+-rw-r--r-- 1 root root 177592 Dec 26 00:18 song.m4a
+-rw-r--r-- 1 root root 307205 Dec 26 00:18 video.mp4
+shot 01
+10485760
+shot 02
+100.m4a 101.m4a 102.m4a 103.m4a 104.m4a 105.m4a 106.m4a 107.m4a 108.m4a 109.m4a 110.m4a 111.m4a 2.m4a 3.m4a 4.m4a 5.m4a 6.m4a 7.m4a 8.m4a 9.m4a AssistantStudio_AssistantStudio.bundle AssistantStudio_StudioCore.bundle AuthUI_AuthUI.bundle AvatarEditorUI_AvatarEditorUI.bundle BusinessUI_BusinessUI.bundle CallVideoLayer_CallVideoLayer.bundle CallsUI_CallsUI.bundle ChannelSettingsUI_ChannelSettingsUI.bundle ChatCompactRows_ChatCompactRows.bundle ChatExportUI_ChatExport.bundle ChatExportUI_ChatExportUI.bundle ChatHistoryModel_ChatHistoryModel.bundle ChatListUI_ChatListUI.bundle ChatMessageContent_ChatMessageContent.bundle ChatUI_ChatUI.bundle ColorPalette_ColorPalette.bundle CurrencyFormat_CurrencyFormat.bundle DataUsageUI_DataUsageUI.bundle DocumentFastService DocumentService EntertainmentUI_EntertainmentUI.bundle FeatureNavigation_FeatureNavigation.bundle FeatureScreensUI_FeatureScreensUI.bundle GalleryUI_GalleryRecognition.bundle GalleryUI_GalleryUI.bundle GroupCallScreenUI_GroupCallScreenUI.bundle HTMLBubbles_HTMLBubbles.bundle HostedRows_HostedRows.bundle ImageCanvasUI_ImageCanvasUI.bundle ImageDecodeService Info.plist InlineStickerLayer_InlineStickerLayer.bundle InputDataUI_InputDataUI.bundle InputTextView_InputTextView.bundle InputView_InputView.bundle InstantPageUI_InstantPageUI.bundle InviteLinksUI_InviteLinksUI.bundle LICENSE-FFmpeg.txt LICENSE-IBM-Plex.txt LICENSE-Loom.txt LICENSE-OpenH264.txt LICENSE-Opus.txt LICENSE-WebRTC.txt LICENSE-dav1d.txt LICENSE-ffmpeg-formats.txt LICENSE-libphonenumber.txt LICENSE-libvpx.txt LICENSE-libwebp.txt LICENSE-nanosvg.txt LICENSE-tgcalls.txt LICENSE-tinyasr-tinylid.txt LICENSE-tlottie.txt LICENSE.txt LiveCaptionsService LocalAnimations_LocalAnimations.bundle LockdownMode_LockdownDialogs.bundle Logo_64.png LoomAppKit_WindowChrome.bundle LoomPlugins_LoomPlugins.bundle LoomStore_LoomDeveloperBridge.bundle exit 0
