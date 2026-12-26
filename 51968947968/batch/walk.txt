@@ -1,0 +1,84 @@
+[try]   the window is there: yes
+[try] Start the app with the sample account: ok
+[try]   picture 01-chat
+[try] Open the chat with Alice Cooper: ok
+[try]   picture 02-tab-opens: 3 seconds, ten pictures a second
+[try]   picture 03-gif-tab
+[try]   GIF 1: 6 different pictures of the area 738,305 114x98
+[try]   GIF 1 plays: yes
+[try]   GIF 2: 6 different pictures of the area 854,305 114x98
+[try]   GIF 2 plays: yes
+[try] Open the emoji panel and its GIF tab: both GIFs play: ok
+[try]   the panel under the cells: 1 different pictures of the area 738,405 330x240
+[try]   nothing is drawn beside the cells: yes
+[try]   the panel right of the cells: 1 different pictures of the area 972,305 100x98
+[try]   nothing is drawn right of the cells: yes
+[try] The picture stays inside its cell: ok
+[try]   Telegram has no focus: yes
+[try]   GIF 1: 6 different pictures of the area 738,305 114x98
+[try]   GIF 1 plays: yes
+[try]   GIF 2: 6 different pictures of the area 854,305 114x98
+[try]   GIF 2 plays: yes
+[try]   picture 04-no-focus
+[try] Give another window the focus: the GIFs play on: ok
+[try]   Telegram has no focus: yes
+[try]   GIF 1: 6 different pictures of the area 738,305 114x98
+[try]   GIF 1 plays: yes
+[try]   GIF 2: 6 different pictures of the area 854,305 114x98
+[try]   GIF 2 plays: yes
+[try]   picture 05-opened-without-focus
+[try] Open the GIF tab while the window has no focus: ok
+[try]   GIF 1: 6 different pictures of the area 738,305 114x98
+[try]   GIF 1 plays: yes
+[try]   GIF 2: 6 different pictures of the area 854,305 114x98
+[try]   GIF 2 plays: yes
+[try] Go to the emoji tab and back at once: ok
+[try]   picture 06-tab-back: 3 seconds, ten pictures a second
+[try]   GIF 1: 6 different pictures of the area 738,305 114x98
+[try]   GIF 1 plays: yes
+[try]   GIF 2: 6 different pictures of the area 854,305 114x98
+[try]   GIF 2 plays: yes
+[try] Go to the emoji tab and back after eight seconds: ok
+[try]   picture 07-closed
+[try]   picture 08-reopened
+[try]   GIF 1: 6 different pictures of the area 738,305 114x98
+[try]   GIF 1 plays: yes
+[try]   GIF 2: 6 different pictures of the area 854,305 114x98
+[try]   GIF 2 plays: yes
+[try] Close the panel and open it again at once: ok
+[try]   picture 09-reopens: 3 seconds, ten pictures a second
+[try]   GIF 1: 6 different pictures of the area 738,305 114x98
+[try]   GIF 1 plays: yes
+[try]   GIF 2: 6 different pictures of the area 854,305 114x98
+[try]   GIF 2 plays: yes
+[try] Close the panel and open it again after eight seconds: ok
+[try]   GIF 1: 6 different pictures of the area 738,305 114x98
+[try]   GIF 1 plays: yes
+[try]   GIF 2: 6 different pictures of the area 854,305 114x98
+[try]   GIF 2 plays: yes
+[try]   picture 10-restored
+[try] Minimise the window for eight seconds and bring it back: ok
+[try]   picture 11-smaller
+[try]   the panel: 6 different pictures of the area 533,180 340x200
+[try]   the GIFs play in the smaller window: yes
+[try]   picture 12-larger
+[try]   GIF 1: 4 different pictures of the area 738,305 114x98
+[try]   GIF 1 plays: yes
+[try]   GIF 2: 3 different pictures of the area 854,305 114x98
+[try]   GIF 2 plays: yes
+[try] Make the window smaller and larger while the GIFs play: ok
+[try]   picture 13-preview
+[try]   the middle of the window: 6 different pictures of the area 440,200 290x400
+[try]   the preview plays: yes
+[try]   picture 14-preview-closed
+[try] Hold the mouse button on a GIF: the large preview plays: ok
+[try]   picture 15-menu
+[try] Open the menu of a GIF: ok
+[try]   picture 16-flight: 4 seconds, ten pictures a second
+[try]   picture 17-sent
+[try] Send a playing GIF: it flies into the chat: ok
+[try]   picture 18-flight-early: 4 seconds, ten pictures a second
+[try]   picture 19-sent-early
+[try] Send a GIF right after the tab opened: ok
+[try]   picture 20-profile
+[try] Open the GIFs of the profile: ok
