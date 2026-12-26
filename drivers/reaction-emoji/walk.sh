@@ -26,8 +26,9 @@ check "the first reaction shows something" drawn "the place of the first emoji" 
 
 # Processor time at rest, with the reactions in sight and their pictures missing.
 away() { w=$(win); xdotool windowminimize $w; rest minimised $round; xdotool windowactivate --sync $w; sleep 2; }
-step "Start again with the empty sample folder and wait until it is quiet"
-export SAMPLE=/tmp/empty; WARM=28 start c; WARM=20 start c; click 280 155; sleep 10; pic 11-quiet-chat
+step "Start a new account that counts as connected, with the empty sample folder, and wait until it is quiet"
+# Without TG_OFFLINE_SEED_ONLINE the ring of "waiting for network" turns all the time and hides every difference. It holds for the first start of an account only.
+export SAMPLE=/tmp/empty TG_OFFLINE_SEED_ONLINE=1; WARM=60 start c; click 280 155; sleep 20; pic 11-quiet-chat; zoom 13-quiet-reactions 470 610 260 100
 for round in 1 2; do
   step "Processor time at rest, round $round"
   rest open $round; away
