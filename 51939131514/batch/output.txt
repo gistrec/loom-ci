@@ -1,0 +1,7 @@
+shot a-file
+shot b-filesent
+shot c-audio
+shot d-audiosent
+shot e-menu
+shot f-pastefile
+exit 0
