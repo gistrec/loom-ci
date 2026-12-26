@@ -1,0 +1,9 @@
+shot a-top
+shot b-viewer
+0x01200000  0 41   52   1100 740  579dd04fabaa Telegram
+shot c-more
+shot d-v2
+shot e-right
+shot f-plus
+shot g-pasted
+exit 0
