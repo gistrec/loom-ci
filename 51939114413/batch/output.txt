@@ -1,0 +1,6 @@
+shot a-hover
+shot b-hover2
+shot c-menu
+shot d-menu2
+shot e-esc
+exit 0
