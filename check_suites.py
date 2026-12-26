@@ -303,10 +303,38 @@ def mac(part, tree):
             native.run(["sh", "core-xprojects/mtproto-engine/mtproto-engine/build.sh", f"{native.IOS}/third-party/mtproto-engine", "core-xprojects/mtproto-engine/build", f"{native.IOS}/submodules/MTProtoRustEngine"], tree.root)
         return (), None
 
+    def prepare_trial(label):
+        done = prepare_xcode(label)
+        (tree.root / "packages/ChatUI/Tests/ChatPeerRulesTests/TrialCrashTests.swift").write_text(CRASH)
+        return done
+
+    global sides
+    sides = lambda values: ["base"]
+    real = cp.dumped
+    cp.dumped = lambda *more: {"targets": [target for target in real(*more)["targets"] if target["name"] == "ChatPeerRulesTests"]}
     if scheme:
-        run_sides(part, tree, prepare_xcode, lambda tree, label: xcode_suite(tree, label, scheme))
+        run_sides(part, tree, prepare_trial, lambda tree, label: xcode_suite(tree, label, scheme))
     else:
         run_sides(part, tree, prepare)
+
+
+CRASH = """import XCTest
+
+final class TrialCrashTests: XCTestCase {
+    func testA() { XCTAssertTrue(true) }
+    func testB() { fatalError("trial: on purpose") }
+    func testC() { XCTAssertTrue(true) }
+}
+
+final class TrialFailTests: XCTestCase {
+    func testA() { XCTFail("trial: on purpose") }
+}
+
+final class TrialTeardownTests: XCTestCase {
+    override class func tearDown() { fatalError("trial: after the last test") }
+    func testA() { XCTAssertTrue(true) }
+}
+"""
 
 
 def main(command):
