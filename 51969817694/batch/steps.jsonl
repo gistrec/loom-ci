@@ -1,0 +1,17 @@
+{"name": "Start the app with the sample account", "ok": true}
+{"name": "Open the chat with Alice Cooper", "ok": true}
+{"name": "Open the emoji panel and its GIF tab: both GIFs play", "ok": true}
+{"name": "The picture stays inside its cell", "ok": true}
+{"name": "Give another window the focus: the GIFs play on", "ok": true}
+{"name": "Open the GIF tab while the window has no focus", "ok": true}
+{"name": "Go to the emoji tab and back at once", "ok": true}
+{"name": "Go to the emoji tab and back after eight seconds", "ok": true}
+{"name": "Close the panel and open it again at once", "ok": true}
+{"name": "Close the panel and open it again after eight seconds", "ok": true}
+{"name": "Minimise the window for eight seconds and bring it back", "ok": true}
+{"name": "Make the window smaller, open the panel there, and make the window larger again", "ok": true}
+{"name": "Hold the mouse button on a GIF: the large preview plays", "ok": true}
+{"name": "Open the menu of a GIF", "ok": true}
+{"name": "Send a playing GIF: it flies into the chat", "ok": true}
+{"name": "Send a GIF right after its tab opened", "ok": true}
+{"name": "Open the GIFs of the profile", "ok": true}
