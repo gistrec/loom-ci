@@ -1,0 +1,13 @@
+shot a-music
+shot b-pdf
+0x00a00000  0 41   52   1100 740  ebf885142eb8 Telegram
+shot c-showinfolder
+shot d-attach
+shot e-emoji
+shot f-typed
+shot g-sent
+shot h-mic
+shot i-profile
+shot j-more
+shot k-call
+exit 0
