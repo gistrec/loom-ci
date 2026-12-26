@@ -1,0 +1,8 @@
+shot a-settings
+shot b-settings-scrolled
+shot c-settings-end
+shot d-contacts
+shot e-calls
+shot f-news
+shot g-sidebar-sliders
+exit 0
