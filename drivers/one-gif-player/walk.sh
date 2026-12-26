@@ -1,1 +1,45 @@
-step "Start the app"; begin a
+# The two saved GIFs of the made-up account play animation.mp4: a moving test picture with a magenta border, 400 x 400.
+A="738 305 114 98"; B="854 305 114 98"   # the two cells of the GIF tab
+panel() { click 1058 738; sleep ${1:-1.5}; }
+gifs() { click 965 675; sleep ${1:-3}; }
+open_() { light 760 640 && light 1060 560; }
+shut() { dark 760 640; }
+both() { check "the panel is open" open_; check "GIF 1 plays" moves "GIF 1" $A; check "GIF 2 plays" moves "GIF 2" $B; }
+
+step "Start the app with the sample account"
+WARM=28 begin a
+step "Open the chat with Alice Cooper"
+WARM=9 start a; alice; pic 01-chat
+step "Open the emoji panel and its GIF tab: both GIFs play"
+panel; film 02-tab-opens 733 211 352 492 3 press 965 675; sleep 1; pic 03-gif-tab; both
+step "The picture stays inside its cell"
+check "nothing is drawn beside the cells" still "the panel under the cells" 738 405 330 240
+check "nothing is drawn right of the cells" still "the panel right of the cells" 972 305 100 98
+step "Give another window the focus: the GIFs play on"
+other; check "Telegram has no focus" unfocused; both; pic 04-no-focus
+step "Open the GIF tab while the window has no focus"
+place; key Escape; sleep 1; panel; press 965 675; other; check "Telegram has no focus" unfocused; sleep 3; both; pic 05-opened-without-focus
+step "Go to the emoji tab and back at once"
+place; click 850 675; sleep 1; gifs 2; both
+step "Go to the emoji tab and back after eight seconds"
+click 850 675; sleep 8; film 06-tab-back 733 211 352 492 3 press 965 675; sleep 1; both
+step "Close the panel and open it again at once"
+key Escape; sleep 0.5; check "the panel is closed" shut; pic 07-closed; panel 3; pic 08-reopened; both
+step "Close the panel and open it again after eight seconds"
+key Escape; check "the panel is closed" shut; sleep 8; film 09-reopens 733 211 352 492 3 press 1058 738; sleep 1; both
+step "Minimise the window for eight seconds and bring it back"
+w=$(win); xdotool windowminimize $w; sleep 8; xdotool windowactivate --sync $w; sleep 3; both; pic 10-restored
+step "Make the window smaller, open the panel there, and make the window larger again"
+xdotool windowsize $w 900 620; sleep 3; pic 11-smaller; click 858 618; sleep 3; pic 12-smaller-panel
+xdotool windowsize $w 1100 740; sleep 3; light 760 640 || panel 3; both; pic 13-larger
+step "Hold the mouse button on a GIF: the large preview plays"
+at 795 354; xdotool mousedown 1; sleep 2; pic 14-preview; check "the preview plays" moves "the middle of the panel" 760 420 300 200; xdotool mouseup 1; sleep 1.5; pic 15-preview-closed; both
+step "Open the menu of a GIF"
+rclick 795 354; sleep 1; pic 16-menu; key Escape; sleep 1; light 760 640 || panel 3; both
+step "Send a playing GIF: it flies into the chat"
+old=$(area 200 125 220 60); film 17-flight 432 30 708 740 4 press 795 354; sleep 2; pic 18-sent
+check "the panel is closed" shut; check "the chat list has a new first row" [ "$old" != "$(area 200 125 220 60)" ]
+step "Send a GIF right after its tab opened"
+panel; click 850 675; sleep 1; press 965 675; film 19-flight-early 432 30 708 740 4 press 911 354; sleep 2; pic 20-sent-early; check "the panel is closed" shut
+step "Open the GIFs of the profile"
+click 545 62; sleep 2; pic 21-profile; scroll 800 500 10; sleep 1; pic 22-profile-media

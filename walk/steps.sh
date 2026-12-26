@@ -18,7 +18,20 @@ states() { # states X Y W H [SHOTS] [PAUSE] : how many different pictures this a
   local i; for i in $(seq ${5:-6}); do import -window root -crop "$3x$4+$1+$2" +repage rgb:- | md5sum; sleep ${6:-0.3}; done | sort -u | wc -l; }
 moves() { local n; n=$(states "${@:2}"); note "$1: $n different pictures of the area $2,$3 $4x$5"; [ "$n" -gt 1 ]; } # moves WHAT X Y W H [SHOTS] [PAUSE]
 still() { local n; n=$(states "${@:2}"); note "$1: $n different pictures of the area $2,$3 $4x$5"; [ "$n" -eq 1 ]; }
-burst() { # burst NAME X Y W H SHOTS PAUSE : quick pictures of an area, joined into one
-  local n=$1 i f=(); for i in $(seq "$6"); do import -window root -crop "$4x$5+$2+$3" +repage "/tmp/burst-$i.png"; f+=("/tmp/burst-$i.png"); sleep "$7"; done
-  montage "${f[@]}" -tile 4x -geometry +4+4 -background '#c00' -quality 85 "$OUT/$n.jpg"; echo "$n" >> "$OUT/pictures.txt"; say "  picture $n: $6 shots"; }
+film() { # film NAME X Y W H SECONDS COMMAND... : records an area while the command runs, ten pictures a second in one sheet
+  local n=$1 area="$4x$5" at="$2,$3" t=$6; shift 6
+  ffmpeg -loglevel error -y -f x11grab -framerate 10 -video_size $area -i "$DISPLAY+$at" -t $t -c:v libx264 -qp 0 -preset ultrafast /tmp/film.mkv </dev/null & local pid=$!
+  sleep 0.5; "$@"; wait $pid
+  ffmpeg -loglevel error -y -i /tmp/film.mkv -vf "scale=360:-2,tile=5x$(( (t * 10 + 4) / 5 )):padding=4:color=red" -frames:v 1 -q:v 3 "$OUT/$n.jpg" </dev/null
+  echo "$n" >> "$OUT/pictures.txt"; say "  picture $n: $t seconds, ten pictures a second"; }
+press() { at $1 $2; xdotool mousedown 1; sleep ${3:-0.06}; xdotool mouseup 1; } # a click without a pause after it
+other() { # another window takes the focus
+  pgrep -x xmessage >/dev/null || { xmessage -geometry 160x60+1110+20 "Another window" & sleep 1; }
+  xdotool search --name '^xmessage$' windowactivate --sync; sleep 0.3; }
+light() { # light X Y : the point is almost white
+  import -window root -crop "1x1+$1+$2" +repage rgb:- | od -An -tu1 | awk '{exit !($1 > 235 && $2 > 235 && $3 > 235)}'; }
+dark() { ! light "$@"; }
+area() { import -window root -crop "$3x$4+$1+$2" +repage rgb:- | md5sum; } # area X Y W H : one number for what it shows
+focused() { [ "$(xdotool getactivewindow)" = "$(win)" ]; }
+unfocused() { ! focused; }
 fixtures; display ${SCREEN:-1280x800}

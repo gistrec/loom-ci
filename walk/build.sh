@@ -22,11 +22,10 @@ place() (
     [ -n "$old" ] && [ "$(git rev-parse "$old:$part")" = "$(git rev-parse "$commit:$part")" ] && continue
     git submodule update --init --recursive --force --depth 1 -- "$part"
   done
-  pin=$(git rev-parse "$commit:submodules/telegram-ios"); ios=submodules/telegram-ios
-  if [ ! -d $ios/.git ]; then git clone --quiet --filter=blob:none --no-checkout --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git $ios; fi
-  if [ "$(git -C $ios rev-parse HEAD)" != "$pin" ] || [ -z "$old" ]; then
-    git -C $ios cat-file -e "$pin^{commit}" 2>/dev/null || git -C $ios fetch --quiet --filter=blob:none origin "$pin"
-    git -C $ios checkout --quiet --detach "$pin"
+  # The pin of telegram-ios is not public. Its public copy is the branch loom-macos-pin, one commit for both sides.
+  ios=submodules/telegram-ios
+  if [ ! -d $ios/.git ]; then
+    git clone --quiet --filter=blob:none --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git $ios
     git -C $ios submodule update --init --depth 1 -- third-party/mtproto-engine third-party/td/td
   fi
   if [ -z "$old" ] || ! git diff --quiet "$old" "$commit" -- tools/engine submodules packages/Loom packages/PlatformServices packages/WalletEngine core-xprojects; then
@@ -50,10 +49,10 @@ make() (
 { place; code=$?; if [ $code = 0 ]; then make; code=$?; fi; exit $code; } 2>&1 | tee "$out/build.log"
 code=${PIPESTATUS[0]}
 df -h .
-COMMIT=$(git -C source rev-parse HEAD) CODE=$code SIDE=$side python3 - "$out/built.json" <<'P'
+IOS=$(git -C source/submodules/telegram-ios rev-parse HEAD) COMMIT=$(git -C source rev-parse HEAD) CODE=$code SIDE=$side python3 - "$out/built.json" <<'P'
 import json, os, sys
 e = os.environ
-json.dump({"side": e["SIDE"], "repo": e["REPO"], "commit": e["COMMIT"], "build_exit": int(e["CODE"]), "run": int(e["GITHUB_RUN_ID"]), "ci_sha": e["CI_SHA"]}, open(sys.argv[1], "w"), indent=1)
+json.dump({"side": e["SIDE"], "repo": e["REPO"], "commit": e["COMMIT"], "telegram_ios": e["IOS"], "build_exit": int(e["CODE"]), "run": int(e["GITHUB_RUN_ID"]), "ci_sha": e["CI_SHA"]}, open(sys.argv[1], "w"), indent=1)
 P
 [ "$code" = 0 ] || echo "::warning::the $side did not build"
 exit 0
