@@ -1,0 +1,10 @@
+shot a-chat
+shot b-info
+shot c-esc
+shot r-1200x700
+shot r-380x550
+shot r-900x600
+shot r-420x600
+shot r-1240x760
+ALIVE
+exit 0
