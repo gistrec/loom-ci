@@ -1,0 +1,11 @@
+shot a-window
+0x01200000  0 41   52   1100 740  d0e35d9c6d04 Telegram
+shot b-typed
+shot c-sent
+shot d-emoji
+shot e-menu
+shot f-info
+0x01200000  0 601  82   1100 740  d0e35d9c6d04 Telegram
+shot g-esc
+shot h-ctrlw  *** APP NOT RUNNING
+exit 0
