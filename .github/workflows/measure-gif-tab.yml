@@ -4,6 +4,8 @@ name: measure-gif-tab
 on:
   push:
     branches: [measure-gif-tab]
+    # A push that only repairs the driver starts no new run: the jobs that wait for it take it.
+    paths: [.github/workflows/measure-gif-tab.yml]
 
 permissions:
   contents: read
@@ -53,20 +55,47 @@ jobs:
         with:
           name: engine
           path: artifact/engine
-      - run: python3 -u measure_gif_tab.py build ${{ matrix.side }}
+      - id: try1
+        continue-on-error: true
+        run: python3 -u measure_gif_tab.py build ${{ matrix.side }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: log-${{ matrix.side }}-1
+          path: out/*.log
+      - id: try2
+        if: steps.try1.outcome == 'failure'
+        continue-on-error: true
+        run: python3 -u measure_gif_tab.py repair ${{ matrix.side }} 2
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && steps.try2.outcome != 'skipped'
+        with:
+          name: log-${{ matrix.side }}-2
+          path: out/*.log
+      - id: try3
+        if: steps.try2.outcome == 'failure'
+        continue-on-error: true
+        run: python3 -u measure_gif_tab.py repair ${{ matrix.side }} 3
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && steps.try3.outcome != 'skipped'
+        with:
+          name: log-${{ matrix.side }}-3
+          path: out/*.log
+      - id: try4
+        if: steps.try3.outcome == 'failure'
+        continue-on-error: false
+        run: python3 -u measure_gif_tab.py repair ${{ matrix.side }} 4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && steps.try4.outcome != 'skipped'
+        with:
+          name: log-${{ matrix.side }}-4
+          path: out/*.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: program-${{ matrix.side }}
           path: out/program-${{ matrix.side }}.tar.gz
           compression-level: 0
           retention-days: 14
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: log-${{ matrix.side }}
-          path: |
-            out/*.log
-            out/*.json
 
   measure:
     needs: build

@@ -28,7 +28,7 @@ final class GifTabMeasureTests: WiringTestCase {
 
     private func turn(_ seconds: Double) {
         let limit = Date(timeIntervalSinceNow: seconds)
-        while Date() < limit { RunLoop.main.run(until: limit) }
+        repeat { RunLoop.main.run(until: limit) } while Date() < limit
     }
 
     private func shown(in view: LoomHostView) -> Shown {
@@ -51,6 +51,7 @@ final class GifTabMeasureTests: WiringTestCase {
     }
 
     func testMeasure() throws {
+        setvbuf(stdout, nil, _IOLBF, 0)
         let context = try account(), chat = ChatInteraction(chatLocation: .peer(context.peerId), context: context)
         let picker = StickersPanelChat(), interactions = EntertainmentInteractions(.gifs, peerId: context.peerId)
         let rows = 30, gifs = (1 ... Int64(rows * 3)).map(gif), size = CGSize(width: 114, height: 98)
@@ -106,7 +107,9 @@ final class GifTabMeasureTests: WiringTestCase {
         _ = view.scroll(id: "grid", toOffset: 0, animated: false)
         try keepThumbnails()
         turn(0.3)
-        let cells = shown(in: view).pictures
+        let playing = shown(in: view), cells = playing.pictures
+        XCTAssertGreaterThan(cells, 0)
+        XCTAssertGreaterThan(playing.players, 0)
         for _ in 0 ..< 60 {
             sample("pause", cells: cells, { window.isMiniaturized = true }, 0.02)
             sample("resume", cells: cells, { window.isMiniaturized = false }, 0.07)
