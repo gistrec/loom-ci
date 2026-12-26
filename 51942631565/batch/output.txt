@@ -1,0 +1,38 @@
+/app/Telegram/Telegram: POSIX shell script, ASCII text executable
+#!/bin/sh
+here=$(dirname "$(readlink -f "$0")")
+[ -x "$here/add-to-menu" ] && "$here/add-to-menu" --moved >/dev/null 2>&1
+for folder in /lib /usr/lib /lib64 /usr/lib64 /lib/*-linux-gnu /usr/lib/*-linux-gnu; do
+    [ -e "$folder/libasound.so.2" ] && exec "$here/Telegram.bin" "$@"
+done
+LD_LIBRARY_PATH="$here/lib/sound" exec "$here/Telegram.bin" "$@"
+-rwxr-xr-x 1 1001 1001       350 Dec 26 11:00 /app/Telegram/Telegram
+-rwxr-xr-x 1 1001 1001 528486880 Dec 26 11:00 /app/Telegram/Telegram.bin
+
+/app/Telegram/TelegramTheme_TelegramTheme.bundle:
+total 32
+drwxr-xr-x  3 1001 1001  4096 Dec 26 10:37 .
+drwxr-xr-x 78 1001 1001 20480 Dec 26 11:00 ..
+drwxr-xr-x  2 1001 1001  4096 Dec 26 10:37 Icons
+-rw-r--r--  1 1001 1001   524 Dec 26 10:37 Info.plist
+
+/app/Telegram/TelegramTheme_ThemeInk.bundle:
+total 32
+drwxr-xr-x  3 1001 1001  4096 Dec 26 10:37 .
+drwxr-xr-x 78 1001 1001 20480 Dec 26 11:00 ..
+-rw-r--r--  1 1001 1001   514 Dec 26 10:37 Info.plist
+drwxr-xr-x  2 1001 1001  4096 Dec 26 10:37 Loom
+uid=0(root) gid=0(root) groups=0(root)
+CapInh:	0000000000000000
+CapPrm:	00000000a80425fb
+CapEff:	00000000a80425fb
+CapBnd:	00000000a80425fb
+CapAmb:	0000000000000000
+Seccomp:	2
+Seccomp_filters:	1
+shot x  *** APP NOT RUNNING
+"/app/Telegram/Telegram": not in executable format: file format not recognized
+/tmp/g.txt:4: Error in sourced command file:
+No executable file specified.
+Use the "file" or "exec-file" command.
+exit 0
