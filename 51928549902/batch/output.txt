@@ -1,0 +1,8 @@
+shot a-stack
+0x01200000  0 41   52   1100 740  44514ad348bf Telegram
+shot b-esc
+shot c-ring
+shot d-next
+shot e-esc
+shot f-archive-menu
+exit 0
