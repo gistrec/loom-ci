@@ -1,0 +1,8 @@
+shot settings.general
+shot settings.notifications
+shot settings.privacy
+shot settings.appearance
+shot z-chat
+shot z-typed
+shot z-zsent
+exit 0
