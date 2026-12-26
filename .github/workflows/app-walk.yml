@@ -2,6 +2,11 @@ name: app-walk
 run-name: app-walk
 
 on:
+  workflow_dispatch:
+    inputs:
+      batch:
+        description: Shell commands for one batch, with the helpers of walk/lib.sh
+        required: true
   push:
     branches: [app-walk]
     paths: [.github/workflows/app-walk.yml, walk/**]
@@ -28,3 +33,4 @@ jobs:
       - run: bash walk/server.sh
         env:
           TOKEN: ${{ github.token }}
+          BATCH: ${{ inputs.batch }}
