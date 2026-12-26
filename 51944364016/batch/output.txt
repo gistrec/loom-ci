@@ -1,0 +1,10 @@
+shot a-top
+shot b-viewer
+0x01200000  0 41   52   1100 740  d22a365270a8 Telegram
+0x01200009  0 0    0    1280 800  d22a365270a8 Media Viewer
+shot c-more
+shot d-v2
+shot e-right
+shot f-plus
+shot g-pasted
+exit 0
