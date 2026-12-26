@@ -129,64 +129,72 @@ def every_target(text, package, targets):
 
 def enumerated(data):
     """{target: its tests} from `xcodebuild -enumerate-tests`."""
-    found = {}
-    for value in data["values"]:
-        for row in value["enabledTests"]:
-            target, group, test = row["identifier"].split("/")
-            found.setdefault(target, set()).add(f"{group}.{test.removesuffix('()')}")
+    found, names = {}, [row["identifier"] for value in data["values"] for row in value["enabledTests"]]
+    odd = [*data["errors"], *(name for name in names if name.count("/") != 2)]
+    if odd:
+        raise SystemExit(f"check: Xcode's list of the tests can't be read: {str(odd[0])[:300]}")
+    for name in names:
+        target, group, test = name.split("/")
+        found.setdefault(target, set()).add(f"{group}.{test[:-2] if test.endswith('()') else test}")
     return found
 
 
-def by_target(text):
-    """{target: its part of the log of all tests}, which run one after the other."""
-    parts, now = {}, None
-    for line in cp.plain_log(text).splitlines(keepends=True):
-        match = re.match(r"Test Case '-\[(\w+)\.\w+ \w+\]' started", line)
-        now = match[1] if match else now
-        if now:
-            parts.setdefault(now, []).append(line)
-    return {name: "".join(lines) for name, lines in parts.items()}
+RESTART = "Restarting after unexpected exit, crash, or test timeout"
+
+
+def xcode_result(listed, text, code):
+    """The outcomes of one test target. After a crash Xcode starts the process again and goes on, so a crash may not get lost behind the tests that follow."""
+    result, open_, died = cp.target_result({"xctest": listed, "swift_testing": 0}, text, code), None, set()
+    for match in map(check.XCTEST.search, cp.plain_log(text).splitlines()):
+        if match:
+            name = f"{match[1] or match[3]}.{match[2] or match[4]}"
+            # The tests run one after the other, so a test that is still open when any starts has died.
+            died |= {open_} if match[5] == "started" and open_ else set()
+            open_ = name if match[5] == "started" else None
+    died |= {open_} if open_ else set()
+    failed = {*result["failed"], *died}
+    # A crash between two tests belongs to none of them.
+    if text.count(RESTART) > len(died):
+        failed.add(check.PROCESS)
+    return {**result, "passed": sorted(set(result["passed"]) - failed), "skipped": sorted(set(result["skipped"]) - failed), "failed": sorted(failed)}
 
 
 def xcode_suite(tree, label, scheme):
-    """What cp.run_suite gives, by upstream's own script. Xcode starts again by itself after a test that takes the process down."""
+    """What cp.run_suite gives, by upstream's own script: every test target in a call and with an exit code of its own."""
     place, package = pathlib.Path(f"build-{label}").resolve(), tree.values["package"]
     suite = {"runner": "xcodebuild", "build_exit": 0, "targets": {}, "declared": [target["name"] for target in cp.dumped(tree.package, dict(os.environ))["targets"] if target["type"] == "test"]}
     path = tree.root / SCHEMES / f"{scheme}.xcscheme"
     path.write_text(every_target(path.read_text(), package, suite["declared"]))
-    flags = ["-derivedDataPath", str(place), "MACOSX_DEPLOYMENT_TARGET=12.0", "CODE_SIGNING_ALLOWED=NO", "COMPILER_INDEX_STORE_ENABLE=NO", "-skipMacroValidation"]
+    flags, said = ["-derivedDataPath", str(place), "MACOSX_DEPLOYMENT_TARGET=12.0", "CODE_SIGNING_ALLOWED=NO", "COMPILER_INDEX_STORE_ENABLE=NO", "-skipMacroValidation"], {}
 
-    def tests(log, *more):
-        """The exit code, and what the log says before and after the build was done."""
-        code = cp.timed(["bash", "scripts/xcodebuild-package-tests.sh", scheme, *flags, *more], log, cp.BUILD_SECONDS + cp.TEST_SECONDS, cwd=tree.root)
-        return (code, *log.read_text(errors="replace").partition(BUILT)[::2])
+    def tests(name, end=""):
+        """The exit code of one target, and what the log says before and after its build was done. The first call builds nearly everything."""
+        log = tree.out / f"{label}-{name}{end}.log"
+        code = cp.timed(["bash", "scripts/xcodebuild-package-tests.sh", scheme, *flags, f"-only-testing:{name}"], log, cp.BUILD_SECONDS + cp.TEST_SECONDS, cwd=tree.root)
+        build, built, text = log.read_text(errors="replace").partition(BUILT)
+        with open(tree.out / f"{label}-build.log", "a") as stream:
+            stream.write(build)
+        log.write_text(text)
+        return code, build, built, text
 
-    whole, log = tree.out / f"{label}-xcode.log", tree.out / f"{label}-build.log"
-    code, build, text = tests(whole)
-    log.write_text(build)
-    if BUILT not in whole.read_text(errors="replace"):
-        return {**suite, "build_exit": code or 1, "build_errors": cp.build_errors(build)}
+    for name in suite["declared"]:
+        code, build, built, text = tests(name)
+        if not built:
+            return {**suite, "build_exit": code or 1, "build_errors": cp.build_errors(build)}
+        said[name] = text, code
     listing = tree.out / f"{label}-list.json"
     check.run(["xcodebuild", "test-without-building", "-workspace", "Telegram-Mac.xcworkspace", "-scheme", scheme, "-destination", "platform=macOS,arch=arm64", "-derivedDataPath", str(place), "-disableAutomaticPackageResolution",
                "-skipPackagePluginValidation", "-enumerate-tests", "-test-enumeration-style", "flat", "-test-enumeration-format", "json", "-test-enumeration-output-path", str(listing)], cwd=tree.root)
-    listed, parts = enumerated(json.loads(listing.read_text())), by_target(text)
+    listed = enumerated(json.loads(listing.read_text()))
     if set(listed) != set(suite["declared"]):
         raise SystemExit(f"check: Xcode lists the tests of {sorted(listed)}, the manifest has {sorted(suite['declared'])}")
-    outcome = lambda name, said, code: cp.target_result({"xctest": listed[name], "swift_testing": 0}, said, code)
-    first = {name: outcome(name, parts.get(name, ""), 0) for name in listed}
-    blamed = {name for name, result in first.items() if result["failed"] or result["not_run"]}
-    for name in sorted(listed):
-        logs = [tree.out / f"{label}-{name}{end}.log" for end in ("", "-again")]
-        logs[0].write_text(parts.get(name, ""))
-        # One exit code speaks for all targets. When none of them explains it, nobody knows whose fault it is.
-        own = code if code == cp.TIMED_OUT or not blamed or name in blamed else 0
-        result = outcome(name, parts.get(name, ""), own)
+    for name, (text, code) in said.items():
+        result = xcode_result(listed[name], text, code)
         if result["failed"] or result["not_run"]:
-            again, _, said = tests(logs[1], f"-only-testing:{name}")
-            logs[1].write_text(said)
-            result = cp.steady(result, outcome(name, said, again))
+            again, _, _, text = tests(name, "-again")
+            result = cp.steady(result, xcode_result(listed[name], text, again))
         suite["targets"][name] = result
-        print(f"check: {label} {name}: exit {own}, " + ", ".join(f"{len(result[key])} {key}" for key in ("passed", "failed", "skipped", "not_run")), flush=True)
+        print(f"check: {label} {name}: exit {code}, " + ", ".join(f"{len(result[key])} {key}" for key in ("passed", "failed", "skipped", "not_run")), flush=True)
     return suite
 
 

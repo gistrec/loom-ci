@@ -192,38 +192,55 @@ class RunTests(unittest.TestCase):
         return f"compiling\n{cs.BUILT if built else '/w/source/packages/Demo/A.swift:3:8: error: no'}\n{lines}"
 
     def test_a_suite_that_xcode_runs(self):
-        good = [("T.A one", "passed"), ("T.A two", "skipped"), ("U.B one", "passed")]
-        suite, calls, scheme = self.xcode((0, self.said(*good)))
-        self.assertEqual((suite["build_exit"], suite["runner"], len(calls)), (0, "xcodebuild", 1))
+        t, u = [("T.A one", "passed"), ("T.A two", "skipped")], [("U.B one", "passed")]
+        suite, calls, scheme = self.xcode((0, self.said(*t)), (0, self.said(*u)))
+        self.assertEqual((suite["build_exit"], suite["runner"], [call[-1] for call in calls]), (0, "xcodebuild", ["-only-testing:T", "-only-testing:U"]))
         self.assertEqual([suite["targets"][name][key] for name in "TU" for key in ("exit", "passed", "failed", "skipped", "not_run")], [0, ["A.one"], [], ["A.two"], [], 0, ["B.one"], [], [], []])
         self.assertEqual([scheme.count(f'BlueprintIdentifier = "{name}"') for name in "TUK"], [1, 1, 0])
         self.assertIn('ReferencedContainer = "container:packages/Demo"', scheme)
-        # One target goes wrong twice, by a failure and by a crash, and the other one keeps its good exit.
-        bad = [("T.A one", "failed"), ("T.A two", ""), ("U.B one", "passed")]
-        suite, calls, _ = self.xcode((65, self.said(*bad)), (65, self.said(*bad[:2])))
-        self.assertEqual(calls[1][-1], "-only-testing:T")
+        # One target goes wrong twice, by a failure and by a crash.
+        bad = [("T.A one", "failed"), ("T.A two", "")]
+        suite, calls, _ = self.xcode((65, self.said(*bad)), (0, self.said(*u)), (65, self.said(*bad)))
+        self.assertEqual([call[-1] for call in calls][2:], ["-only-testing:T"])
         self.assertEqual((suite["targets"]["T"]["failed"], suite["targets"]["T"]["exits"], suite["targets"]["U"]["exit"]), (["A.one", "A.two"], [65, 65], 0))
         self.assertEqual(cs.failed_twice(suite["targets"]["T"], self.out / "head-T.log", self.out / "head-T-again.log"), ["A.one"])
         # Once only.
-        suite, _, _ = self.xcode((65, self.said(*bad)), (0, self.said(("T.A one", "passed"), ("T.A two", "passed"))))
+        suite, _, _ = self.xcode((65, self.said(*bad)), (0, self.said(*u)), (0, self.said(("T.A one", "passed"), ("T.A two", "passed"))))
         self.assertEqual((suite["targets"]["T"]["failed"], suite["targets"]["T"]["unsteady"]), ([], ["A.one", "A.two"]))
-        # A target that never came is not lost.
-        suite, _, _ = self.xcode((65, self.said(*good[:2])), (65, self.said()))
+        # A test that never came is not lost.
+        suite, _, _ = self.xcode((0, self.said(*t)), (65, self.said()), (65, self.said()))
         self.assertEqual(suite["targets"]["U"]["not_run"], ["B.one"])
 
+    def test_no_crash_gets_lost_when_xcode_goes_on(self):
+        t, u = [("T.A one", "failed"), ("T.A two", "passed")], self.said(("U.B one", "passed"))
+        # The process of U dies after its last test, beside a target with a failure of its own.
+        suite, _, _ = self.xcode((65, self.said(*t)), (65, u), (65, self.said(*t)), (65, u))
+        self.assertEqual((suite["targets"]["T"]["failed"], suite["targets"]["U"]["failed"]), (["A.one"], [cp.check.PROCESS]))
+        # The same inside a target with such a failure.
+        dead = self.said(*t) + cs.RESTART + " in Demo\n"
+        suite, _, _ = self.xcode((65, dead), (0, u), (65, dead))
+        self.assertEqual(suite["targets"]["T"]["failed"], [cp.check.PROCESS, "A.one"])
+        # A test that dies, starts again and passes, at once or after others.
+        for rows in ([("T.A one", ""), ("T.A one", "passed"), ("T.A two", "passed")], [("T.A one", ""), ("T.A two", "passed"), ("T.A one", "passed")]):
+            suite, _, _ = self.xcode((0, self.said(*rows)), (0, u), (0, self.said(*rows)))
+            self.assertEqual((suite["targets"]["T"]["passed"], suite["targets"]["T"]["failed"]), (["A.two"], ["A.one"]))
+
     def test_a_suite_of_xcode_that_nobody_can_judge(self):
-        good = self.said(("T.A one", "passed"), ("T.A two", "passed"), ("U.B one", "passed"))
-        suite, _, _ = self.xcode((65, good), (65, good), (65, good))
-        self.assertEqual([suite["targets"][name]["failed"] for name in "TU"], [[cp.check.PROCESS]] * 2)
-        suite, _, _ = self.xcode((cp.TIMED_OUT, good), (0, good), (0, good))
-        self.assertEqual([suite["targets"][name]["exits"][0] for name in "TU"], [cp.TIMED_OUT] * 2)
-        suite, calls, _ = self.xcode((65, self.said(built=False)))
-        self.assertEqual((suite["build_exit"], suite["build_errors"], suite["targets"], len(calls)), (65, ["/w/source/packages/Demo/A.swift:3:8: error: no"], {}, 1))
+        t, u = self.said(("T.A one", "passed"), ("T.A two", "passed")), self.said(("U.B one", "passed"))
+        suite, _, _ = self.xcode((cp.TIMED_OUT, t), (0, u), (0, t))
+        self.assertEqual(suite["targets"]["T"]["exits"][0], cp.TIMED_OUT)
+        for answers in (((65, self.said(built=False)),), ((0, t), (65, self.said(built=False)))):
+            suite, calls, _ = self.xcode(*answers)
+            self.assertEqual((suite["build_exit"], suite["build_errors"], suite["targets"], len(calls)), (65, ["/w/source/packages/Demo/A.swift:3:8: error: no"], {}, len(answers)))
         suite, _, _ = self.xcode((cp.TIMED_OUT, "compiling\n"))
         self.assertEqual(suite["build_exit"], cp.TIMED_OUT)
         for listed, declared in ((("T/A/one()",), ("T", "U")), (("T/A/one()", "K/C/one()"), ("T",))):
             with self.assertRaisesRegex(SystemExit, "Xcode lists"):
-                self.xcode((0, good), listed=listed, declared=declared)
+                self.xcode(*[(0, t)] * len(declared), listed=listed, declared=declared)
+        with self.assertRaisesRegex(SystemExit, "can't be read: T/one"):
+            self.xcode((0, t), listed=("T/one()",), declared=("T",))
+        with self.assertRaisesRegex(SystemExit, "can't be read: broken"):
+            cs.enumerated({"errors": ["broken"], "values": []})
         with self.assertRaisesRegex(SystemExit, "no list of tests"):
             cs.every_target("<Scheme/>", "Demo", ["T"])
 
