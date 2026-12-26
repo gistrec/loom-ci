@@ -168,7 +168,8 @@ def build_flags(root):
     for folder in ("speech-native/build", "libvpx/build/libvpx/lib", "ffmpeg/build/ffmpeg/lib", "libopus/build/libopus/lib", "libwebp/build/libwebp/lib", "Mozjpeg/build",
                    "openssl/build/openssl/lib", "webrtc/build/webrtc", "OpenH264/build/output/lib", "dav1d/build/dav1d/lib", "tde2e/build/tde2e/lib"):
         archives += sorted((root / "core-xprojects" / folder).glob("*.a"))
-    return ["--build-system", "native"] + [flag for item in [*map(str, archives), "-lbz2", "-liconv"] for flag in ("-Xlinker", item)]
+    lean = ["--disable-index-store", "-Xswiftc", "-gnone"] if os.environ.get("ID", "").endswith("-lean") else []
+    return lean + ["--build-system", "native"] + [flag for item in [*map(str, archives), "-lbz2", "-liconv"] for flag in ("-Xlinker", item)]
 
 
 def main():
