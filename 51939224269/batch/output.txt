@@ -1,0 +1,10 @@
+shot a-crop
+0x01200000  0 41   52   1100 740  60d8a1e821a2 Telegram
+shot b-cropped
+shot c-aftercrop
+shot d-draw
+shot e-drawn
+shot f-afterdraw
+shot g-sent
+0x01200000  0 41   52   1100 740  60d8a1e821a2 Telegram
+exit 0
