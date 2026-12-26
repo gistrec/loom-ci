@@ -1,0 +1,13 @@
+shot a-window
+shot b-menu
+shot c-editor
+0x01200000  0 41   52   1100 740  10bc23713c9f Telegram
+shot d-editor2
+shot e-after
+shot f-closed
+shot g-camera
+shot h-location
+shot i-article
+shot j-article-typed
+shot k-article-esc
+exit 0
