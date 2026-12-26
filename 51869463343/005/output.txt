@@ -1,0 +1,9 @@
+shot a-ask
+shot b-chat-top
+shot c-ctx1
+shot d-photo-click
+shot e-next
+shot f-video
+shot g-video-space
+shot h-after-esc
+exit 0
