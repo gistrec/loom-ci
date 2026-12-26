@@ -1,0 +1,3 @@
+shot a-chat
+shot b-menu
+exit 0
