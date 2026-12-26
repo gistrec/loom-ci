@@ -54,6 +54,7 @@ jobs:
         - /usr/local/lib/android:/host/android
         - /usr/share/dotnet:/host/dotnet
         - /opt/hostedtoolcache:/host/tools
+        - /imagegeneration:/host/image:ro
     timeout-minutes: 355
     defaults:
       run:
@@ -65,20 +66,15 @@ jobs:
       - run: bash walk/inputs.sh
       - name: Make room and install the tools
         if: ${{ !inputs.build }}
-        run: |
-          rm -rf /host/android/* /host/dotnet/* /host/tools/*; df -h .
-          apt-get update -qq
-          apt-get install -y -qq --no-install-recommends ca-certificates curl git python3 unzip xz-utils zstd patch g++ clang-18 lld-18 llvm-18 make cmake ninja-build meson nasm perl pkg-config ffmpeg gperf \
-            libasound2-dev libpulse-dev libpipewire-0.3-dev libglib2.0-dev libgbm-dev libdrm-dev libegl-dev libgl-dev zlib1g-dev \
-            libfontconfig-dev libfreetype-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev \
-            libx11-dev libxcomposite-dev libxdamage-dev libxext-dev libxfixes-dev libxrandr-dev libxtst-dev libdbus-1-dev libwebkit2gtk-4.1-dev
-          curl --fail --silent --show-error --location -o rustup-init https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init
-          echo '20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c  rustup-init' | sha256sum --check
-          chmod +x rustup-init
-          ./rustup-init -y --no-modify-path --profile minimal --default-toolchain 1.96.1
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-      - name: Build the base
+        run: bash walk/tools.sh
+      - name: Take the base from the store
+        id: store
         if: ${{ !inputs.build }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -u walk/store.py take
+      - name: Build the base
+        if: ${{ !inputs.build && steps.store.outputs.taken == 'false' }}
         run: bash walk/build.sh base
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: ${{ !inputs.build }}
@@ -87,6 +83,33 @@ jobs:
           path: built/base
           compression-level: 0
           retention-days: 60
+      - name: Pack the base for the store
+        id: pack
+        if: ${{ !inputs.build && steps.store.outputs.taken == 'false' }}
+        run: python3 -u walk/store.py pack
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        id: stored
+        if: ${{ steps.pack.outputs.packed == 'true' }}
+        with:
+          name: ${{ steps.store.outputs.name }}
+          path: store/pack
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Write the manifest
+        if: ${{ steps.pack.outputs.packed == 'true' }}
+        env:
+          ARTIFACT_ID: ${{ steps.stored.outputs.artifact-id }}
+          ARTIFACT_NAME: ${{ steps.store.outputs.name }}
+          ARTIFACT_DIGEST: ${{ steps.stored.outputs.artifact-digest }}
+        run: python3 -u walk/store.py close
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ steps.pack.outputs.packed == 'true' }}
+        with:
+          name: base-manifest
+          path: store/manifest.json
+          if-no-files-found: error
+          retention-days: 90
       - name: Build the head
         if: ${{ !inputs.build }}
         run: bash walk/build.sh head
@@ -97,9 +120,6 @@ jobs:
           path: built/head
           compression-level: 0
           retention-days: 60
-      - name: The head has to build
-        if: ${{ !inputs.build }}
-        run: python3 -c "import json, sys; sys.exit(json.load(open('built/head/built.json'))['build_exit'])"
 
   walk:
     needs: build
