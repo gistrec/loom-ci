@@ -135,7 +135,9 @@ def measure():
     maps = [run["made"] for label in runs for run in runs[label]]
     if any(found != maps[0] for found in maps):
         raise SystemExit(f"check: the steps do not make the same GIFs on both sides: {maps}")
-    rows = [f"{ROUNDS} runs of each side in turns. Microseconds of CPU time for one step: median of the runs' medians (lowest to highest run). A step of scroll or fling moves the list by one row and makes three GIFs.", "", "| Step | Time | Before | After | Change |", "|---|---|---|---|---|"]
+    cpu = re.search(r"model name\s*: (.*)", pathlib.Path("/proc/cpuinfo").read_text())[1]
+    rows = [f"Base: {os.environ['BASE_SHA']}", f"Head: {os.environ['HEAD_SHA']}", f"Run: https://github.com/{REPOSITORY}/actions/runs/{os.environ['GITHUB_RUN_ID']}", f"Machine: {cpu}, {os.cpu_count()} processors, {platform.platform()}, Release build", ""]
+    rows += [f"{ROUNDS} runs of each side in turns. Microseconds of CPU time for one step: median of the runs' medians (lowest to highest run). A step of scroll or fling moves the list by one row and makes three GIFs.", "", "| Step | Time | Before | After | Change |", "|---|---|---|---|---|"]
     for name in runs["base"][0]["median"]:
         for field in FIELDS:
             before, after = ([run["median"][name][field] for run in runs[label]] for label in ("base", "head"))

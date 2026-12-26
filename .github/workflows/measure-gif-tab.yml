@@ -14,7 +14,7 @@ permissions:
 env:
   ID: measure-gif-tab
   BASE_SHA: f6902cd7196ace44d39648a397ef03adf4ce961b
-  HEAD_SHA: e4705d427f3ea6901f7d038f5f984e334ccffbf0
+  HEAD_SHA: cdbfb202c61be16bac70cd83d7449bc699707cea
   PACKAGE: AppWiring
   MAC: "false"
 
