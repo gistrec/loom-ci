@@ -1,0 +1,8 @@
+shot a-end
+shot b-logout
+0x01200000  0 41   52   1100 740  2daa225c65af Telegram
+shot c-after
+0x01200000  0 41   52   1100 740  2daa225c65af Telegram
+ALIVE
+shot d-restart
+exit 0
