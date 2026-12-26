@@ -19,6 +19,10 @@ native.finish_checkout(tree.root)
 # As upstream's workflow leaves them for Xcode: xcode27.sh applied in full.
 native.run(["bash", "scripts/xcode27.sh", "apply"], tree.root)
 print(tree.git("status", "--short", "--ignore-submodules=all"), flush=True)
+# Xcode resolves every package of the workspace, so it also needs the engine that our libraries leave out.
+ios = native.IOS + "/"
+native.update(tree.root / native.IOS, native.RUST)
+native.run(["sh", "core-xprojects/mtproto-engine/mtproto-engine/build.sh", ios + "third-party/mtproto-engine", "core-xprojects/mtproto-engine/build", ios + "submodules/MTProtoRustEngine"], tree.root)
 
 
 def attempt(name):
