@@ -406,7 +406,7 @@ def timed(command, log, seconds, **options):
     import threading
     show = lambda text: subprocess.run(text, shell=True, capture_output=True, text=True).stdout.rstrip()
     with open(log, "w") as stream:
-        process, began, still = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT, **options), time.time(), [0, time.time(), 0]
+        process, began, still = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT, start_new_session=True, **options), time.time(), [0, time.time(), 0]
         over = threading.Event()
 
         def look():
@@ -422,6 +422,11 @@ def timed(command, log, seconds, **options):
                     show(f"ps -axo pid,ppid,pcpu,rss,etime,stat,command > out/{pathlib.Path(log).stem}-ps-{still[2]}.txt")
                     for pid in show("pgrep -f 'swift-build|swift-driver|swift-frontend|swift-plugin|clang' | head -6").split():
                         show(f"sudo sample {pid} 5 -file out/{pathlib.Path(log).stem}-sample-{still[2]}-{pid}.txt")
+
+                if time.time() - still[1] > 900:
+                    print("trial: stopped, nothing moved for 15 minutes", flush=True)
+                    os.killpg(process.pid, 9)
+                    return
 
         threading.Thread(target=look, daemon=True).start()
         try:
