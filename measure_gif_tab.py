@@ -19,6 +19,11 @@ ROUNDS = 8
 FIELDS = ("call", "main", "process")
 
 
+def runners(folder):
+    """The test program: one file that runs by itself, or a runner beside a library."""
+    return [path for path in [*folder.glob("*test-runner"), *folder.glob("*.xctest")] if path.is_file() and os.access(path, os.X_OK)]
+
+
 def build(label):
     values = {**check_suites.read_values(os.environ), "breakage": ""}
     tree = check_suites.Tree(values, OUT)
@@ -46,19 +51,22 @@ def build(label):
     binaries = pathlib.Path(check.run(["swift", "build", *place, "--show-bin-path"], env=environment).stdout.strip())
     program = pathlib.Path(f"program-{label}").resolve()
     program.mkdir()
-    for path in [*binaries.glob("*.xctest"), *binaries.glob("*.resources"), *binaries.glob("*.so"), *native.glob("libclient_native.so")]:
+    products = sorted(path.name for path in binaries.iterdir())
+    for path in [*runners(binaries), *binaries.glob("*.xctest"), *binaries.glob("*.resources"), *binaries.glob("*.bundle"), *binaries.glob("*.so"), *native.glob("libclient_native.so")]:
         check.run(["cp", "-RL", str(path), str(program)])
     multiarch = check.run(["gcc", "-print-multiarch"]).stdout.strip()
     shutil.copy(f"/usr/lib/{multiarch}/libcall_engine.so", program)
     (OUT / f"{label}.json").write_text(json.dumps({"commit": values[label], "telegram_ios": ios, "stand_in": stand_in, "swift": check.run(["swift", "--version"]).stdout.splitlines()[0],
-                                                   "files": sorted(path.name for path in program.iterdir())}, indent=1))
+                                                   "files": sorted(path.name for path in program.iterdir()), "products": products}, indent=1))
     check.run(["tar", "-czf", str(OUT / f"program-{label}.tar.gz"), "-C", str(program.parent), program.name])
 
 
 def play(label, number):
     folder = pathlib.Path(f"programs/program-{label}").resolve()
-    bundle = next(folder.glob("*.xctest"))
-    done = subprocess.run([str(bundle), "AppWiringTests.GifTabMeasureTests"], cwd=folder, env={**os.environ, "LD_LIBRARY_PATH": str(folder)}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", timeout=900)
+    found = runners(folder)
+    if not found:
+        raise SystemExit(f"check: no test program in {sorted(path.name for path in folder.iterdir())}")
+    done = subprocess.run([str(found[0]), "AppWiringTests.GifTabMeasureTests"], cwd=folder, env={**os.environ, "LD_LIBRARY_PATH": str(folder)}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", timeout=900)
     (OUT / f"{number:02}-{label}.log").write_text(done.stdout)
     if done.returncode or "\nDONE" not in done.stdout:
         raise SystemExit(f"check: the {label} exited {done.returncode}\n{done.stdout[-5000:]}")

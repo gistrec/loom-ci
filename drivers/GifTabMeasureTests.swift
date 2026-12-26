@@ -4,7 +4,7 @@ import EntertainmentUI
 import Foundation
 import FoundationUtils
 import InAppSettings
-import InputDataUI
+@testable import InputDataUI
 import LoomCore
 import LoomNavigation
 @_spi(LoomDesktop) import LoomUI
@@ -38,7 +38,7 @@ final class GifTabMeasureTests: WiringTestCase {
             layer.sublayers?.forEach(look)
         }
         for child in view.subviews {
-            if let host = child as? LoomLayerView { look(host.hosted) } else if let layer = child.layer as? SimpleLayer { look(layer) }
+            if let host = child as? LoomLayerView { look(host.hosted) } else if let layer = child.layer { look(layer) }
             let deeper = shown(in: child)
             (found.pictures, found.players) = (found.pictures + deeper.pictures, found.players + deeper.players)
         }
