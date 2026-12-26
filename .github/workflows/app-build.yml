@@ -2,12 +2,20 @@ name: app-build
 run-name: app-build
 
 on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full hash of a commit of TelegramMessenger/telegram-macos@loom
+        required: true
   push:
     branches: [app-walk]
     paths: [.github/workflows/app-build.yml, sources.sh, base]
 
 permissions:
   contents: read
+
+env:
+  SHA: ${{ inputs.sha }}
 
 jobs:
   calls:
@@ -29,7 +37,7 @@ jobs:
           apt-get install -y -qq --no-install-recommends ca-certificates git python3 clang-18 lld-18 llvm-18 cmake ninja-build meson nasm gperf make perl pkg-config patch zstd \
             libasound2-dev libpulse-dev libpipewire-0.3-dev libglib2.0-dev libgbm-dev libdrm-dev libegl-dev libgl-dev zlib1g-dev \
             libx11-dev libxcomposite-dev libxdamage-dev libxext-dev libxfixes-dev libxrandr-dev libxtst-dev
-      - run: TG_SHA=$(cat base) bash sources.sh submodules/tg_owt submodules/tgcalls
+      - run: TG_SHA=${SHA:-$(cat base)} bash sources.sh submodules/tg_owt submodules/tgcalls
       - run: cd source && python3 -B core-xprojects/calls/calls.py core-xprojects/ffmpeg/build --ffmpeg
       - run: cd source && python3 -B core-xprojects/calls/calls.py core-xprojects/calls/build
       - if: always()
@@ -72,7 +80,7 @@ jobs:
           chmod +x rustup-init
           ./rustup-init -y --no-modify-path --profile minimal --default-toolchain 1.96.1
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-      - run: TG_SHA=$(cat base) bash sources.sh packages/Loom submodules/libprisma submodules/tlottie submodules/tinyasr submodules/nova submodules/tgcalls submodules/tg_owt third-party/twidget third-party/widget-sandbox tools/agent-harness
+      - run: TG_SHA=${SHA:-$(cat base)} bash sources.sh packages/Loom submodules/libprisma submodules/tlottie submodules/tinyasr submodules/nova submodules/tgcalls submodules/tg_owt third-party/twidget third-party/widget-sandbox tools/agent-harness
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: native

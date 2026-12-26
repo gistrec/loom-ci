@@ -7,13 +7,19 @@ on:
       batch:
         description: Shell commands for one batch, with the helpers of walk/lib.sh
         required: true
+      build:
+        description: Run id of app-build, empty for walk/build-run
+        default: ""
   push:
     branches: [app-walk]
-    paths: [.github/workflows/app-walk.yml, walk/**]
+    paths: [walk/plan/**]
 
 permissions:
   contents: write
   actions: read
+
+env:
+  BUILD: ${{ inputs.build }}
 
 jobs:
   walk:
@@ -23,7 +29,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet; echo "RUN=$(cat walk/build-run)" >> "$GITHUB_ENV"
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet; echo "RUN=${BUILD:-$(cat walk/build-run)}" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: app
