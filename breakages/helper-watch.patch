@@ -1,0 +1,8 @@
+--- a/packages/PlatformIsolation/Sources/IsolatedProcessNative/linux.c
++++ b/packages/PlatformIsolation/Sources/IsolatedProcessNative/linux.c
+@@ -128,5 +128,4 @@
+     struct rlimit value = { (rlim_t)used.tv_sec + 1 + (rlim_t)seconds, RLIM_INFINITY };
+     struct itimerspec end = { .it_value.tv_sec = (time_t)value.rlim_cur + 1 };
+     prlimit((pid_t)process.process, RLIMIT_CPU, &value, NULL);
+-    timer_settime((timer_t)process.watch, TIMER_ABSTIME, &end, NULL);
+ }

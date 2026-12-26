@@ -31,9 +31,9 @@ jobs:
           swift-build: 6.4.4-RELEASE
       - run: |
           git config --global core.longpaths true; git config --global core.autocrlf false
-          git init -q /d/t; cd /d/t
+          export MSYS_NO_PATHCONV=1; git init -q D:/t; cd /d/t
           git remote add origin https://github.com/gistrec/telegram-macos
-          git sparse-checkout set --no-cone /packages/PlatformIsolation/ /packages/PlatformServices/ /packages/BoundedInflate/
+          git sparse-checkout set --no-cone packages/PlatformIsolation/ packages/PlatformServices/ packages/BoundedInflate/
           git fetch -q --depth 1 --filter=blob:none origin ${{ matrix.commit }}
           git checkout -q FETCH_HEAD; git log -1 --format='%H %s'; ls packages
       - run: cd /d/t/packages/PlatformIsolation; swift build --build-tests
