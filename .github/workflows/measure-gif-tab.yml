@@ -1,0 +1,91 @@
+name: measure-gif-tab
+
+# Release numbers for scrolling the GIF tab of the emoji panel, before and after one commit of telegram-macos.
+on:
+  push:
+    branches: [measure-gif-tab]
+
+permissions:
+  contents: read
+
+env:
+  ID: measure-gif-tab
+  BASE_SHA: 7e3bd0d940bc56a9198fba581f69214a5979b997
+  HEAD_SHA: 31373f7549060036a025e6b7946c1d0a59093d5c
+  PACKAGE: AppWiring
+  MAC: "false"
+
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: apt-get update -qq && apt-get install -y -qq python3 curl unzip zstd xz-utils ca-certificates patch
+      - run: git config --global --add safe.directory '*'
+      - run: python3 -u check_suites.py engine
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: engine
+          path: out/engine.tar.gz
+          compression-level: 0
+          retention-days: 3
+
+  build:
+    needs: engine
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: apt-get update -qq && apt-get install -y -qq python3 curl ca-certificates gcc g++ make nasm pkg-config libasound2-dev zlib1g-dev
+      - run: git config --global --add safe.directory '*'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: engine
+          path: artifact/engine
+      - run: python3 -u measure_gif_tab.py build ${{ matrix.side }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: program-${{ matrix.side }}
+          path: out/program-${{ matrix.side }}.tar.gz
+          compression-level: 0
+          retention-days: 14
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: log-${{ matrix.side }}
+          path: |
+            out/*.log
+            out/*.json
+
+  measure:
+    needs: build
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: apt-get update -qq && apt-get install -y -qq python3 libasound2-dev zlib1g-dev
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          pattern: program-*
+          path: programs
+          merge-multiple: true
+      - run: python3 -u measure_gif_tab.py measure
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: result
+          path: out/
