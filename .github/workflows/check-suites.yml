@@ -44,32 +44,63 @@ env:
   MAC: ${{ inputs.mac }}
 
 jobs:
-  engine:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
-    timeout-minutes: 60
+  native:
+    if: github.event_name == 'workflow_dispatch' && inputs.mac
+    runs-on: xcode-27
+    timeout-minutes: 240
+    outputs:
+      name: ${{ steps.libraries.outputs.name }}
+      run: ${{ steps.libraries.outputs.run }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - run: apt-get update -qq && apt-get install -y -qq python3 curl unzip zstd xz-utils ca-certificates patch
-      - run: git config --global --add safe.directory '*'
-      - run: python3 -u check_suites.py engine
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - id: libraries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -u check_suites.py native
+      - if: steps.libraries.outputs.build != ''
+        env:
+          NATIVE: chat
+        run: |
+          brew install --quiet meson ninja nasm yasm autoconf automake libtool pkg-config
+          python3 -u native.py build
+      - if: steps.libraries.outputs.build != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: engine
-          path: out/engine.tar.gz
-          compression-level: 0
-          retention-days: 3
+          name: ${{ steps.libraries.outputs.name }}
+          path: native/native.tar
+          if-no-files-found: error
+          retention-days: 30
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: part-engine
-          path: |
-            out/*.json
-            out/*.log
+          name: part-native
+          path: out/
 
+  mac:
+        description: Also run the base and the head on the Mac, not together with red or mutant
+        type: boolean
+        default: false
+  # A workflow outside the default branch can only be started by hand once it has run. This push does that and runs no job.
+  push:
+    branches: [check-suites]
+    paths: [.github/workflows/check-suites.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  ID: ${{ inputs.id }}
+  BASE_SHA: ${{ inputs.base }}
+  HEAD_SHA: ${{ inputs.head }}
+  RED_SHA: ${{ inputs.red }}
+  MUTANT_SHA: ${{ inputs.mutant }}
+  PACKAGE: ${{ inputs.package }}
+  MAC: ${{ inputs.mac }}
+
+jobs:
   native:
     if: github.event_name == 'workflow_dispatch' && inputs.mac
     runs-on: xcode-27
@@ -141,7 +172,7 @@ jobs:
           github-token: ${{ github.token }}
           path: artifact/libraries
       - run: python3 -u check_suites.py libraries
-      - run: python3 -u check_suites.py mac
+      - run: python3 -u trial_xcodebuild.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
