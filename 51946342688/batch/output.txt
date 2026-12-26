@@ -1,0 +1,5 @@
+shot a-logout
+0x01200000  0 41   52   1100 740  45216cc2014f Telegram
+shot b-end
+shot c
+exit 0
