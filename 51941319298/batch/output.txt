@@ -1,0 +1,62 @@
+/walk/out/batch/batch.sh: line 2: strings: command not found
+total 692900
+drwxr-xr-x 78 1001 1001     20480 Dec 26 11:00 .
+drwxr-xr-x  5 1001 1001      4096 Dec 26 11:32 ..
+-rw-r--r--  1 1001 1001     31724 Dec 26 10:12 100.m4a
+-rw-r--r--  1 1001 1001     33170 Dec 26 10:12 101.m4a
+-rw-r--r--  1 1001 1001     11009 Dec 26 10:12 102.m4a
+-rw-r--r--  1 1001 1001     39118 Dec 26 10:12 103.m4a
+-rw-r--r--  1 1001 1001     27515 Dec 26 10:12 104.m4a
+-rw-r--r--  1 1001 1001     13010 Dec 26 10:12 105.m4a
+-rw-r--r--  1 1001 1001     22265 Dec 26 10:12 106.m4a
+-rw-r--r--  1 1001 1001     22688 Dec 26 10:12 107.m4a
+-rw-r--r--  1 1001 1001     26949 Dec 26 10:12 108.m4a
+-rw-r--r--  1 1001 1001     18864 Dec 26 10:12 109.m4a
+-rw-r--r--  1 1001 1001     21110 Dec 26 10:12 110.m4a
+-rw-r--r--  1 1001 1001     17526 Dec 26 10:12 111.m4a
+-rw-r--r--  1 1001 1001     21493 Dec 26 10:12 2.m4a
+-rw-r--r--  1 1001 1001     37019 Dec 26 10:12 3.m4a
+-rw-r--r--  1 1001 1001     27973 Dec 26 10:12 4.m4a
+-rw-r--r--  1 1001 1001     20964 Dec 26 10:12 5.m4a
+-rw-r--r--  1 1001 1001     22873 Dec 26 10:12 6.m4a
+-rw-r--r--  1 1001 1001     69973 Dec 26 10:12 7.m4a
+-rw-r--r--  1 1001 1001     41005 Dec 26 10:12 8.m4a
+-rw-r--r--  1 1001 1001     20930 Dec 26 10:12 9.m4a
+drwxr-xr-x  3 1001 1001      4096 Dec 26 10:59 Assets.xcassets
+drwxr-xr-x  3 1001 1001      4096 Dec 26 10:34 AssistantStudio_StudioCore.bundle
+drwxr-xr-x  3 1001 1001      4096 Dec 26 10:39 AuthUI_AuthUI.bundle
+drwxr-xr-x  3 1001 1001      4096 Dec 26 10:39 AvatarEditorUI_AvatarEditorUI.bundle
+drwxr-xr-x  3 1001 1001      4096 Dec 26 10:39 BusinessUI_BusinessUI.bundle
+-rwxr-xr-x  1 1001 1001  15745856 Dec 26 11:00 CallPartsService
+drwxr-xr-x  3 1001 1001      4096 Dec 26 10:39 CallVideoLayer_CallVideoLayer.bundle
+/usr/bin/gdb
+window after 200
+shot a0  *** APP NOT RUNNING
+kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]
+shot s1  *** APP NOT RUNNING
+kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]
+shot s2  *** APP NOT RUNNING
+kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]
+shot s3  *** APP NOT RUNNING
+kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]
+shot s4  *** APP NOT RUNNING
+kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]
+shot s5  *** APP NOT RUNNING
+kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]
+shot s6  *** APP NOT RUNNING
+kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]
+shot s7  *** APP NOT RUNNING
+kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]
+shot s8  *** APP NOT RUNNING
+kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]
+shot s9  *** APP NOT RUNNING
+kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]
+shot s10  *** APP NOT RUNNING
+kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]
+shot s11  *** APP NOT RUNNING
+kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]
+shot s12  *** APP NOT RUNNING
+warning: Error disabling address space randomization: Operation not permitted
+=====STOP 1
+/tmp/g.txt:8: Error in sourced command file:
+exit 0
