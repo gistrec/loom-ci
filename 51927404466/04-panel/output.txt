@@ -1,0 +1,8 @@
+shot a-search
+shot b-stickers
+shot c-gifs
+shot d-field-menu
+shot e-bold
+shot f-sent
+shot g-edit-last
+exit 0

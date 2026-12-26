@@ -1,0 +1,6 @@
+shot a-chat
+shot b-settings
+shot c-appearance
+shot d-calls
+shot e-newcall
+exit 0

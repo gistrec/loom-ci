@@ -1,0 +1,8 @@
+shot a-group
+shot b-profile
+shot c-profile-end
+shot d-channel
+shot e-channel-profile
+shot f-compose
+shot g-chat-menu
+exit 0

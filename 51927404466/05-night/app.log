@@ -1,0 +1,3 @@
+=== start g5 --night
+The system keyring can't keep the key of the databases, so /tmp/roots/g5 holds it unprotected
+2026-12-26 09:27:22.074 Telegram.bin[1965:44ffc6c0] OfflineAccountSeed: switched to the offline account

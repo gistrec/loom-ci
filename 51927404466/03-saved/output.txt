@@ -1,0 +1,19 @@
+shot a-saveas
+shot b-saved
+/tmp/home:
+total 20
+drwxr-xr-x 5 root root 4096 Dec 26 09:23 .
+drwxrwxrwt 1 root root 4096 Dec 26 09:24 ..
+drwxr-xr-x 6 root root 4096 Dec 26 09:23 .cache
+drwxr-xr-x 6 root root 4096 Dec 26 09:24 .config
+drwx------ 3 root root 4096 Dec 26 09:23 .local
+
+/tmp/roots/g3/lab-downloads:
+total 8
+drwxr-xr-x  2 root root 4096 Dec 26 09:25 .
+drwxr-xr-x 11 root root 4096 Dec 26 09:25 ..
+shot c-paste
+shot d-folder
+0x01200000  0 41   52   1100 740  db446a96da28 Telegram
+0x01c00007  0 640  337  640  480  db446a96da28 lab-downloads - Thunar
+exit 0

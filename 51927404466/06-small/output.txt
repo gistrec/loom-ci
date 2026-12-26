@@ -1,0 +1,4 @@
+shot a-list
+shot b-chat
+shot c-back
+exit 0

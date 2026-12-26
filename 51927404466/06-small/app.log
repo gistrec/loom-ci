@@ -1,0 +1,3 @@
+=== start g6 
+The system keyring can't keep the key of the databases, so /tmp/roots/g6 holds it unprotected
+2026-12-26 09:27:46.046 Telegram.bin[2276:3ffff6c0] OfflineAccountSeed: switched to the offline account

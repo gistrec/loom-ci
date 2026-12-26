@@ -1,0 +1,14 @@
+shot photo-a-window
+shot photo-b-sent
+shot film-a-window
+shot film-b-sent
+shot gif-a-window
+shot gif-b-sent
+shot file-a-window
+shot file-b-sent
+shot audio-a-window
+shot audio-b-sent
+shot x-menu
+shot y-camera
+shot z-location
+exit 0

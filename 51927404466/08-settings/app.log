@@ -1,0 +1,3 @@
+=== start g8 
+The system keyring can't keep the key of the databases, so /tmp/roots/g8 holds it unprotected
+2026-12-26 09:28:19.776 Telegram.bin[2728:bd14f6c0] OfflineAccountSeed: switched to the offline account

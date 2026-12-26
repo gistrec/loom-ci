@@ -1,0 +1,9 @@
+shot a-edit
+shot b-passcode
+shot c-hidden
+shot d-twostep
+shot e-storage
+shot f-network
+shot g-shortcuts
+shot h-qr
+exit 0
