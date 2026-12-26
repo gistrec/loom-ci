@@ -1,0 +1,4 @@
+{"name": "open", "round": 1, "ok": true, "wall": 30.0, "cpu": 0.07, "processes": 1}
+{"name": "minimised", "round": 1, "ok": true, "wall": 30.0, "cpu": 0.1, "processes": 1}
+{"name": "open", "round": 2, "ok": true, "wall": 30.0, "cpu": 0.08, "processes": 1}
+{"name": "minimised", "round": 2, "ok": true, "wall": 30.0, "cpu": 0.07, "processes": 1}

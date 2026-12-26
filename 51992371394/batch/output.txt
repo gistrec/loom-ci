@@ -1,0 +1,35 @@
+--- Start a new account that counts as connected, with the empty sample folder, open the group in a narrow window and wait until it is quiet
+Warning: Missing charsets in String to FontSet conversion
+  picture 11-quiet-chat
+Start a new account that counts as connected, with the empty sample folder, open the group in a narrow window and wait until it is quiet: ok
+--- Processor time at rest, round 1
+  Telegram has no focus: yes
+rest open 1: 0.07 s of processor in 30.0 s, 1 processes
+    Telegram.bin 0.07
+rest minimised 1: 0.10 s of processor in 30.0 s, 1 processes
+    Telegram.bin 0.10
+Processor time at rest, round 1: ok
+--- Processor time at rest, round 2
+  Telegram has no focus: yes
+rest open 2: 0.08 s of processor in 30.0 s, 1 processes
+    Telegram.bin 0.08
+rest minimised 2: 0.07 s of processor in 30.0 s, 1 processes
+    Telegram.bin 0.07
+  picture 12-end
+Processor time at rest, round 2: ok
+[try]   picture 11-quiet-chat
+[try] Start a new account that counts as connected, with the empty sample folder, open the group in a narrow window and wait until it is quiet: ok
+[try]   Telegram has no focus: yes
+[try] rest open 1: 0.07 s of processor in 30.0 s, 1 processes
+    Telegram.bin 0.07
+[try] rest minimised 1: 0.10 s of processor in 30.0 s, 1 processes
+    Telegram.bin 0.10
+[try] Processor time at rest, round 1: ok
+[try]   Telegram has no focus: yes
+[try] rest open 2: 0.08 s of processor in 30.0 s, 1 processes
+    Telegram.bin 0.08
+[try] rest minimised 2: 0.07 s of processor in 30.0 s, 1 processes
+    Telegram.bin 0.07
+[try]   picture 12-end
+[try] Processor time at rest, round 2: ok
+exit 0
