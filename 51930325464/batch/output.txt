@@ -1,0 +1,10 @@
+shot a-menu
+shot b-sent
+shot c-menu
+shot d
+shot e-del
+shot f-saved
+shot g-savedmenu
+shot h-channel
+shot i-channelinfo
+exit 0
