@@ -1,0 +1,51 @@
+total 64
+drwxrwxrwt  1 root root 4096 Dec 26 12:12 .
+drwxr-xr-x  1 root root 4096 Dec 26 12:11 ..
+drwxrwxrwt  2 root root 4096 Dec 26 12:11 .X11-unix
+-r--r--r--  1 root root   11 Dec 26 12:11 .X99-lock
+-rw-r--r--  1 root root  471 Dec 26 12:12 app.log
+-rw-r--r--  1 root root    0 Dec 26 12:11 dunst.log
+drwxr-xr-x  2 root root 4096 Dec 26 12:11 fix
+drwxr-xr-x  5 root root 4096 Dec 26 12:11 home
+-rw-r--r--  1 root root   85 Dec 26 12:11 openbox.log
+drwxr-xr-x  3 root root 4096 Dec 26 12:11 roots
+drwx------ 10 root root 4096 Dec 26 12:11 run
+drwxr-xr-x  2 root root 4096 Dec 26 12:11 send
+drwx------  2 root root 4096 Dec 26 12:12 tg-1qUFv0
+drwx------  2 root root 4096 Dec 26 12:11 tg-nz1G36
+-rw-r--r--  1 root root  133 Dec 26 12:11 xdg-desktop-portal-gtk.log
+-rw-r--r--  1 root root  590 Dec 26 12:11 xdg-desktop-portal.log
+-rw-r--r--  1 root root 1174 Dec 26 12:11 xvfb.log
+overlay         145G   45G  100G  31% /
+shot a-draw
+shot b-drawn
+shot c-1s
+shot d-3s
+shot e-8s
+    170      13 xdg-desktop-por /usr/libexec/xdg-desktop-portal-gtk
+    173       1 gnome-keyring-d gnome-keyring-daemon --unlock --components=secrets
+    183       1 at-spi-bus-laun /usr/libexec/at-spi-bus-launcher
+    189     183 dbus-daemon     /usr/bin/dbus-daemon --config-file=/usr/share/defaults/at-spi2/accessibility.conf --nofork --print-address 11 --address=unix:pat
+    195       1 at-spi2-registr /usr/libexec/at-spi2-registryd --use-gnome-session
+    201       1 gvfsd           /usr/libexec/gvfsd
+    207       1 gvfsd           [gvfsd] <defunct>
+    208      13 xdg-desktop-por /usr/libexec/xdg-desktop-portal
+    216       1 xdg-document-po [xdg-document-po] <defunct>
+    221       1 xdg-permission- /usr/libexec/xdg-permission-store
+    228       1 fusermount3     [fusermount3] <defunct>
+    229       1 fusermount3     [fusermount3] <defunct>
+    345       1 LottieRenderSer [LottieRenderSer] <defunct>
+    419      13 Telegram.bin    /app/Telegram/Telegram.bin --root /tmp/roots/a --sample /tmp/fix --size 1100x740
+    542     419 LottieRenderSer /app/Telegram/LottieRenderService
+    580     419 ImageDecodeServ /app/Telegram/ImageDecodeService
+    581     419 DocumentService /app/Telegram/DocumentService
+    582     419 DocumentFastSer /app/Telegram/DocumentFastService
+    595     419 MediaDecodeServ /app/Telegram/MediaDecodeService
+    602     419 MediaDecodeStan /app/Telegram/MediaDecodeStandbyService
+    634       1 gvfs-udisks2-vo /usr/libexec/gvfs-udisks2-volume-monitor
+    639     201 gvfsd-trash     /usr/libexec/gvfsd-trash --spawner :1.6 /org/gtk/gvfs/exec_spaw/0
+    654       1 dconf-service   /usr/libexec/dconf-service
+    775      13 tail            tail -25
+    776      13 cut             cut -c1-160
+shot f-window
+exit 0
