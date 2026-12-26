@@ -1,0 +1,10 @@
+shot a-playlist
+shot b-speed
+shot c-pdf
+0x01200000  0 41   52   1100 740  59d09a331a87 Telegram
+shot d-menu
+shot e-sendmenu
+shot f-format
+shot g-link
+shot h-calendar
+exit 0
