@@ -1,0 +1,9 @@
+shot a-menu
+shot b-green
+shot c-wallpaper
+shot d-preview
+shot e-dark
+shot f-font
+shot g-autonight
+shot h-scale
+exit 0
