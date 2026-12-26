@@ -1,0 +1,15 @@
+shot a-draw
+shot b-drawn
+shot c-2s
+shot d-7s
+shot e-22s
+/tmp/tg_image_729613C3-F24A-4F3E-9F19-CB51AD78B066.jpeg
+/tmp/roots/a/account-7254125876361539453/postbox/db/db_sqlite-shm
+/tmp/roots/a/account-7254125876361539453/postbox/db/db_sqlite-wal
+/tmp/roots/a/account-7254125876361539453/postbox/media/local-file--5714295490895337079
+/tmp/roots/a/account-7254125876361539453/postbox/media/telegram-local-file-9004
+/tmp/roots/a/account-7254125876361539453/network-telemetry/failures.jsonl
+/tmp/tg_image_4E1AC0B7-8CCD-43FB-A0FB-97B768C64B4C.jpeg
+ls: cannot access '/tmp/tg-*': No such file or directory
+shot f-window
+exit 0
