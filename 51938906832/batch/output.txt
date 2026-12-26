@@ -1,0 +1,12 @@
+shot a-ctrlk
+shot b-typed
+shot c-chosen
+shot d-global
+shot e-result
+shot f-accounts
+shot g-settings
+shot h-find
+shot i-find-next
+shot j-shortcuts
+shot k-tab
+exit 0

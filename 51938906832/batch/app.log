@@ -1,0 +1,4 @@
+=== start a 
+The system keyring can't keep the key of the databases, so /tmp/roots/a holds it unprotected
+2026-12-26 11:11:13.327 Telegram.bin[238:f5b4d6c0] OfflineAccountSeed: switched to the offline account
+2026-12-26 11:11:43.412 Telegram.bin[238:8275e140] emoji panel churn/s: layers created=1 reused=0 players created=1 destroyed=2
