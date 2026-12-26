@@ -1,3 +1,4 @@
+import itertools
 import json
 import os
 import pathlib
@@ -103,6 +104,7 @@ class RunTests(unittest.TestCase):
         # From run 51844661094: SwiftPM wrote its warning before the word that says how the test ended.
         warning = "warning: '--build-system native' has been deprecated and will be removed in a future release; please report an issue at https://github.com/swiftlang/swift-package-manager/issues if you are unable to adopt the default build system.\n"
         name, owner = "testCommandsAndLinksShowTheTextThatRunsThem", "StudioStageLayoutTests"
+        died = f"error: Process '/usr/bin/xctest -XCTest T.{owner}/{name},T.B/testB /w/T.xctest' exited with unexpected signal code 11\n"
         case = f"Test Case '-[AssistantStudioTests.{owner} {name}]' "
         listed = {"xctest": {f"{owner}.{name}"}, "swift_testing": 0}
         real = f"{case}started.\n{case}{warning}passed (0.000 seconds).\n"
@@ -112,17 +114,39 @@ class RunTests(unittest.TestCase):
             whole = f"{case}started.\n{case}{word} (0.000 seconds).\n"
             expected = cp.target_result(listed, whole, 1)
             self.assertEqual(expected[word], [f"{owner}.{name}"])
-            for place in range(len(whole) + 1):
-                cut = whole[:place] + warning + whole[place:]
+            for sentence, place in itertools.product((warning, died), range(len(whole) + 1)):
+                cut = whole[:place] + sentence + whole[place:]
                 self.assertEqual(cp.target_result(listed, cut, 1), expected, cut)
                 first.write_text(cut)
                 again.write_text(whole)
                 self.assertEqual(cs.failed_twice({"failed": [f"{owner}.{name}"], "exits": [1, 1]}, first, again), expected["failed"] if word == "failed" else [])
-        for other in ("warning: something else\n", warning.replace("future", "later"), warning.rstrip("\n"), warning[:40] + "\n"):
+        for other in ("warning: something else\n", died.replace("unexpected", "another"), died.rstrip("\n"), warning.replace("future", "later"), warning.rstrip("\n"), warning[:40] + "\n"):
             result = cp.target_result(listed, f"{case}started.\n{case}{other}passed (0.000 seconds).\n", 0)
             self.assertEqual((result["passed"], result["failed"]), ([], [f"{owner}.{name}"]), other)
         lost = cp.target_result(listed, f"{case[:-3]}{warning}passed (0.000 seconds).\n", 0)
         self.assertEqual((lost["passed"], lost["not_run"]), ([], [f"{owner}.{name}"]))
+
+    def test_lost_classes_run_alone_on_every_system(self):
+        for system, given in (("darwin", None), ("linux", {"KEY": "1"})):
+            suite = {"build_exit": 0, "targets": {"T": {"passed": [], "failed": ["A.a"], "skipped": [], "not_run": ["B.b"], "exits": [1, 1]}, "U": {"passed": ["C.c"], "failed": [], "skipped": [], "not_run": []}}}
+            tree, seen, part = types.SimpleNamespace(values=cs.read_values(GOOD), out=self.out), [], cp.Part("mac", cs.read_values(GOOD), self.out)
+            for label in ("base", "head"):
+                for name in ("build", "T", "T-again"):
+                    (self.out / f"{label}-{name}.log").write_text("")
+            with mock.patch.object(cs.sys, "platform", system), mock.patch.object(cp, "run_suite", lambda *_, **__: suite), mock.patch.object(cs, "failed_twice", lambda *_: []), mock.patch.object(cs, "crash_reports", lambda *_: None), \
+                    mock.patch.object(cs.check, "run", lambda *_, **__: types.SimpleNamespace(stdout="Swift")), mock.patch.object(cs, "alone", lambda tree, label, name, result, flags, environment: seen.append((label, name, environment.get("KEY")))):
+                cs.run_sides(part, tree, lambda label: ((), given))
+            self.assertEqual(seen, [(label, "T", "1" if given else None) for label in ("base", "head")])
+
+    def test_crash_reports_go_to_the_side_that_ran(self):
+        folder = self.out / "reports"
+        folder.mkdir()
+        for name in ("xctest-1.ips", "Dock-1.ips"):
+            (folder / name).write_text(name)
+        cs.crash_reports(self.out, "base", folder)
+        cs.crash_reports(self.out, "head", folder)
+        self.assertEqual(sorted(path.name for path in self.out.glob("*.ips")), ["base-crash-xctest-1.ips"])
+        self.assertTrue((folder / "Dock-1.ips").exists())
 
     def test_the_mac_gets_the_grammars_too(self):
         steps = []

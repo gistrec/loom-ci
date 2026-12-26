@@ -356,8 +356,8 @@ def split_list(text):
     return found
 
 
-# SwiftPM prints this to the same log as the tests, also into the middle of a line of theirs.
-INSERTED = re.compile(r"(?<=[^\n])warning: '--build-system native' has been deprecated and will be removed in a future release; please report an issue at https://github\.com/swiftlang/swift-package-manager/issues if you are unable to adopt the default build system\.\n")
+# SwiftPM prints these to the same log as the tests, also into the middle of a line of theirs.
+INSERTED = re.compile(r"(?<=[^\n])(?:warning: '--build-system native' has been deprecated and will be removed in a future release; please report an issue at https://github\.com/swiftlang/swift-package-manager/issues if you are unable to adopt the default build system\.|error: Process '[^\n]*' exited with unexpected signal code \d+)\n")
 
 
 def plain_log(text):

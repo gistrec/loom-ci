@@ -93,6 +93,12 @@ def alone(tree, label, name, result, flags, environment):
         result["not_run"] = sorted(set(result["not_run"]) - {*found["passed"], *found["failed"], *found["skipped"]})
 
 
+def crash_reports(out, label, folder=pathlib.Path.home() / "Library/Logs/DiagnosticReports"):
+    """Keep what macOS wrote about test processes that died, because their own output does not say where. For a person to read, nothing is judged by it."""
+    for path in sorted(folder.glob("xctest*.ips")):
+        shutil.move(str(path), str(out / f"{label}-crash-{path.name}"))
+
+
 def run_sides(part, tree, prepare):
     """Every side in turn. A test target that goes wrong runs twice, and only what goes wrong twice counts."""
     part.data["sides"] = {}
@@ -102,8 +108,9 @@ def run_sides(part, tree, prepare):
         known_failure(suite, (tree.out / f"{label}-build.log").read_text(errors="replace"), label)
         for name, result in suite["targets"].items():
             result["failed_twice"] = failed_twice(result, tree.out / f"{label}-{name}.log", tree.out / f"{label}-{name}-again.log")
-            if sys.platform == "linux" and result["not_run"]:
-                alone(tree, label, name, result, flags, {**os.environ, **environment})
+            if result["not_run"]:
+                alone(tree, label, name, result, flags, {**os.environ, **(environment or {})})
+        crash_reports(tree.out, label)
         part.data["sides"][label] = suite
         part.write()
         # Two builds with SharedCore do not fit on the disk of a runner.
