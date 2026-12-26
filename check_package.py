@@ -185,7 +185,7 @@ def native_libraries(part, tree):
     if key != native.key(tree.root, LEVEL, tree.values["head"], ios):
         raise SystemExit("check: the commit changes the inputs of the native libraries, which are built from the base")
     listing = json.loads(check.run(["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/artifacts?name={key}&per_page=100"]).stdout)
-    earlier = built_before(listing, key, os.environ["GITHUB_REF_NAME"])
+    earlier = built_before(listing, key, "check-suites")
     part.data["libraries"] = {"name": key, "run": earlier or os.environ["GITHUB_RUN_ID"], "telegram_ios": ios}
     with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
         stream.write(f"name={key}\nrun={part.data['libraries']['run']}\nbuild={'' if earlier else 'yes'}\n")
