@@ -1,0 +1,12 @@
+shot a0-closed
+shot a-forward
+shot b-forward-sub
+shot c-saveas
+shot d-select
+shot e-delete
+shot f-reply
+shot f2-reply-esc
+shot g-music
+shot h-pdf
+0x00a00000  0 41   52   1100 740  ebf885142eb8 Telegram
+exit 0
