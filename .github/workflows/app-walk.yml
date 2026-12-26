@@ -13,6 +13,10 @@ on:
       app:
         description: Name of the artifact with the app
         default: app
+      symbols:
+        description: Take the names of the functions from the stored build folder
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -36,6 +40,17 @@ jobs:
           run-id: ${{ env.RUN }}
           github-token: ${{ github.token }}
           path: app
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        if: inputs.symbols
+        with:
+          name: tree
+          run-id: ${{ env.RUN }}
+          github-token: ${{ github.token }}
+          path: tree
+      - if: inputs.symbols
+        run: |
+          mkdir unpacked; zstd -dc tree/tree.tar.zst | tar -xf - -C unpacked --wildcards --exclude='*.build/*' --exclude='*.swiftmodule*' '*/packages/TelegramHost/.build/*debug/*' || true
+          rm -rf tree; find unpacked -type f -size +50M | xargs -r ls -la
       - run: bash walk/server.sh
         env:
           BATCH: ${{ inputs.batch }}

@@ -16,6 +16,8 @@ def run(*command):
 
 
 def place(path):
+    if path.endswith("/Telegram.bin") and os.environ.get("SYMBOLS"):
+        return os.environ["SYMBOLS"]
     inside = f"/proc/{pid}/root{path}"
     return inside if os.path.exists(inside) else path
 
