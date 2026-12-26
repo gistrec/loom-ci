@@ -1,0 +1,17 @@
+11:22:09.383357239
+The system keyring can't keep the key of the databases, so /tmp/roots/f1 holds it unprotected
+2026-12-26 11:22:22.909 Telegram.bin[247:b8d4d6c0] OfflineAccountSeed: switched to the offline account
+SQL error 1: no such table: t19 on SQL
+SQL error 1: no such table: t19 on SQL
+SQL error 1: no such table: t19 on SQL
+SQL error 1: no such table: t19 on SQL
+11:22:41.219599377
+The system keyring can't keep the key of the databases, so /tmp/roots/f2 holds it unprotected
+2026-12-26 11:22:54.643 Telegram.bin[730:ebfff6c0] OfflineAccountSeed: switched to the offline account
+SQL error 1: no such table: t19 on SQL
+SQL error 1: no such table: t19 on SQL
+SQL error 1: no such table: t19 on SQL
+SQL error 1: no such table: t19 on SQL
+11:23:12.938794804
+The system keyring can't keep the key of the databases, so /tmp/roots/f3 holds it unprotected
+2026-12-26 11:23:26.262 Telegram.bin[1222:cbbfd6c0] OfflineAccountSeed: switched to the offline account
