@@ -88,6 +88,10 @@ def finish_checkout(root):
     # The script also drops the .metal resources, for Xcode's sake. Without them SwiftPM's own build system makes no Bundle.module.
     run(["git", "checkout", "--quiet", "--", "packages/CallVideoLayer/Package.swift"], root)
     run(["git", "checkout", "--quiet", "--", "submodules/MetalEngine/Package.swift"], root / IOS)
+    # Its path is only right from a package of telegram-macos. With two addresses for one package SwiftPM 6.4 walks every path of the graph,
+    # which takes more than an hour for ChatUI. Fixed on SwiftPM's main: swiftlang/swift-package-manager#10744.
+    manifest = root / IOS / "submodules/ManagedFile/Package.swift"
+    manifest.write_text(manifest.read_text().replace('path: "../../submodules/telegram-ios/submodules/SSignalKit"', 'path: "../SSignalKit"'))
     ring = root / IOS / "submodules/RingBuffer"
     if not ring.is_symlink():
         # As in upstream's workflow: Xcode resolves RingBuffer to packages/RingBuffer, SwiftPM needs to be told.
