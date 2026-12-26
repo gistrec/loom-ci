@@ -1,5 +1,5 @@
 # Sourced by every batch. The app runs without a network, in the made-up account of --sample.
-export DISPLAY=:99 HOME=/tmp/home XDG_RUNTIME_DIR=/tmp/run LANG=C.UTF-8 PULSE_SERVER=unix:/tmp/run/pulse/native
+export DISPLAY=:99 HOME=/tmp/home XDG_RUNTIME_DIR=/tmp/run LANG=C.UTF-8 PULSE_SERVER=unix:/tmp/run/pulse/native DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/run/bus XDG_CURRENT_DESKTOP=X-Test XDG_SESSION_TYPE=x11
 mkdir -p $HOME $XDG_RUNTIME_DIR; chmod 700 $XDG_RUNTIME_DIR
 : "${OUT:=/walk/out/none}"; mkdir -p "$OUT"
 PAUSE=0.8
@@ -21,6 +21,13 @@ display() { # display [WxH]
   pkill openbox; pkill Xvfb; sleep 0.5; rm -f /tmp/.X99-lock
   Xvfb :99 -screen 0 ${size}x24 >/tmp/xvfb.log 2>&1 & sleep 1.5
   openbox >/tmp/openbox.log 2>&1 & sleep 0.5
+  if ! pgrep -f 'dbus-daemon --session' >/dev/null; then
+    dbus-daemon --session --address=$DBUS_SESSION_BUS_ADDRESS --fork
+    mkdir -p $HOME/.config/xdg-desktop-portal; printf '[preferred]\ndefault=gtk\n' > $HOME/.config/xdg-desktop-portal/portals.conf
+    printf '' | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1 &
+    dunst >/tmp/dunst.log 2>&1 &
+    for p in /usr/libexec/xdg-desktop-portal-gtk /usr/libexec/xdg-desktop-portal; do $p >/tmp/$(basename $p).log 2>&1 & sleep 1; done
+  fi
   pgrep pulseaudio >/dev/null || pulseaudio --start --exit-idle-time=-1 --load="module-null-sink sink_name=out" >/dev/null 2>&1
 }
 start() { # start ROOT [args]
