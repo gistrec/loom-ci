@@ -1,0 +1,8 @@
+shot a-t1
+shot a-t2
+shot a-t3
+shot a-t4
+shot a-t5
+0x00a00000  0 41   52   1100 740  ebf885142eb8 Telegram
+0x00a00010  0 2    44   1278 773  ebf885142eb8 Media Viewer
+exit 0
