@@ -1,0 +1,7 @@
+shot info
+shot creategroup
+shot wallpaper
+shot export
+shot clear
+shot delete
+exit 0
