@@ -1,0 +1,36 @@
+[try]   the window is there: yes
+[try] Start the app with the sample account and an empty sample folder, so that the pictures of the reactions never arrive: ok
+[try]   picture 01-message-lab
+[try] Open the group Message Lab: ok
+[try]   picture 02-reactions, four times larger
+[try]   the place of the first emoji: 2 colours in the area 500,677 22x20
+[try]   the first reaction shows something: NO
+[try]   the place of the second emoji: 1 colours in the area 576,677 20x20
+[try]   the second reaction shows something: NO
+[try] Look at the two reactions under the last message: failed
+[try]   picture 03-after-ten-seconds, four times larger
+[try]   the place of the first emoji: 2 colours in the area 500,677 22x20
+[try]   the first reaction shows something: NO
+[try]   the place of the second emoji: 1 colours in the area 576,677 20x20
+[try]   the second reaction shows something: NO
+[try] Look again after ten seconds: failed
+[try]   picture 04-back, four times larger
+[try]   the place of the first emoji: 2 colours in the area 500,677 22x20
+[try]   the first reaction shows something: NO
+[try]   the place of the second emoji: 1 colours in the area 576,677 20x20
+[try]   the second reaction shows something: NO
+[try] Switch to another chat and back: failed
+[try]   picture 05-clicked
+[try]   picture 06-clicked, four times larger
+[try]   the place of the emoji: 2 colours in the area 500,677 22x20
+[try]   the reaction shows something: NO
+[try] Click the first reaction to make it mine: failed
+[try]   picture 07-link
+[try] Scroll to the first messages and rest the pointer on a link: ok
+[try]   picture 08-night
+[try] Start with the night theme: ok
+[try]   picture 09-picture-arrives: 8 seconds, ten pictures a second
+[try]   picture 10-with-picture
+[try]   the place of the first emoji: 209 colours in the area 500,677 22x20
+[try]   the first reaction shows something: yes
+[try] Start with the picture in the sample folder, open the group and wait: ok
