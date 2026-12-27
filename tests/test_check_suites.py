@@ -403,7 +403,7 @@ class RunTests(unittest.TestCase):
         library = self.out / "libloom_bridge.a"
         library.write_bytes(b"one")
         self.assertEqual((cp.rust_link(None), cp.rust_said(None)), ((), None))
-        self.assertEqual(cp.rust_link(library)[1::2], ("--whole-archive", str(library), "--no-whole-archive"))
+        self.assertEqual(cp.rust_link(library), ("-Xlinker", str(library)))
         self.assertEqual(cp.rust_said(library), {"sha256": hashlib.sha256(b"one").hexdigest(), "bytes": 3})
         tree = types.SimpleNamespace(values=cs.read_values(GOOD), out=self.out, root=self.out, package=self.out, clone=lambda: {}, checkout=lambda label: None, submodules=lambda without: [], git=lambda *a: "x", ios=lambda: {})
         part, given = cp.Part("linux", cs.read_values(GOOD), self.out), []
