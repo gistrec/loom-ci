@@ -1,0 +1,35 @@
+{
+  "crate": "free-functions",
+  "targets": [
+    {
+      "name": "Measure",
+      "files": [
+        {
+          "path": "packages/MediaDecodeXPC/Sources/MediaDecodeServer/Portable/PortableMediaDecodeService.swift",
+          "before": "enum FilmPicture {",
+          "keep": [["^    static func eightBits", null]]
+        },
+        {
+          "path": "packages/DocumentXPC/Sources/DocumentPortableServer/PortableDocumentPicture.swift",
+          "before": "enum PagePicture {",
+          "after": "}",
+          "keep": [["^    static func swapRedBlue", "^    static func encoded"]]
+        },
+        {
+          "path": "packages/ModelPreviewUI/Sources/ModelPreviewCore/ModelPreviewGeometry.swift",
+          "keep": [["^enum ModelPreviewGeometry", null]]
+        },
+        {
+          "path": "packages/TelegramXPC/Sources/AudioDecodeHelperCore/PortableAudioDecoder.swift",
+          "before": "import Foundation",
+          "keep": [["^public enum PortableAudioDecoder", null]]
+        },
+        {
+          "path": "packages/TelegramXPC/Sources/AudioDecodeHelperCore/AudioDecodePolicy.swift",
+          "before": "import Foundation",
+          "keep": [["^public enum AudioDecodePolicy", null]]
+        }
+      ]
+    }
+  ]
+}
