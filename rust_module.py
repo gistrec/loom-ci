@@ -129,13 +129,13 @@ def fetch_tree(sha, folder, paths, sources=SOURCES):
         raise SystemExit(f"rust-module: {sha} did not resolve to itself")
 
 
-def fetch_loom(folder):
+def fetch_loom(folder, also=()):
     """Since rust/app is in the workspace, cargo needs the crates of the Loom submodule too, at the commit that the checkout names."""
     app = folder / "rust" / "app" / "Cargo.toml"
     if not app.is_file() or "packages/Loom/" not in app.read_text():
         return
     sha = run(["git", "rev-parse", "HEAD:packages/Loom"], cwd=folder).strip()
-    fetch_tree(sha, folder / "packages" / "Loom", ["rust"], ("TelegramMessenger/Loom",))
+    fetch_tree(sha, folder / "packages" / "Loom", ["rust", *also], ("TelegramMessenger/Loom",))
 
 
 def read_files(sources, known):
@@ -384,8 +384,9 @@ def is_old(command, theirs, ours):
     if "clippy" in command:
         found = lambda output: collections.Counter(line for line in output.splitlines() if line.startswith("error") and "could not compile" not in line)
         return bool(found(ours)) and not found(ours) - found(theirs)
-    # The files of the crate are the same, so the format is too.
-    return True
+    # A changed crate may have been out of format before, but not in more places of a file.
+    found = lambda output: collections.Counter(re.findall(r"^Diff in \S*?/rust/(\S+?):\d+", output, re.M))
+    return bool(found(ours)) and not found(ours) - found(theirs)
 
 
 def recorded_again(folder, tree):
@@ -441,8 +442,8 @@ def check():
                 step = attempt_tests(title, command, rust, copy)
             else:
                 step = attempt(title, command, rust)
-            # A crate that only depends on a changed one may have been broken before.
-            if not step["passed"] and name not in own:
+            # A crate that is not the one of the module may have been broken before, rust/app too, which every switch changes.
+            if not step["passed"] and name != module["crate"] and (WORK / "base" / "rust" / name).is_dir():
                 whole = [*command, "--no-fail-fast"] if "test" in command else command
                 theirs, ours = (ran(f"{title}, {side}", whole, WORK / side / "rust") for side in ("base", "crate"))
                 step["fails_at_base"] = theirs.returncode != 0 and is_old(command, theirs.stdout, ours.stdout)
@@ -667,14 +668,13 @@ def measure():
         save("measure", {"machine": machine(), "pairs": int(values["PAIRS"]), "samples": SAMPLES, "rows": rows})
 
 
-def machine():
+def machine(folder=WORK / "rust"):
     if LINUX:
         model = re.search(r"model name\s*:\s*(.*)", pathlib.Path("/proc/cpuinfo").read_text())
         name = f"{model.group(1) if model else platform.machine()}, {os.cpu_count()} processors, {platform.freedesktop_os_release()['PRETTY_NAME']}"
     else:
         name = f"{run(['sysctl', '-n', 'machdep.cpu.brand_string']).strip()}, {os.cpu_count()} processors, macOS {platform.mac_ver()[0]}"
     swift = re.search(r"Swift version (\S+)", run(["swift", "--version"])).group(1)
-    folder = WORK / "rust"
     rustc = run(["rustc", "--version"], cwd=folder if folder.is_dir() else None).splitlines()[-1].split()[1]
     return f"{name}, Swift {swift}, Rust {rustc}"
 
