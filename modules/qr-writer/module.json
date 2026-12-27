@@ -1,0 +1,18 @@
+{
+  "crate": "qr-writer",
+  "targets": [
+    {
+      "name": "PlatformServices",
+      "files": [
+        "packages/PlatformServices/Sources/PlatformServices/QRCodeCorrection.swift",
+        "packages/PlatformServices/Sources/PlatformServices/QRCodeMessage.swift",
+        "packages/PlatformServices/Sources/PlatformServices/QRCodeVersion.swift"
+      ]
+    },
+    {
+      "name": "FoundationUtils",
+      "files": ["packages/FoundationUtils/Sources/FoundationUtils/QRCodeEncoder.swift"]
+    },
+    {"name": "Measure", "files": []}
+  ]
+}

@@ -47,6 +47,7 @@ gh run download RUN -R gistrec/loom-ci -n rust-module-linux -D result
 | `base` | Commit of telegram-macos with the Swift code, from upstream or my fork |
 | `module` | Folder in `modules/` |
 | `crate` | Commit with `rust/<crate>`. Empty: only Swift is measured and recorded, for the numbers that come before the port |
+| `mutant` | One commit on top of `crate` that breaks `src` of a crate on purpose. The run is red if no test fails on it. Linux only |
 | `mac` | Runs everything on a hosted Mac too and compares the answers of Swift on both systems |
 | `random`, `seed` | How many more random and damaged inputs both versions get, and their seed |
 | `pairs` | Pairs of new processes for each time |
@@ -68,11 +69,23 @@ The run is red when an answer differs, Rust panics or dies, a rule for the crate
 - **`answers.txt`** has up to 64 inputs in a line: name, place, outcome of each (`+` answer, `-` refusal, `!` error, `X` the process ended) and one digest. `inputs.bin` has the inputs, if they are under 20 MB. Inputs with other answers are in `different/`.
 - **Times.** New processes in turns, Swift first and Rust first alternately, 5 samples each of at least 20 ms after a warm-up. On Linux once on one core, where the processor time is compared, and once on all cores from start to finish.
 - **Memory.** The peak of a new process that has the input and makes one call. Linux counts from the moment the input is ready. The Mac counts the whole process, so a copy made in `prepare` is included there.
-- **Rules.** `#![forbid(unsafe_code)]`, no `unsafe`, no comments, no outside packages, no build script or macro crate, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` in Release and debug, all `--locked --offline`.
+- **Rules.** `#![forbid(unsafe_code)]`, no `unsafe`, no comments, no outside packages, no build script or macro crate, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` in Release and debug, all offline and with the lock file as it is. This is for the crate of the module, every other folder in `rust/` that differs between `base` and `crate`, and every crate that depends on one of them. Take the parent of `crate` as `base`, or the crates of others that landed in between are checked too. A crate that the commit doesn't change may fail a step in the same way as at the base: `fails_at_base` in `check.json`, and the run stays green.
+- **Files.** `inputs.json` has what ran, `check.json` the rules, steps and names of the tests for each crate, `tests.txt` the output of `cargo test --release`, `mutant.json` the tests on the mutant.
 
 ### What it does not do
 
 - It does not build the app, and it does not run on Windows or Linux ARM.
 - The machines are shared. Compare Swift and Rust of one run, not times of two runs.
-- It does not check whether the inputs reach every branch of the module, or whether the recorded test of the crate can fail. Break the crate on purpose for that.
+- It does not check whether the inputs reach every branch of the module, and one mutant shows only that the tests see that one fault.
 - It does not count the Swift lines of a request.
+- Memory comes in pages of the whole process. For a module that needs only kilobytes, such as `qr-writer`, the column says nothing: count the heap apart.
+- 64 bits of digest stand for the bytes. The bytes themselves are not kept.
+
+### Trials
+
+| Run | Module | Result |
+|---|---|---|
+| [52033668080](https://github.com/gistrec/loom-ci/actions/runs/52033668080) | `clipboard-pictures`, landed as telegram-macos#4654 | green on both systems, 205,721 inputs on each, no difference |
+| [52034251229](https://github.com/gistrec/loom-ci/actions/runs/52034251229) | `qr-writer`, landed as telegram-macos#4642 | green on both systems, 104,248 inputs on each, no difference |
+| [52033671913](https://github.com/gistrec/loom-ci/actions/runs/52033671913) | `clipboard-pictures` without a crate | green, Swift alone |
+| [52033675855](https://github.com/gistrec/loom-ci/actions/runs/52033675855) | `clipboard-pictures`, a limit one too high on purpose | red, 10 of 5,721 and 83 of 20,000 answers differ |
