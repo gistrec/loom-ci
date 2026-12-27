@@ -61,19 +61,17 @@ struct Hash {
     }
 }
 
-func rain(_ random: inout Random) {
+func rain(_ random: inout Random, _ hash: inout Hash) {
     let symbols = 16 << random.next(4), noise = 16 << random.next(3)
     let letters = random.picture(symbols), waves = random.picture(noise)
     let rain = MatrixRain(symbols: letters, noise: waves)!
-    var hash = Hash()
     for _ in 0 ..< 3 {
         let width = 1 + random.next(90), height = 1 + random.next(90), start = random.next(40_000)
         for step in 0 ..< 3 { hash.add(rain.image(width: width, height: height, time: Float(start + step) * 0.025)) }
     }
-    hash.write("rain")
 }
 
-func button(_ random: inout Random) {
+func button(_ random: inout Random, _ track: inout Hash, _ grains: inout Hash) {
     let scale = [Float(1), 1.25, 1.5, 2][random.next(4)]
     let width = Float(30 + random.next(300)), height = Float(10 + random.next(50))
     let progress = [Float(0), 0.01, 0.4, 0.95, 1][random.next(5)], time = random.part(0, 40)
@@ -93,11 +91,9 @@ func button(_ random: inout Random) {
     let wide = random.part(0, width), high = random.part(0, height), phase = random.part(0, 1.6)
     let picture = LoomPixelImage(width: columns, height: rows, bytesPerRow: columns * 4, pixels: letters)!
     let color = SIMD4(red, green, blue, 1), canvas = SIMD4(width, height + 48, scale, phase), place = SIMD4(left, bottom, wide, high)
-    let track = LockdownPainter.track(states, caption: isWritten ? LockdownPainter.Caption(picture: picture, rect: .zero) : nil,
+    let button = LockdownPainter.track(states, caption: isWritten ? LockdownPainter.Caption(picture: picture, rect: .zero) : nil,
                                       uniforms: (color, canvas, place, SIMD4(0, 24, width, height)))
-    var hash = Hash()
-    hash.add(track)
-    hash.write("track")
+    track.add(button)
     let x = random.part(-20, 20), y = random.part(-20, 20), count = random.next(200)
     var instances: [Float] = []
     for _ in 0 ..< count {
@@ -105,15 +101,22 @@ func button(_ random: inout Random) {
         let radius = random.part(-0.1, 6), alpha = random.part(-0.2, 1), shade = random.part(0, 1)
         instances += [x, y, radius, alpha, shade, 0, 0, 0]
     }
-    let grains = LockdownPainter.grains(instances, uniforms: (color, canvas, place, SIMD4(x, y, width, height)))
-    hash = Hash()
-    hash.add(grains?.image)
-    hash.add(grains.map { Int(($0.frame.minX * CGFloat(scale)).rounded()) } ?? 0)
-    hash.add(grains.map { Int(($0.frame.minY * CGFloat(scale)).rounded()) } ?? 0)
-    hash.write("grains")
+    let dust = LockdownPainter.grains(instances, uniforms: (color, canvas, place, SIMD4(x, y, width, height)))
+    grains.add(dust?.image)
+    grains.add(dust.map { Int(($0.frame.minX * CGFloat(scale)).rounded()) } ?? 0)
+    grains.add(dust.map { Int(($0.frame.minY * CGFloat(scale)).rounded()) } ?? 0)
 }
 
 var random = Random(state: 4493)
-for _ in 0 ..< 120 { rain(&random) }
+for _ in 0 ..< 30 {
+    var hash = Hash()
+    for _ in 0 ..< 4 { rain(&random, &hash) }
+    hash.write("rain")
+}
 random = Random(state: 4628)
-for _ in 0 ..< 400 { button(&random) }
+for _ in 0 ..< 40 {
+    var track = Hash(), grains = Hash()
+    for _ in 0 ..< 10 { button(&random, &track, &grains) }
+    track.write("track")
+    grains.write("grains")
+}
