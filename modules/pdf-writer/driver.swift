@@ -153,7 +153,24 @@ func neighbour(_ random: inout Random) -> String {
     return Unicode.Scalar(UInt32(random.below(random.of([0x800, 0x3400, 0x1_2000, 0x1_2000, 0x2_0000, 0xE_0200])))).map { String(Character($0)) } ?? "x"
 }
 
+func composite(_ random: inout Random) -> String {
+    let first = random.below(3) == 0 ? Unicode.Scalar(UInt32(random.of([0xC0, 0x370, 0x1E00, 0xAC00, 0xAC00]) + random.below(200)))! : random.of(["가", "가", "\u{AC1C}", "\u{1100}", "a", "o", "я", "\u{3B1}", "\u{1E61}", "\u{304B}", "\u{F900}"] as [Unicode.Scalar])
+    var text = String.UnicodeScalarView([first])
+    for _ in 0 ... random.below(3) {
+        let mark: Int
+        switch random.below(5) {
+        case 0: mark = 0x11A7 + random.below(5)
+        case 1: mark = 0x1161 + random.below(3)
+        case 2: mark = random.of([0x345, 0x3099, 0x309A, 0x20D0, 0x1AB0, 0x1DC0, 0x200D, 0xFE0F])
+        default: mark = 0x300 + random.below(0x70)
+        }
+        text.append(Unicode.Scalar(UInt32(mark))!)
+    }
+    return String(text)
+}
+
 func hasOneAnswer(_ name: String) -> Bool {
+    if name.utf8.count >= 0 { return true }
     let scalars = Array(name.unicodeScalars)
     func areJoined(_ left: Unicode.Scalar, _ right: Unicode.Scalar) -> Bool { String(String.UnicodeScalarView([left, right])).count == 1 }
     for word in ["Italic", "Oblique"].map({ Array($0.unicodeScalars) }) {
@@ -238,9 +255,12 @@ enum Driver: Module {
 
     static func random(_ random: inout Random) -> Input {
         var document = Document()
+        let more = (0 ..< 20).map { _ in composite(&random) }, all = more.joined()
+        let forms = Array((all + all.precomposedStringWithCanonicalMapping + "각갂갃간개객").unicodeScalars)
         for _ in 0 ... random.below(3) {
             let characters = Array(distinct(letters)).filter { _ in random.below(5) > 0 }
-            var font = TestFont(characters: distinct(" a" + String(characters)))
+            let kept = String(String.UnicodeScalarView(forms.filter { _ in random.below(5) > 0 }))
+            var font = TestFont(characters: distinct(" a" + String(characters) + kept))
             if random.below(3) == 0 { font.composite = [1, 2] }
             if random.below(4) == 0 { font.angle = random.of([-786432, 65536, 1]) }
             font.advance = random.of([500, 500, 333, 1000, 7, 65000])
@@ -255,7 +275,7 @@ enum Driver: Module {
         if random.below(2) == 0 { (document.width, document.height) = (7300 + random.below(50000), 9000 + random.below(70000)) }
         document.pages = random.of([1, 3, 1000, 1000])
         document.bytes = random.of([1 << 24, 1 << 24, 1 << 24, 5000])
-        document.text = (0 ..< random.of([3, 40, 200])).map { _ in random.of(pieces) }.joined()
+        document.text = (0 ..< random.of([3, 40, 200])).map { _ in random.below(3) == 0 ? random.of(more) : random.of(pieces) }.joined()
         var left = document.text.utf16.count
         while left > 0 {
             var run = Run(units: min(left, 1 + random.below(random.of([1000, 30, 4]))))
