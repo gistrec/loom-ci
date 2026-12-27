@@ -395,7 +395,7 @@ class RunTests(unittest.TestCase):
             self.assertEqual(said, ["base", "head", None])
             # The library of the last side is gone too, or packages of a commit without one would link it.
             self.assertFalse((self.out / "tree/rust/app/build").exists())
-            for script, words in (("echo 'error: could not compile demo' >&2; exit 3\n", "of the head was not built, exit code 3, .*error: could not compile demo"), ("exit 0\n", "exit code 0, .*rustc 1.96.1"), (self.MADE % "x" + "exit 1\n", "exit code 1")):
+            for script, words in (("echo 'error: $HOME directory: /github/home' >&2; echo 'error: could not compile demo' >&2; exit 3\n", "of the head was not built, exit code 3, so its packages can't be linked: error: could not compile demo"), ("exit 0\n", "exit code 0, .*rustc 1.96.1"), (self.MADE % "x" + "exit 1\n", "exit code 1")):
                 with self.assertRaisesRegex(SystemExit, words):
                     cp.rust_library(self.rust(script), "head")
 
