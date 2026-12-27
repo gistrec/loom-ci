@@ -129,7 +129,7 @@ enum Driver: Module {
     static func large(_ put: (Input) -> Void) {
         for (scale, width, height) in [(1, 380, 356), (2, 760, 712)] {
             put(rain("Rain, page of 380 x 356 points at scale \(scale), opened and first frame", width, height, at: 100))
-            put(rain("Rain, the same, every later frame", width, height, later: true, at: 100))
+            put(rain("Rain, page of 380 x 356 points at scale \(scale), every later frame", width, height, later: true, at: 100))
         }
         put(rain("Rain, page of 1,520 x 1,424 pixels, every later frame", 1520, 1424, later: true, at: 100))
         for scale in [1, 2] {
