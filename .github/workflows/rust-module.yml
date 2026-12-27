@@ -40,7 +40,7 @@ env:
   BASE_SHA: ${{ inputs.base }}
   MODULE: ${{ inputs.module }}
   CRATE_SHA: ${{ inputs.crate }}
-  RANDOM: ${{ inputs.random }}
+  RANDOM_INPUTS: ${{ inputs.random }}
   SEED: ${{ inputs.seed }}
   PAIRS: ${{ inputs.pairs }}
   RUST: "1.100.0"

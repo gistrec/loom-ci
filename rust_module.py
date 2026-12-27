@@ -47,12 +47,12 @@ def run(command, cwd=None, env=None, shown=False):
 
 
 def inputs():
-    values = {name: os.environ.get(name, "") for name in ("BASE_SHA", "MODULE", "CRATE_SHA", "RANDOM", "SEED", "PAIRS")}
+    values = {name: os.environ.get(name, "") for name in ("BASE_SHA", "MODULE", "CRATE_SHA", "RANDOM_INPUTS", "SEED", "PAIRS")}
     if not SHA.fullmatch(values["BASE_SHA"]) or values["CRATE_SHA"] and not SHA.fullmatch(values["CRATE_SHA"]):
         raise SystemExit("rust-module: base and crate are full commit hashes")
     if not re.fullmatch(r"[\w-]+", values["MODULE"]) or not (HERE / "modules" / values["MODULE"] / "module.json").is_file():
         raise SystemExit("rust-module: no such folder in modules/")
-    if not all(re.fullmatch(r"\d{1,9}", values[name]) for name in ("RANDOM", "SEED", "PAIRS")) or int(values["PAIRS"]) < 1:
+    if not all(re.fullmatch(r"\d{1,9}", values[name]) for name in ("RANDOM_INPUTS", "SEED", "PAIRS")) or int(values["PAIRS"]) < 1:
         raise SystemExit("rust-module: random, seed and pairs are numbers")
     return values
 
@@ -359,7 +359,7 @@ def compare():
     WORK.joinpath("inputs").mkdir(exist_ok=True)
     OUT.mkdir(exist_ok=True)
     result = {}
-    sets = {"recorded": (RECORDED_RANDOM, RECORDED_SEED, "fixed"), "random": (values["RANDOM"], values["SEED"], "only")}
+    sets = {"recorded": (RECORDED_RANDOM, RECORDED_SEED, "fixed"), "random": (values["RANDOM_INPUTS"], values["SEED"], "only")}
     for name, (count, seed, fixed) in sets.items():
         if name == "random" and int(count) == 0:
             continue
