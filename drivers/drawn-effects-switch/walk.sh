@@ -97,8 +97,7 @@ step "Drag the button to its end: Lockdown Mode is off"
 film 07-end $((left - 20)) $((top - 60)) $((wide + 40)) $((high + 100)) 5 drag $((left + 23)) $row $((left + wide + 10)) $row
 sleep 2; look 08-off; check "the dialog is gone" gone "Turn Off*"
 step "Open the page of Telegram Premium"
-WARM=12 start a --open settings.root; look 09-settings
-WARM=12 start a tg://premium_offer; sleep 3; look 10-premium
+WARM=12 start a -- tg://settings/premium; sleep 3; look 10-premium
 step "Open the page about uploads"
 reach "Unlimited Cloud Storage*" 590 400; sleep 4; look 11-uploads
 check "the symbols fall" moves "the page" 400 60 380 300 8 0.2
