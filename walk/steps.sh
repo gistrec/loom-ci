@@ -40,16 +40,19 @@ unfocused() { ! focused; }
 hidden() { xprop -id "$(xdotool search --name '^Telegram$' | tail -1)" _NET_WM_STATE | grep -q _NET_WM_STATE_HIDDEN; }
 rest() { # rest NAME ROUND : processor time over 60 seconds in which nobody touches the app; NAME minimised needs a minimised window
   at 1250 790; sleep 8
-  local n ok=true; n=$(python3 /walk-lib/cpu.py 60)
+  local n ok=true; n=$(python3 /walk-lib/cpu.py 60) || n='{"wall": 0, "cpu": 0, "processes": 0, "counted": {}, "parts": {}, "unread": ["cpu.py ended with an error"]}'
+  [[ $n = *'"unread": []'* ]] || ok=false
   if [ "$1" = minimised ]; then hidden || { ok=false; say "  the window is not minimised"; }; fi
   alive || ok=false
   say "$(N="$n" OK=$ok python3 - "$1" "$2" "$OUT/rest.jsonl" <<'P'
 import json, os, sys
 n, ok, (name, number, file) = json.loads(os.environ["N"]), os.environ["OK"] == "true", sys.argv[1:]
-parts = n.pop("parts")
 open(file, "a").write(json.dumps({"name": name, "round": int(number), "ok": ok, **n}) + "\n")
 print(f"rest {name} {number}: {n['cpu']:.2f} s of processor in {n['wall']:.1f} s, {n['processes']} processes")
-print("    " + ", ".join(f"{part} {value:.2f}" for part, value in parts.items()))
+for name, number in n["counted"].items():
+    print(f"    {name}: {n['parts'][name]:.2f} s, {number} processes counted")
+for one in n["unread"]:
+    print(f"    COULD NOT BE READ: {one}")
 P
 )"
   [ $ok = true ] || STEP_OK=false; }
