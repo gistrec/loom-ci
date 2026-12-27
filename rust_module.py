@@ -105,20 +105,29 @@ def paths_of(module):
     return [file if isinstance(file, str) else file["path"] for file in files] + module.get("also", [])
 
 
-def fetch_tree(sha, folder, paths):
-    folder.mkdir(parents=True)
+def fetch_tree(sha, folder, paths, sources=SOURCES):
+    folder.mkdir(parents=True, exist_ok=True)
     git = lambda *arguments: run(["git", *arguments], cwd=folder)
     git("init", "--quiet")
     git("sparse-checkout", "set", "--no-cone", *[f"/{path}" for path in paths])
-    for index, repo in enumerate(SOURCES):
+    for index, repo in enumerate(sources):
         git("remote", "add", f"source{index}", f"https://github.com/{repo}.git")
         if subprocess.run(["git", "fetch", "--quiet", "--depth", "1", "--filter=blob:none", f"source{index}", sha], cwd=folder).returncode == 0:
             break
     else:
-        raise SystemExit(f"rust-module: {sha} is in none of {', '.join(SOURCES)}")
+        raise SystemExit(f"rust-module: {sha} is in none of {', '.join(sources)}")
     git("checkout", "--quiet", "--force", "--detach", sha)
     if git("rev-parse", "HEAD").strip() != sha:
         raise SystemExit(f"rust-module: {sha} did not resolve to itself")
+
+
+def fetch_loom(folder):
+    """Since rust/app is in the workspace, cargo needs the crates of the Loom submodule too, at the commit that the checkout names."""
+    app = folder / "rust" / "app" / "Cargo.toml"
+    if not app.is_file() or "packages/Loom/" not in app.read_text():
+        return
+    sha = run(["git", "rev-parse", "HEAD:packages/Loom"], cwd=folder).strip()
+    fetch_tree(sha, folder / "packages" / "Loom", ["rust"], ("TelegramMessenger/Loom",))
 
 
 def fetch_read_files(folder):
@@ -181,8 +190,9 @@ def fetch():
     result = {"swift_lines": write_package(folder, module, WORK / "base", WORK / "swift")}
     if values["CRATE_SHA"]:
         fetch_tree(values["CRATE_SHA"], WORK / "crate", ["rust", *paths])
-        fetch_read_files(WORK / "base")
-        fetch_read_files(WORK / "crate")
+        for tree in (WORK / "base", WORK / "crate"):
+            fetch_loom(tree)
+            fetch_read_files(tree)
         manifest = WORK / "crate" / "rust" / module["crate"] / "Cargo.toml"
         name = re.search(r'^name = "([\w-]+)"', manifest.read_text(), re.M).group(1)
         rust = WORK / "rust"
@@ -370,6 +380,7 @@ def mutant():
         return
     crate, name, tree = module_of(values)[1]["crate"], saved("fetch")["package"], WORK / "mutant"
     fetch_tree(values["MUTANT_SHA"], tree, ["rust"])
+    fetch_loom(tree)
     fetch_read_files(tree)
     # The commit object itself, because a shallow checkout hides the parents.
     parents = re.findall(r"^parent ([0-9a-f]{40})$", run(["git", "cat-file", "commit", "HEAD"], cwd=tree).split("\n\n")[0], re.M)
