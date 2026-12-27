@@ -1,0 +1,80 @@
+--- Start the app with the sample account
+18874368
+  the window is there: yes
+Start the app with the sample account: ok
+--- Cut a video in a chat and send it
+  picture 01-chat
+  the file dialog opens: yes
+  the file dialog is closed: yes
+  picture 02-send
+  picture 03-cut
+Cut a video in a chat and send it: ok
+--- New story: a video with a song
+  the file dialog opens: yes
+  the file dialog is closed: yes
+  picture 10-video
+  the video: 2 different pictures of the area 410,60 330x290
+  the video plays: yes
+  the file dialog opens: yes
+  the file dialog is closed: yes
+  picture 11-song
+  the video: 5 different pictures of the area 410,60 330x290
+  the video plays with the song: yes
+  picture 12-plays
+New story: a video with a song: ok
+--- Save the video with the song
+  the story is drawn into a file: yes
+  picture 13-save
+  the file dialog is closed: yes
+  the film has a picture: yes
+  the film has sound: yes
+  stream|codec_type=video|width=360|height=640|duration=2.000000|nb_frames=50 stream|codec_type=audio|duration=2.000000|nb_frames=88 
+  pictures MD5=775677cbe36657c8af9f3ddb2a5e450f, sound MD5=da049644d881a886a66769263fe5bb2b
+  colours of the picture after one second: 58482 360x640
+  picture 14-saved
+Save the video with the song: ok
+--- New story: two videos in one picture
+  the file dialog opens: yes
+  the file dialog is closed: yes
+  the file dialog opens: yes
+  the file dialog is closed: yes
+  picture 20-tiles
+  picture 21-collage
+  the upper video: 1 different pictures of the area 410,60 330x290
+  the upper video plays: NO
+  the lower video: 2 different pictures of the area 410,370 330x190
+  the lower video plays: yes
+New story: two videos in one picture: failed
+--- Give the two videos a song
+  the file dialog opens: yes
+  the file dialog is closed: yes
+  picture 22-song
+  the upper video: 3 different pictures of the area 410,60 330x290
+  the upper video plays: yes
+  picture 23-plays
+Give the two videos a song: ok
+--- Save the two videos with the song
+  the story is drawn into a file: yes
+  picture 24-save
+  the file dialog is closed: yes
+  the film has a picture: yes
+  the film has sound: yes
+  stream|codec_type=video|width=1080|height=1920|duration=2.000000|nb_frames=60 stream|codec_type=audio|duration=2.000000|nb_frames=88 
+  pictures MD5=afd6579644866029811612449a1d570f, sound MD5=1c1391486d3065b6e2ddfe3ec81541e6
+  colours of the picture after one second: 202993 1080x1920
+  picture 25-saved
+Save the two videos with the song: ok
+--- New story: a photo with a song
+  the file dialog opens: yes
+  the file dialog is closed: yes
+  picture 30-photo
+  the file dialog opens: yes
+  the file dialog is closed: yes
+  picture 31-song
+  the mark on the song: 6 different pictures of the area 410,585 330x45
+  the song plays: yes
+  picture 32-plays
+New story: a photo with a song: ok
+--- Save the photo with the song
+context canceled
+exit 124

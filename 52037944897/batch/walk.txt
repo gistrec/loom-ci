@@ -1,0 +1,68 @@
+[try]   the window is there: yes
+[try] Start the app with the sample account: ok
+[try]   picture 01-chat
+[try]   the file dialog opens: yes
+[try]   the file dialog is closed: yes
+[try]   picture 02-send
+[try]   picture 03-cut
+[try] Cut a video in a chat and send it: ok
+[try]   the file dialog opens: yes
+[try]   the file dialog is closed: yes
+[try]   picture 10-video
+[try]   the video: 2 different pictures of the area 410,60 330x290
+[try]   the video plays: yes
+[try]   the file dialog opens: yes
+[try]   the file dialog is closed: yes
+[try]   picture 11-song
+[try]   the video: 5 different pictures of the area 410,60 330x290
+[try]   the video plays with the song: yes
+[try]   picture 12-plays
+[try] New story: a video with a song: ok
+[try]   the story is drawn into a file: yes
+[try]   picture 13-save
+[try]   the file dialog is closed: yes
+[try]   the film has a picture: yes
+[try]   the film has sound: yes
+[try]   stream|codec_type=video|width=360|height=640|duration=2.000000|nb_frames=50 stream|codec_type=audio|duration=2.000000|nb_frames=88 
+[try]   pictures MD5=775677cbe36657c8af9f3ddb2a5e450f, sound MD5=da049644d881a886a66769263fe5bb2b
+[try]   colours of the picture after one second: 58482 360x640
+[try]   picture 14-saved
+[try] Save the video with the song: ok
+[try]   the file dialog opens: yes
+[try]   the file dialog is closed: yes
+[try]   the file dialog opens: yes
+[try]   the file dialog is closed: yes
+[try]   picture 20-tiles
+[try]   picture 21-collage
+[try]   the upper video: 1 different pictures of the area 410,60 330x290
+[try]   the upper video plays: NO
+[try]   the lower video: 2 different pictures of the area 410,370 330x190
+[try]   the lower video plays: yes
+[try] New story: two videos in one picture: failed
+[try]   the file dialog opens: yes
+[try]   the file dialog is closed: yes
+[try]   picture 22-song
+[try]   the upper video: 3 different pictures of the area 410,60 330x290
+[try]   the upper video plays: yes
+[try]   picture 23-plays
+[try] Give the two videos a song: ok
+[try]   the story is drawn into a file: yes
+[try]   picture 24-save
+[try]   the file dialog is closed: yes
+[try]   the film has a picture: yes
+[try]   the film has sound: yes
+[try]   stream|codec_type=video|width=1080|height=1920|duration=2.000000|nb_frames=60 stream|codec_type=audio|duration=2.000000|nb_frames=88 
+[try]   pictures MD5=afd6579644866029811612449a1d570f, sound MD5=1c1391486d3065b6e2ddfe3ec81541e6
+[try]   colours of the picture after one second: 202993 1080x1920
+[try]   picture 25-saved
+[try] Save the two videos with the song: ok
+[try]   the file dialog opens: yes
+[try]   the file dialog is closed: yes
+[try]   picture 30-photo
+[try]   the file dialog opens: yes
+[try]   the file dialog is closed: yes
+[try]   picture 31-song
+[try]   the mark on the song: 6 different pictures of the area 410,585 330x45
+[try]   the song plays: yes
+[try]   picture 32-plays
+[try] New story: a photo with a song: ok

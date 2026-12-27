@@ -1,0 +1,8 @@
+{"name": "Start the app with the sample account", "ok": true}
+{"name": "Cut a video in a chat and send it", "ok": true}
+{"name": "New story: a video with a song", "ok": true}
+{"name": "Save the video with the song", "ok": true}
+{"name": "New story: two videos in one picture", "ok": false}
+{"name": "Give the two videos a song", "ok": true}
+{"name": "Save the two videos with the song", "ok": true}
+{"name": "New story: a photo with a song", "ok": true}
