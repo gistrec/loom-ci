@@ -65,36 +65,43 @@ tap() { local b; if b=$(el "$@"); then click $(mid $b); else check "there is $1 
 said() { if "${@:2}"; then note "$1: yes"; else note "$1: no"; fi; } # writes down what is so, without judging
 find_() { local r; for r in "push button" "toggle button" "check box" "list item" "radio button" label; do names el "$r" "$1" 2>/dev/null && return; done; return 1; } # find_ NAME : its place, whatever its role
 go() { local b; if b=$(find_ "$1"); then click $(mid $b); else check "there is $1" false; echo "##### no $1"; names tree; echo "#####"; return 1; fi; } # go NAME
+gone() { ! names el slider "$1" 2>/dev/null; }
 look() { pic "$1"; echo "##### $1"; names tree; echo "#####"; }
 
+reach() { # reach NAME X Y : turns the wheel at X Y until NAME is in sight, and clicks it
+  local b i; for i in 1 2 3 4 5 6 7 8; do
+    b=$(find_ "$1") || { check "there is $1" false; echo "##### no $1"; names tree; echo "#####"; return 1; }
+    set -- "$1" "$2" "$3" $b; [ $(( $5 + $7 / 2 )) -lt 690 ] && { click $(mid $b); return; }
+    scroll "$2" "$3" 3; sleep 1; done; check "$1 comes into sight" false; }
 step "Start the app with the sample account"
 WARM=28 begin a
 names on
-step "Open the page of Lockdown Mode"
-WARM=12 start a --open settings.lockdown; look 01-lockdown
-step "Turn Lockdown Mode on"
-go "Lockdown Mode"; sleep 2; look 02-intro; go "Turn On Lockdown Mode"; sleep 2; look 03-on
+step "Open the page of Lockdown Mode and turn it on"
+WARM=12 start a --open settings.lockdown
+go "Lockdown Mode"; sleep 2; go "Turn On Lockdown Mode"; sleep 2; look 01-on
 step "Ask to turn it off: the button at rest"
-go "Lockdown Mode"; sleep 3; look 04-dialog
-b=$(names el slider "Turn Off" 2>/dev/null) || { check "there is the slider" false; b="450 480 330 46"; }
-set -- $b; X=$1; Y=$2; W=$3; H=$4; row=$((Y + H / 2)); note "the slider is at $X,$Y $W x $H"
-zoom 05-rest $((X - 10)) $((Y - 28)) $((W + 20)) $((H + 56))
-check "the caption shimmers" moves "the button" $X $Y $W $H
+go "Lockdown Mode"; sleep 3; look 02-dialog
+b=$(names el slider "Turn Off*") || { check "there is the slider" false; b="425 500 330 46"; }
+set -- $b; left=$1; top=$2; wide=$3; high=$4; row=$((top + high / 2)); note "the slider is at $left,$top $wide x $high"
+button() { zoom "$1" $((left - 10)) $((top - 28)) $((wide + 20)) $((high + 56)); }
+button 03-rest
+check "the caption shimmers" moves "the caption" $((left + 100)) $top $((wide - 140)) $high
 step "Drag the button to the middle and hold it"
-at $((X + 23)) $row; xdotool mousedown 1; sleep 0.3
-for i in 1 2 3 4 5 6 7 8; do at $((X + 23 + 142 * i / 8)) $row; done
-sleep 0.4; zoom 06-half $((X - 10)) $((Y - 28)) $((W + 20)) $((H + 56)); check "dust flies" moves "above the button" $X $((Y - 24)) $W 22
+at $((left + 23)) $row; xdotool mousedown 1; sleep 0.3
+for i in 1 2 3 4 5 6 7 8; do at $((left + 23 + 142 * i / 8)) $row; done
+sleep 0.4; button 04-half; check "grains fly" moves "above the button" $left $((top - 24)) $wide 22
 step "Let go in the middle: the button grows back"
-film 07-let-go $((X - 10)) $((Y - 28)) $((W + 20)) $((H + 56)) 3 xdotool mouseup 1
-sleep 1; zoom 08-back $((X - 10)) $((Y - 28)) $((W + 20)) $((H + 56))
+film 05-let-go $((left - 10)) $((top - 28)) $((wide + 20)) $((high + 56)) 3 xdotool mouseup 1
+sleep 1; button 06-back
 step "Drag the button to its end: Lockdown Mode is off"
-film 09-end $((X - 20)) $((Y - 60)) $((W + 40)) $((H + 100)) 5 drag $((X + 23)) $row $((X + W + 10)) $row
-sleep 2; look 10-off
+film 07-end $((left - 20)) $((top - 60)) $((wide + 40)) $((high + 100)) 5 drag $((left + 23)) $row $((left + wide + 10)) $row
+sleep 2; look 08-off; check "the dialog is gone" gone "Turn Off*"
 step "Open the page of Telegram Premium"
-WARM=12 start a; go Settings; sleep 2; go "Telegram Premium"; sleep 4; look 11-premium
-step "Open the slide about uploads"
-go "Unlimited Cloud Storage*"; sleep 4; look 12-slide
-note "the slide shows $(states 400 60 380 300 8 0.2) different pictures"
-film 13-slide 40 30 1100 740 3 sleep 3
-step "Start without the accessibility bus and look again"
-names off; at 1250 790; sleep 3; pic 14-end
+WARM=12 start a --open settings.root; look 09-settings
+WARM=12 start a tg://premium_offer; sleep 3; look 10-premium
+step "Open the page about uploads"
+reach "Unlimited Cloud Storage*" 590 400; sleep 4; look 11-uploads
+check "the symbols fall" moves "the page" 400 60 380 300 8 0.2
+film 12-uploads 40 30 1100 740 3 sleep 3
+step "Go on without the accessibility bus"
+names off; at 1250 790; sleep 3; pic 13-end
