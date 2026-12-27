@@ -1,0 +1,66 @@
+name: helper-release-windows
+run-name: ${{ inputs.id || 'helper-release-windows' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        required: true
+      base:
+        description: Full hash of a commit in gistrec/telegram-macos or upstream
+        required: true
+      head:
+        required: true
+  push:
+    branches: [openhunt-package]
+    paths: [.github/workflows/helper-release-windows.yml, release_times.py]
+
+permissions:
+  contents: read
+
+env:
+  BASE_SHA: ${{ inputs.base || '3091f9ae53f65852dce12792f0311640aa156ba1' }}
+  HEAD_SHA: ${{ inputs.head || 'b883db6bcb16d8c5ee5e6d31e7445f17827eaa71' }}
+  PYTHONUTF8: "1"
+
+jobs:
+  measure:
+    name: ${{ matrix.mode }}
+    runs-on: windows-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mode: suite, rounds: 25 }
+          - { mode: alone, rounds: 25 }
+          - { mode: who, rounds: 6 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Build both sides
+        run: |
+          git config --global core.longpaths true; git config --global core.autocrlf false
+          export MSYS_NO_PATHCONV=1
+          for side in "b $BASE_SHA" "h $HEAD_SHA"; do
+            set -- $side; git init -q "D:/$1"; cd "/d/$1"
+            git remote add origin https://github.com/gistrec/telegram-macos
+            git sparse-checkout set --no-cone packages/PlatformIsolation/ packages/PlatformServices/ packages/BoundedInflate/
+            git fetch -q --depth 1 --filter=blob:none origin "$2"; git checkout -q FETCH_HEAD; git log -1 --format='%H %s'
+            python "$GITHUB_WORKSPACE/release_times.py" prepare "D:/$1" ${{ matrix.mode }}
+            (cd packages/PlatformIsolation; swift build --build-tests > build.log 2>&1 || { tail -40 build.log; exit 1; })
+          done
+      - run: python release_times.py run ${{ matrix.rounds }} ${{ matrix.mode }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: release-${{ matrix.mode }}
+          path: out/
