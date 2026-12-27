@@ -162,13 +162,13 @@ def xcode_result(listed, text, code):
     return {**result, "passed": sorted(set(result["passed"]) - failed), "skipped": sorted(set(result["skipped"]) - failed), "failed": sorted(failed)}
 
 
-TRIES = 4
+TRIES = 3
 
 
 def undeclared(tree, build):
     """The imports at which a build stopped because a manifest does not name their module, when that is its only fault and no side differs there.
 
-    Then it is luck whether the module is compiled in time, and the same build goes on from where it stopped. packages/TelegramUtils has such an import since 1b08655c."""
+    Then it is luck whether the module is compiled in time. Xcode starts again at the same target and stops there again, so it first has to build the rest. packages/TelegramUtils has such an import since 1b08655c."""
     found = {}
     for line in cp.build_errors(build):
         match = re.search(r"(?:^|/source/)(packages/([^/:]+)/[^:]+):\d+:\d+: error: (?:Unable to resolve module dependency:|no such module) '(\w+)'", line)
@@ -190,10 +190,10 @@ def xcode_suite(tree, label, scheme):
     path.write_text(every_target(path.read_text(), package, suite["declared"]))
     flags, said = ["-derivedDataPath", str(place), "MACOSX_DEPLOYMENT_TARGET=12.0", "CODE_SIGNING_ALLOWED=NO", "COMPILER_INDEX_STORE_ENABLE=NO", "-skipMacroValidation"], {}
 
-    def tests(name, end=""):
+    def tests(name, end="", more=()):
         """The exit code of one target, and what the log says before and after its build was done. The first call builds nearly everything."""
         log = tree.out / f"{label}-{name}{end}.log"
-        code = cp.timed(["bash", "scripts/xcodebuild-package-tests.sh", scheme, *flags, f"-only-testing:{name}"], log, cp.BUILD_SECONDS + cp.TEST_SECONDS, cwd=tree.root)
+        code = cp.timed(["bash", "scripts/xcodebuild-package-tests.sh", scheme, *flags, f"-only-testing:{name}", *more], log, cp.BUILD_SECONDS + cp.TEST_SECONDS, cwd=tree.root)
         build, built, text = log.read_text(errors="replace").partition(BUILT)
         with open(tree.out / f"{label}-build.log", "a") as stream:
             stream.write(build)
@@ -201,17 +201,19 @@ def xcode_suite(tree, label, scheme):
         return code, build, built, text
 
     for name in suite["declared"]:
-        for _ in range(TRIES):
+        for left in reversed(range(TRIES)):
             code, build, built, text = tests(name)
             if built:
                 break
             missing = [] if code == cp.TIMED_OUT else undeclared(tree, build)
             if not missing:
                 return {**suite, "build_exit": code or 1, "build_errors": cp.build_errors(build)}
+            if not left:
+                raise SystemExit(f"check: the build of the {label} stopped {TRIES} times at a module that the manifest does not name on either side: {'; '.join(missing)}")
             print(f"check: the build of the {label} goes on after {'; '.join(missing)}, which the manifest does not name on either side", flush=True)
             suite.setdefault("went_on", []).append(missing)
-        else:
-            raise SystemExit(f"check: the build of the {label} stopped {TRIES} times at a module that the manifest does not name on either side: {'; '.join(missing)}")
+            # Past the error, so that the module is there for the next call. Only a call without this setting says anything.
+            tests(name, "-rest", ["-IDEBuildingContinueBuildingAfterErrors=YES"])
         said[name] = text, code
     listing = tree.out / f"{label}-list.json"
     check.run(["xcodebuild", "test-without-building", "-workspace", "Telegram-Mac.xcworkspace", "-scheme", scheme, "-destination", "platform=macOS,arch=arm64", "-derivedDataPath", str(place), "-disableAutomaticPackageResolution",

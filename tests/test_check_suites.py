@@ -236,16 +236,22 @@ class RunTests(unittest.TestCase):
                 "** TEST BUILD FAILED **\n")
         good = (0, self.said(("T.A one", "passed"), ("T.A two", "passed")))
         one = {"listed": ("T/A/one()", "T/A/two()"), "declared": ("T",)}
-        suite, calls, _ = self.xcode((65, stop), (65, stop), good, **one)
-        self.assertEqual((suite["build_exit"], suite["went_on"], suite["targets"]["T"]["passed"], len(calls)), (0, [[f"{place}: LoomAppKit"]] * 2, ["A.one", "A.two"], 3))
+        # The pass over the rest stops there too, or gets through, and then says nothing about the tests.
+        for rest in ((65, stop), (0, self.said(("T.A one", "failed"), ("T.A two", "")))):
+            suite, calls, _ = self.xcode((65, stop), rest, good, **one)
+            self.assertEqual((suite["build_exit"], suite["went_on"], suite["targets"]["T"]["passed"], suite["targets"]["T"]["failed"]), (0, [[f"{place}: LoomAppKit"]], ["A.one", "A.two"], []))
+            self.assertEqual(["-IDEBuildingContinueBuildingAfterErrors=YES" in call for call in calls], [False, True, False])
+        self.assertEqual(len(self.xcode((65, stop), (65, stop), (65, stop), (65, stop), good, **one)[0]["went_on"]), 2)
         self.assertNotIn("went_on", self.xcode(good, **one)[0])
-        with self.assertRaisesRegex(SystemExit, "stopped 4 times .*LoomAppKit"):
-            self.xcode(*[(65, stop)] * 4, **one)
+        with self.assertRaisesRegex(SystemExit, "stopped 3 times .*LoomAppKit"):
+            self.xcode(*[(65, stop)] * 5, **one)
         # Ours to answer for: a side changes the file or its manifest, or there is another error, or no place at all.
         for changed, text in (([place], stop), ([manifest], stop), ([], stop + ERROR + "\n"), ([], stop.splitlines()[0]), ([], "")):
             suite, calls, _ = self.xcode((65, text), changed=changed, **one)
             self.assertEqual((suite["build_exit"], suite["targets"], len(calls)), (65, {}, 1))
         self.assertEqual(self.xcode((cp.TIMED_OUT, stop), **one)[0]["build_exit"], cp.TIMED_OUT)
+        # Another error that shows only when the module is there.
+        self.assertEqual(self.xcode((65, stop), (65, stop), (65, ERROR), **one)[0]["build_exit"], 65)
 
     def test_a_suite_of_xcode_that_nobody_can_judge(self):
         t, u = self.said(("T.A one", "passed"), ("T.A two", "passed")), self.said(("U.B one", "passed"))
