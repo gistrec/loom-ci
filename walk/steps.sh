@@ -1,6 +1,5 @@
 # The commands of a step file, besides those of lib.sh. Every step file has to start with: step "Start the app"
 STEP=; STEP_OK=true
-say() { echo "[$SIDE] $*" >> "$OUT/walk.txt"; echo "$*"; }
 close() {
   [ -n "$STEP" ] || return 0
   alive || { STEP_OK=false; say "  the app is not running"; }

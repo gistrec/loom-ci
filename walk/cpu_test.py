@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tries cpu.py with made-up programs, in a container and a cgroup like those of the walk. Runs before every walk."""
+"""Tries cpu.py, and stop and start of lib.sh, with made-up programs, in a container and a cgroup like those of the walk. Runs before every walk."""
 import json, os, subprocess, sys, time
 from pathlib import Path
 
@@ -69,5 +69,27 @@ measure("a helper that works all the time", lambda said: said["unread"] == [] an
 measure("ten helpers that end after 0.05 s", lambda said: said["unread"] == [] and 0.5 <= said["cpu"] < 2 and sum(said["parts"].values()) < said["cpu"], (idle,), during=bursts)
 measure("the app is started again", lambda said: says(said, "started again") or says(said, "0 times"), (idle,), during=restart)
 measure("the app ends", lambda said: says(said, "0 times"), (idle,), during=lambda running: running[0].kill() or [])
+def shell(title, commands, check, *apps):
+    """Runs commands of lib.sh while these programs run, and gives the check what they left in files."""
+    out = Path("/tmp/out") / title.replace(" ", "-")
+    out.mkdir(parents=True)
+    running = [launch(*app) for app in apps]
+    time.sleep(1)
+    code = subprocess.run(["bash", "-c", f". /walk-lib/lib.sh; {commands}"], env={**os.environ, "OUT": str(out)}, stdout=subprocess.DEVNULL).returncode
+    left = Path("/app-cgroup/cgroup.procs").read_text().split()
+    for one in running:
+        one.kill()
+        one.wait()
+    said = {file.name: file.read_text().splitlines() for file in out.iterdir()}
+    good = check(code, left, said)
+    print("ok    " if good else "WRONG ", title, code, left, json.dumps(said), flush=True)
+    if not good:
+        faults.append(title)
+
+
 measure("the app is not in its cgroup", lambda said: says(said, "0 times"), (idle, False))
+shell("stop with nothing left", "stop", lambda code, left, said: (code, left, said) == (0, [], {}), (idle,))
+shell("a helper outlives the stop", "stop", lambda code, left, said: (code, left) == (0, []) and len(said["outlived.txt"]) == 1 and said["outlived.txt"][0].startswith("steady, "), (idle,), (steady,))
+measure("the app after that", lambda said: said["unread"] == [] and said["cpu"] < 0.05 and said["counted"] == {"Telegram.bin": 1}, (idle,))
+shell("no start while something is left", "vacant() { return 1; }; start x", lambda code, left, said: code == 1 and left == [] and len(said["refused.txt"]) == 1, (idle,), (steady,))
 sys.exit(bool(faults))
