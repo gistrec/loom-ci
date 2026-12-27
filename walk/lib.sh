@@ -3,6 +3,7 @@ export DISPLAY=:99 HOME=/tmp/home XDG_RUNTIME_DIR=/tmp/run LANG=C.UTF-8 PULSE_SE
 mkdir -p $HOME $XDG_RUNTIME_DIR; chmod 700 $XDG_RUNTIME_DIR
 : "${OUT:=/walk/out/none}"; mkdir -p "$OUT"
 PAUSE=0.8
+say() { echo "[${SIDE:-}] $*" >> "$OUT/walk.txt"; echo "$*"; }
 fixtures() {
   [ -f /tmp/fix/photo.jpg ] && return
   mkdir -p /tmp/fix /tmp/send; cd /tmp/fix
@@ -31,7 +32,8 @@ display() { # display [WxH]
   pgrep pulseaudio >/dev/null || pulseaudio --start --exit-idle-time=-1 --load="module-null-sink sink_name=out" >/dev/null 2>&1
 }
 start() { # start ROOT [args]
-  stop; local root=$1; shift
+  stop || { echo "the app was not started, because something of the last start still runs" | tee -a "$OUT/refused.txt"; say "  NOT STARTED: something of the last start still runs"; return 1; }
+  local root=$1; shift
   touch /tmp/app.log; echo "=== start $root $*" >> /tmp/app.log
   (echo 0 > /app-cgroup/cgroup.procs; cd /tmp && exec setsid /app/Telegram/Telegram --root /tmp/roots/$root --sample ${SAMPLE:-/tmp/fix} --size ${SIZE:-1100x740} "$@" >>/tmp/app.log 2>&1) &
   for i in $(seq 60); do sleep 1; win >/dev/null && break; done
@@ -39,7 +41,23 @@ start() { # start ROOT [args]
 }
 win() { xdotool search --onlyvisible --name '^Telegram$' 2>/dev/null | tail -1 | grep .; }
 place() { local w; w=$(win) && xdotool windowactivate --sync $w windowmove $w ${X:-40} ${Y:-30}; sleep 0.3; }
-stop() { pkill -x Telegram.bin 2>/dev/null; for i in 1 2 3 4 5 6; do alive || return 0; sleep 0.5; done; pkill -9 -x Telegram.bin; sleep 0.5; }
+stop() {
+  pkill -x Telegram.bin 2>/dev/null
+  local i; for i in 1 2 3 4 5 6; do alive || break; sleep 0.5; done
+  alive && { pkill -9 -x Telegram.bin; sleep 0.5; }
+  empty; }
+vacant() { grep -qx 'populated 0' /app-cgroup/cgroup.events; }
+until_vacant() { local i; for i in $(seq 20); do vacant && return 0; sleep 0.25; done; return 1; }
+empty() { # nothing the app has started may go on into the next start: names what outlives it by five seconds and ends it
+  until_vacant && return 0
+  local pid name parent command
+  for pid in $(cat /app-cgroup/cgroup.procs); do
+    { name=$(cat /proc/$pid/comm) && parent=$(ps -o ppid= -p $pid) && command=$(tr '\0' ' ' < /proc/$pid/cmdline | cut -c1-200); } 2>/dev/null || continue
+    echo "$name, started by $(cat /proc/${parent// /}/comm 2>/dev/null || echo nobody that is left): ${command:-no command}" >> "$OUT/outlived.txt"
+    say "  OUTLIVED THE APP: $(tail -1 "$OUT/outlived.txt")"
+  done
+  echo 1 > /app-cgroup/cgroup.kill
+  until_vacant; }
 alive() { pgrep -x Telegram.bin >/dev/null; }
 at() { xdotool mousemove $1 $2; sleep 0.12; }
 click() { at $1 $2; xdotool mousedown 1; sleep 0.06; xdotool mouseup 1; sleep $PAUSE; }

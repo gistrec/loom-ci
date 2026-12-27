@@ -24,13 +24,14 @@ for side, word in (("base", "before"), ("head", "after")):
     steps = [json.loads(line) for line in lines("steps.jsonl")]
     rounds, rest = [json.loads(line) for line in lines("rest.jsonl")], None
     errors += [f"the {side} was not measured in full, {one['name']} {one['round']}: {reason}" for one in rounds for reason in one["unread"]]
+    errors += [f"the {side}: {reason}" for reason in lines("refused.txt")]
     if rounds and all(one["ok"] for one in rounds):
         rest = {}
         for one in rounds:
             rest.setdefault(one["name"], []).append({key: one[key] for key in ("wall", "cpu", "processes", "counted", "parts", "unread")})
     elif rounds and side == "head":
         errors.append("the head was not measured at rest: it ended or its window was not minimised")
-    sides[side] = {"commit": build.get("commit"), "build_exit": build.get("build_exit"), "build_run": build.get("run"), "telegram_ios": build.get("telegram_ios"), "started": (raw / "started").is_file(), "steps": steps, "pictures": pictures, "rest": rest}
+    sides[side] = {"commit": build.get("commit"), "build_exit": build.get("build_exit"), "build_run": build.get("run"), "telegram_ios": build.get("telegram_ios"), "started": (raw / "started").is_file(), "steps": steps, "pictures": pictures, "rest": rest, "outlived": lines("outlived.txt")}
     log += [f"[{side}] commit {build.get('commit')}, build exit {build.get('build_exit')}"] + lines("walk.txt") + [""]
     whole = whole and (raw / "done").is_file()
     if build.get("commit") != env["BASE" if side == "base" else "HEAD"]:
