@@ -7,7 +7,7 @@ close() {
   [ $STEP_OK = true ] && say "$STEP: ok" || say "$STEP: failed"
 }
 step() { close; STEP=$1; STEP_OK=true; echo "--- $STEP"; }
-finish() { close; touch "$OUT/done"; }
+finish() { close; stop; touch "$OUT/done"; }
 check() { local what=$1; shift; if "$@"; then say "  $what: yes"; else say "  $what: NO"; STEP_OK=false; fi; }
 note() { say "  $*"; }
 pic() { shot "$1" >/dev/null; echo "$1" >> "$OUT/pictures.txt"; say "  picture $1"; } # pic NAME
@@ -39,14 +39,15 @@ unfocused() { ! focused; }
 hidden() { xprop -id "$(xdotool search --name '^Telegram$' | tail -1)" _NET_WM_STATE | grep -q _NET_WM_STATE_HIDDEN; }
 rest() { # rest NAME ROUND : processor time over 60 seconds in which nobody touches the app; NAME minimised needs a minimised window
   at 1250 790; sleep 8
-  local n ok=true; n=$(python3 /walk-lib/cpu.py 60) || n='{"wall": 0, "cpu": 0, "processes": 0, "counted": {}, "parts": {}, "unread": ["cpu.py ended with an error"]}'
+  local n ok=true there=true; alive || there=false
+  n=$(python3 /walk-lib/cpu.py 60) || n='{"wall": 0, "cpu": 0, "processes": 0, "counted": {}, "parts": {}, "unread": ["cpu.py ended with an error"]}'
   [[ $n = *'"unread": []'* ]] || ok=false
   if [ "$1" = minimised ]; then hidden || { ok=false; say "  the window is not minimised"; }; fi
-  alive || ok=false
-  say "$(N="$n" OK=$ok python3 - "$1" "$2" "$OUT/rest.jsonl" <<'P'
+  alive || { ok=false; there=false; }
+  say "$(N="$n" OK=$ok THERE=$there python3 - "$1" "$2" "$OUT/rest.jsonl" <<'P'
 import json, os, sys
 n, ok, (name, number, file) = json.loads(os.environ["N"]), os.environ["OK"] == "true", sys.argv[1:]
-open(file, "a").write(json.dumps({"name": name, "round": int(number), "ok": ok, **n}) + "\n")
+open(file, "a").write(json.dumps({"name": name, "round": int(number), "ok": ok, "there": os.environ["THERE"] == "true", **n}) + "\n")
 print(f"rest {name} {number}: {n['cpu']:.2f} s of processor in {n['wall']:.1f} s, {n['processes']} processes")
 for name, number in n["counted"].items():
     print(f"    {name}: {n['parts'][name]:.2f} s, {number} processes counted")

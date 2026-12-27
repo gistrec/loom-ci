@@ -23,7 +23,8 @@ for side, word in (("base", "before"), ("head", "after")):
         shutil.copy(f"apps/app-{side}/build.log", result / f"{word}-build.log")
     steps = [json.loads(line) for line in lines("steps.jsonl")]
     rounds, rest = [json.loads(line) for line in lines("rest.jsonl")], None
-    errors += [f"the {side} was not measured in full, {one['name']} {one['round']}: {reason}" for one in rounds for reason in one["unread"]]
+    # A base may be broken, that is what some changes repair. If its app was not there from the start of the round to its end, it only has no measurement.
+    errors += [f"the {side} was not measured in full, {one['name']} {one['round']}: {reason}" for one in rounds if side == "head" or one["there"] for reason in one["unread"]]
     errors += [f"the {side}: {reason}" for reason in lines("refused.txt")]
     if rounds and all(one["ok"] for one in rounds):
         rest = {}
