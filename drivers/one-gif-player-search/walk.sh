@@ -73,7 +73,7 @@ search() { # search NAME : the row of the search, as a picture four times larger
   note "$1: $(names beside entry Search | grep -c 'push button') buttons in the row of the search"; }
 walk() { # walk SKIN : the GIF tab, its search and the two other tabs
   step "$1: open the chat with Alice Cooper and the emoji panel"
-  WARM=9 start a; tap "push button" "Lab Channel, *"; tap "push button" "Alice Cooper, the album*"; sleep 1; pic $1-01-chat
+  WARM=9 start a; tap "push button" "Lab Channel, *"; tap "push button" "Alice Cooper, *"; sleep 1; pic $1-01-chat
   tap "push button" "$BUTTON"; sleep 2; pic $1-02-panel; echo "##### $1"; names tree; echo "#####"
   step "$1: the search of the emoji tab and of the sticker tab"
   tap "radio button" Emoji; sleep 1; search $1-03-emoji-search; tap "radio button" Stickers; sleep 2; pic $1-04-stickers; search $1-05-sticker-search
