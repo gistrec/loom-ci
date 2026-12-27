@@ -1,3 +1,6 @@
+#if canImport(CoreGraphics)
+@_exported import CoreGraphics
+#endif
 import Foundation
 
 protocol SpriteProgram: AnyObject {}
