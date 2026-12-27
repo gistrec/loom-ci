@@ -1,5 +1,7 @@
 """Measure a module of telegram-macos in Swift, record its answers, and hold a Rust crate against it.
 
+With REFERENCE=crate the crate at the base takes the place of Swift: the same driver runs against the old and the new code.
+
 Steps: fetch, build, check, mutant, compare, measure, report. Each writes out/<step>.json, and only `report` fails on what the others found.
 `systems` compares the recorded answers of Linux and the Mac.
 """
@@ -49,6 +51,9 @@ def run(command, cwd=None, shown=False, errors=True):
 
 def inputs():
     values = {name: os.environ.get(name, "") for name in ("BASE_SHA", "MODULE", "CRATE_SHA", "MUTANT_SHA", "RANDOM_INPUTS", "SEED", "PAIRS")}
+    values["REFERENCE"] = os.environ.get("REFERENCE") or "swift"
+    if values["REFERENCE"] not in ("swift", "crate") or values["REFERENCE"] == "crate" and not values["CRATE_SHA"]:
+        raise SystemExit("rust-module: the reference is swift or crate, and crate needs a crate")
     if not SHA.fullmatch(values["BASE_SHA"]) or values["CRATE_SHA"] and not SHA.fullmatch(values["CRATE_SHA"]) or values["MUTANT_SHA"] and not SHA.fullmatch(values["MUTANT_SHA"]):
         raise SystemExit("rust-module: base, crate and mutant are full commit hashes")
     if values["MUTANT_SHA"] and not values["CRATE_SHA"]:
@@ -63,6 +68,8 @@ def inputs():
 def module_of(values):
     folder = HERE / "modules" / values["MODULE"]
     module = json.loads((folder / "module.json").read_text())
+    if values["REFERENCE"] == "crate":
+        module.setdefault("targets", [{"name": "Measure", "files": []}])
     if module["targets"][-1]["name"] != "Measure":
         raise SystemExit("rust-module: the last target has to be Measure, the driver goes there")
     return folder, module
@@ -145,7 +152,23 @@ def changed_paths(folder, sha):
     return run(["git", "diff-tree", "-r", "--no-renames", "--name-only", sha, "HEAD"], cwd=folder).splitlines()
 
 
-def write_package(folder, module, tree, package):
+def write_program(rust, manifest, driver, pinned):
+    """A program of the harness and the driver around the crate of one checkout. Gives the name of the crate."""
+    name = re.search(r'^name = "([\w-]+)"', manifest.read_text(), re.M).group(1)
+    (rust / "src").mkdir(parents=True)
+    shutil.copyfile(HERE / "harness" / "main.rs", rust / "src" / "main.rs")
+    shutil.copyfile(driver, rust / "src" / "driver.rs")
+    (rust / "Cargo.toml").write_text(
+        '[package]\nname = "measure"\nversion = "0.0.0"\nedition = "2024"\n\n[workspace]\n\n'
+        f'[dependencies]\n{name} = {{ path = "{manifest.parent}" }}\n\n'
+        '[profile.checked]\ninherits = "release"\noverflow-checks = true\ndebug-assertions = true\n')
+    # The compiler that the repository asks for, where it does.
+    if pinned.is_file():
+        shutil.copyfile(pinned, rust / pinned.name)
+    return name
+
+
+def write_package(folder, module, tree, package, main="harness"):
     earlier, targets, lines = [], [], 0
     for target in module["targets"]:
         name = target["name"]
@@ -170,7 +193,7 @@ def write_package(folder, module, tree, package):
             for path in folder.glob("*.swift"):
                 shutil.copyfile(path, place / path.name)
             shutil.copyfile(HERE / "harness" / "Harness.swift", place / "Harness.swift")
-            (place / "main.swift").write_text("harness(Driver.self)\n")
+            (place / "main.swift").write_text(f"{main}(Driver.self)\n")
         flags = json.dumps(target.get("flags", []))
         targets.append(f'.{kind}(name: "{name}", dependencies: {json.dumps(earlier)}, swiftSettings: [.unsafeFlags({flags})])')
         earlier.append(name)
@@ -184,31 +207,28 @@ def fetch():
     values = inputs()
     folder, module = module_of(values)
     save("inputs", {"base": values["BASE_SHA"], "module": values["MODULE"], "crate": values["CRATE_SHA"], "mutant": values["MUTANT_SHA"], "random": int(values["RANDOM_INPUTS"]),
-                    "seed": int(values["SEED"]), "pairs": int(values["PAIRS"]), "run": os.environ.get("GITHUB_RUN_ID", ""), "loom_ci": os.environ.get("GITHUB_SHA", "")})
+                    "seed": int(values["SEED"]), "reference": values["REFERENCE"], "pairs": int(values["PAIRS"]), "run": os.environ.get("GITHUB_RUN_ID", ""), "loom_ci": os.environ.get("GITHUB_SHA", "")})
     paths = paths_of(module)
     fetch_tree(values["BASE_SHA"], WORK / "base", [*paths, *(["rust"] if values["CRATE_SHA"] else [])])
-    result = {"swift_lines": write_package(folder, module, WORK / "base", WORK / "swift")}
+    result = {"swift_lines": write_package(folder, module, WORK / "base", WORK / "swift", "harness" if values["REFERENCE"] == "swift" else "inputs")}
     if values["CRATE_SHA"]:
         fetch_tree(values["CRATE_SHA"], WORK / "crate", ["rust", *paths])
         for tree in (WORK / "base", WORK / "crate"):
             fetch_loom(tree)
             fetch_read_files(tree)
         manifest = WORK / "crate" / "rust" / module["crate"] / "Cargo.toml"
-        name = re.search(r'^name = "([\w-]+)"', manifest.read_text(), re.M).group(1)
-        rust = WORK / "rust"
-        (rust / "src").mkdir(parents=True)
-        shutil.copyfile(HERE / "harness" / "main.rs", rust / "src" / "main.rs")
-        shutil.copyfile(folder / "driver.rs", rust / "src" / "driver.rs")
-        (rust / "Cargo.toml").write_text(
-            '[package]\nname = "measure"\nversion = "0.0.0"\nedition = "2024"\n\n[workspace]\n\n'
-            f'[dependencies]\n{name} = {{ path = "{manifest.parent}" }}\n\n'
-            '[profile.checked]\ninherits = "release"\noverflow-checks = true\ndebug-assertions = true\n')
-        # The compiler that the repository asks for, where it does.
-        pinned = manifest.parent.parent / "rust-toolchain.toml"
-        if pinned.is_file():
-            shutil.copyfile(pinned, rust / pinned.name)
+        pinned = WORK / "crate" / "rust" / "rust-toolchain.toml"
+        name = write_program(WORK / "rust", manifest, folder / "driver.rs", pinned)
         result["package"] = name
         result["changed"] = changed_paths(WORK / "crate", values["BASE_SHA"])
+        if values["REFERENCE"] == "crate":
+            before = WORK / "base" / "rust" / module["crate"] / "Cargo.toml"
+            if not before.is_file():
+                raise SystemExit(f"rust-module: the base has no rust/{module['crate']}")
+            if not any(path.startswith(f"rust/{module['crate']}/src/") for path in result["changed"]):
+                raise SystemExit(f"rust-module: nothing in rust/{module['crate']}/src differs from the base")
+            # Both with the compiler of the new code, so that another compiler is no speed-up.
+            write_program(WORK / "old", before, folder / "driver.rs", pinned)
     save("fetch", result)
 
 
@@ -220,12 +240,19 @@ def rust_program(profile="release"):
     return WORK / "rust" / "target" / profile / "measure"
 
 
+def reference_of(values):
+    """The side that gives the right answers, and its program."""
+    return ("swift", swift_program()) if values["REFERENCE"] == "swift" else ("old", WORK / "old" / "target" / "release" / "measure")
+
+
 def build():
     values = inputs()
     print(run(["swift", "build", "-c", "release", "--product", "Measure"], cwd=WORK / "swift")[-3000:])
     if values["CRATE_SHA"]:
         for profile in ("release", "checked"):
             run(["cargo", "build", "--offline", "--profile", profile], cwd=WORK / "rust", shown=True)
+    if values["REFERENCE"] == "crate":
+        run(["cargo", "build", "--offline", "--release"], cwd=WORK / "old", shown=True)
 
 
 # Rules for the crate
@@ -338,6 +365,35 @@ def is_old(command, theirs, ours):
     return True
 
 
+def recorded_again(folder, tree):
+    steps, recorder = [], folder / "recorder"
+    if recorder.is_dir():
+        for path in recorder.iterdir():
+            shutil.copy(path, tree / path.name)
+        steps.append(attempt("the Swift program from the request writes the recorded file again", ["sh", "run.sh"], tree))
+    # The program may leave new files, for example answers that it compares. What the commit holds has to stay as it is.
+    left = run(["git", "status", "--porcelain", "--untracked-files=no", "--", "rust/"], cwd=tree).splitlines()
+    steps.append({"name": "no file of the commit in rust/ changed", "passed": not left, "text": ", ".join(left)[:500] or "clean"})
+    return steps
+
+
+def old_tests(values, crate, package):
+    """The tests and recorded answers of the base against the new code, so that no test is changed to fit a changed answer."""
+    tree = WORK / "overlay"
+    fetch_tree(values["CRATE_SHA"], tree, ["rust"])
+    fetch_loom(tree)
+    fetch_read_files(tree)
+    before, now = WORK / "base" / "rust" / crate / "tests", tree / "rust" / crate / "tests"
+    if now.is_dir():
+        shutil.rmtree(now)
+    if before.is_dir():
+        shutil.copytree(before, now)
+    step = attempt_tests("every test file of the base passes with the new code", ["cargo", "test", "--release", "-p", package], tree / "rust")
+    if before.is_dir() and not any(not name.startswith(("lib::", "doc::")) for name in step["tests"]["passed"]):
+        step.update(passed=False, text=f"{step['text']}, none of them from tests/")
+    return step
+
+
 def check():
     values = inputs()
     folder, module = module_of(values)
@@ -375,14 +431,10 @@ def check():
             crates[name]["problems_at_base"] = [problem for problem in crates[name]["problems"] if problem in before]
             crates[name]["problems"] = [problem for problem in crates[name]["problems"] if problem not in before]
     steps = crates[module["crate"]]["steps"]
-    recorder = folder / "recorder"
-    if recorder.is_dir():
-        for path in recorder.iterdir():
-            shutil.copy(path, tree / path.name)
-        steps.append(attempt("the Swift program from the request writes the recorded file again", ["sh", "run.sh"], tree))
-    # The program may leave new files, for example answers that it compares. What the commit holds has to stay as it is.
-    left = run(["git", "status", "--porcelain", "--untracked-files=no", "--", "rust/"], cwd=tree).splitlines()
-    steps.append({"name": "no file of the commit in rust/ changed", "passed": not left, "text": ", ".join(left)[:500] or "clean"})
+    if values["REFERENCE"] == "crate":
+        steps.append(old_tests(values, module["crate"], saved("fetch")["package"]))
+    else:
+        steps += recorded_again(folder, tree)
     lines = {part: sum(len(path.read_text().splitlines()) for path in (crate / part).rglob("*.rs")) for part in ("src", "tests", "examples")}
     save("check", {"crates": crates, "changed": changed, "lines": lines})
 
@@ -468,12 +520,12 @@ def recorded_lines(names, rows):
 
 
 def compared(names, swift, rust):
-    """Inputs with other answers. Where Swift ends the process there is no answer to compare, but Rust has to give one."""
+    """Inputs with other answers. Where the reference dies there is no answer to compare, but the new code has to give one."""
     different, without = [], 0
     for index, (theirs, ours) in enumerate(zip(swift, rust)):
         if ours[1] in "PX":
             different.append(index)
-        elif theirs[1] == "X":
+        elif theirs[1] in "PX":
             without += 1
         elif theirs[:2] != ours[:2]:
             different.append(index)
@@ -492,6 +544,7 @@ def summary(names, rows):
 
 def compare():
     values = inputs()
+    side, program = reference_of(values)
     WORK.joinpath("inputs").mkdir(exist_ok=True)
     OUT.mkdir(exist_ok=True)
     result = {}
@@ -502,11 +555,11 @@ def compare():
         path = WORK / "inputs" / f"{name}.bin"
         run([swift_program(), "make", path, count, seed, fixed])
         names = names_of(path)
-        swift, crashes = answers_of(swift_program(), path, len(names))
-        entry = result[name] = {"inputs": len(names), "seed": int(seed), "swift": summary(names, swift), "swift_crashes": crashes}
+        answers, crashes = answers_of(program, path, len(names))
+        entry = result[name] = {"inputs": len(names), "seed": int(seed), side: summary(names, answers), f"{side}_crashes": crashes}
         if name == "recorded":
-            entry["repeats"] = [row[:2] for row in answers_of(swift_program(), path, len(names))[0]] == [row[:2] for row in swift]
-            lines = recorded_lines(names, swift)
+            entry["repeats"] = [row[:2] for row in answers_of(program, path, len(names))[0]] == [row[:2] for row in answers]
+            lines = recorded_lines(names, answers)
             (OUT / "answers.txt").write_text("\n".join(lines) + "\n")
             if path.stat().st_size <= SMALL_INPUTS:
                 shutil.copyfile(path, OUT / "inputs.bin")
@@ -514,9 +567,9 @@ def compare():
             entry["rust"] = {}
             for profile in ("release", "checked"):
                 rust, crashes = answers_of(rust_program(profile), path, len(names))
-                different, without = compared(names, swift, rust)
+                different, without = compared(names, answers, rust)
                 entry["rust"][profile] = {**summary(names, rust), "different": len(different), "without_answer_of_swift": without, "crashes": crashes,
-                                          "first": [{"index": index, "name": names[index], "swift": swift[index][:2], "rust": rust[index][:2]} for index in different[:SHOWN]]}
+                                          "first": [{"index": index, "name": names[index], side: answers[index][:2], "rust": rust[index][:2]} for index in different[:SHOWN]]}
                 wanted = set(different[:SHOWN])
                 for index, (title, numbers, data) in enumerate(corpus(path) if wanted else ()):
                     if index in wanted and len(data) < SMALL_INPUTS:
@@ -565,7 +618,8 @@ def measure():
     folder = WORK / "large"
     folder.mkdir()
     run([swift_program(), "large", folder])
-    programs = {"swift": swift_program(), **({"rust": rust_program()} if values["CRATE_SHA"] else {})}
+    reference, program = reference_of(values)
+    programs = {reference: program, **({"rust": rust_program()} if values["CRATE_SHA"] else {})}
     modes = {"one": {max(os.sched_getaffinity(0))}, "all": None} if LINUX else {"all": None}
     rows = []
     for path in sorted(folder.iterdir()):
@@ -582,7 +636,7 @@ def measure():
                     samples[side]["wall"].append(wall)
             row[mode] = {side: {clock: spread(sum(runs, [])) for clock, runs in clocks.items()} for side, clocks in samples.items()}
             if "rust" in programs:
-                row[mode]["faster"] = {clock: times_faster(samples["swift"][clock], samples["rust"][clock]) for clock in ("cpu", "wall")}
+                row[mode]["faster"] = {clock: times_faster(samples[reference][clock], samples["rust"][clock]) for clock in ("cpu", "wall")}
             row[mode]["samples"] = samples
         row["peak"] = {side: {str(calls): statistics.median(peak_of(program, path, calls) for _ in range(3)) for calls in (0, 1)} for side, program in programs.items()}
         rows.append(row)
@@ -618,22 +672,23 @@ def faster(value):
     return f"**{value['median']:.1f}x** ({value['least']:.1f}–{value['worst']:.1f})"
 
 
-def table(rows, has_rust):
+def table(rows, has_rust, reference="swift"):
     """One table: time on one core, time with all of them, memory."""
+    title_of = {"swift": ("Swift", "Rust"), "old": ("Old", "New")}[reference]
     has_one = "one" in rows[0]
     columns = ([("one core, processor time", "one", "cpu")] if has_one else [("processor time", "all", "cpu")]) + [("all cores, start to finish", "all", "wall")]
     head = ["Input"]
     for title, _, _ in columns:
-        head += [f"Swift, {title}"] + (["Rust", "Faster"] if has_rust else [])
-    head += ["Peak memory, Swift"] + (["Rust"] if has_rust else [])
+        head += [f"{title_of[0]}, {title}"] + ([title_of[1], "Faster"] if has_rust else [])
+    head += [f"Peak memory, {title_of[0]}"] + ([title_of[1]] if has_rust else [])
     lines = [head, ["---"] * len(head)]
     for row in rows:
         line = [row["name"]]
         for _, mode, clock in columns:
-            line.append(duration(row[mode]["swift"][clock]))
+            line.append(duration(row[mode][reference][clock]))
             if has_rust:
                 line += [duration(row[mode]["rust"][clock]), faster(row[mode]["faster"][clock])]
-        for side in ("swift", "rust") if has_rust else ("swift",):
+        for side in (reference, "rust") if has_rust else (reference,):
             peak = row["peak"][side]
             line.append(f"{number(peak['1'])} MiB (+{number(max(0, peak['1'] - peak['0']))})")
         lines.append(line)
@@ -641,7 +696,8 @@ def table(rows, has_rust):
 
 
 def problems_of(values, checked, answers, measured, broken=None):
-    problems = []
+    problems, side = [], "old" if values.get("REFERENCE") == "crate" else "swift"
+    title = {"swift": "Swift", "old": "the old code"}[side]
     if values["CRATE_SHA"]:
         if checked is None:
             problems.append("the rules for the crate were not checked")
@@ -659,12 +715,12 @@ def problems_of(values, checked, answers, measured, broken=None):
         problems.append("the answers were not recorded")
     for name, entry in (answers or {}).items():
         if not entry.get("repeats", True):
-            problems.append("Swift gives other answers when it is asked again")
-        for kind, count in entry["swift"]["kinds"].items():
+            problems.append(f"{title} gives other answers when it is asked again")
+        for kind, count in entry[side]["kinds"].items():
             if name == "recorded" and count["inputs"] == 0:
                 problems.append(f"no {kind} inputs")
             if kind == "random" and count["inputs"] and count["accepted"] == 0:
-                problems.append(f"{name}: Swift refuses every random input, so they prove nothing")
+                problems.append(f"{name}: {title} refuses every random input, so they prove nothing")
         if values["CRATE_SHA"] and set(entry.get("rust", {})) != {"release", "checked"}:
             problems.append(f"{name}: not compared with Rust")
         problems += [f"{name}, {profile}: {rust['different']} answers differ" for profile, rust in entry.get("rust", {}).items() if rust["different"]]
@@ -680,21 +736,22 @@ def report():
     fetched, checked, answers, measured = saved("fetch"), saved("check"), saved("compare"), saved("measure")
     broken = saved("mutant")
     problems = problems_of(values, checked, answers, measured, broken)
-    text = [f"# {values['MODULE']}: {'FAILED' if problems else 'passed'}", "", f"Swift from `{values['BASE_SHA']}`" + (f", crate from `{values['CRATE_SHA']}`" if values["CRATE_SHA"] else ", no crate")]
-    if fetched:
+    side, (theirs, ours) = ("swift", ("Swift", "Rust")) if values["REFERENCE"] == "swift" else ("old", ("the old code", "the new code"))
+    text = [f"# {values['MODULE']}: {'FAILED' if problems else 'passed'}", "", f"{theirs[0].upper()}{theirs[1:]} from `{values['BASE_SHA']}`" + (f", crate from `{values['CRATE_SHA']}`" if values["CRATE_SHA"] else ", no crate")]
+    if fetched and side == "swift":
         text[-1] += f", {fetched['swift_lines']:,} lines of Swift"
     text += ["", *[f"- {problem}" for problem in problems[:100]]]
     if measured:
-        text += ["", "## Speed and memory", "", table(measured["rows"], bool(values["CRATE_SHA"])), "",
+        text += ["", "## Speed and memory", "", table(measured["rows"], bool(values["CRATE_SHA"]), side), "",
                  f"{measured['machine']}. {measured['pairs']} pairs of new processes in turns, {measured['samples']} samples each. Times are the median with the least and the worst, "
                  "\"Faster\" is the ratio of the medians with its range over the pairs. Memory is the peak of the process with the input, in brackets what one call adds."]
     if answers:
-        text += ["", "## Answers", "", "| Set | Inputs | Accepted by Swift: " + ", ".join(KINDS) + " | Swift ends the process | Slowest, Swift | Different, Release | Different, overflow checks | Slowest, Rust |", "|---|---|---|---|---|---|---|---|"]
+        text += ["", "## Answers", "", f"| Set | Inputs | Accepted by {theirs}: {', '.join(KINDS)} | {theirs[0].upper()}{theirs[1:]} ends the process | Slowest, {theirs} | Different, Release | Different, overflow checks | Slowest, {ours} |", "|---|---|---|---|---|---|---|---|"]
         for name, entry in answers.items():
-            kinds = ", ".join(f"{entry['swift']['kinds'][kind]['accepted']:,} of {entry['swift']['kinds'][kind]['inputs']:,}" for kind in KINDS)
+            kinds = ", ".join(f"{entry[side]['kinds'][kind]['accepted']:,} of {entry[side]['kinds'][kind]['inputs']:,}" for kind in KINDS)
             rust = entry.get("rust", {})
-            slowest = lambda side: f"{side['slowest']['microseconds'] / 1000:,.1f} ms"
-            cells = [f"{name}, seed {entry['seed']}", f"{entry['inputs']:,}", kinds, str(len(entry["swift_crashes"])), slowest(entry["swift"])]
+            slowest = lambda one: f"{one['slowest']['microseconds'] / 1000:,.1f} ms"
+            cells = [f"{name}, seed {entry['seed']}", f"{entry['inputs']:,}", kinds, str(len(entry[f"{side}_crashes"])), slowest(entry[side])]
             cells += [str(rust[profile]["different"]) if profile in rust else "–" for profile in ("release", "checked")]
             cells.append(slowest(rust["release"]) if "release" in rust else "–")
             text.append(f"| {' | '.join(cells)} |")
@@ -728,7 +785,7 @@ def systems():
     for theirs, ours in different[:SHOWN]:
         print(f"Linux {theirs}\nMac   {ours}")
     if different or len(linux) != len(mac):
-        raise SystemExit("rust-module: Swift answers differently on the two systems")
+        raise SystemExit("rust-module: the reference answers differently on the two systems")
 
 
 if __name__ == "__main__":
