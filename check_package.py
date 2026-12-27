@@ -548,7 +548,8 @@ def rust_library(tree, label):
     shutil.rmtree(built, ignore_errors=True)
     library = app / "build" / ("libloom_bridge.dylib" if sys.platform == "darwin" else "libloom_bridge.a")
     if code or not library.is_file():
-        said = [line.strip() for line in check.ANSI.sub("", log.read_text(errors="replace")).splitlines() if line.strip()]
+        # rustup complains about $HOME in the container and goes on.
+        said = [line.strip() for line in check.ANSI.sub("", log.read_text(errors="replace")).splitlines() if line.strip() and not re.match(r"error: (?:\$HOME |euid-obtained )", line)]
         raise SystemExit(f"check: the library in Rust of the {label} was not built, exit code {code}, so its packages can't be linked: {'; '.join([line for line in said if line.startswith('error')][:5] or said[-3:]) or 'the log is empty'}")
     return library
 
