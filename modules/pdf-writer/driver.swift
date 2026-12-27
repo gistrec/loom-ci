@@ -88,6 +88,9 @@ struct TestFont {
     var composite: [Int]?
     var angle = 0
     var descent = -200
+    var name = "Test"
+    var style: String?
+    var isStyleBytes = false
 
     private func number(_ value: Int, _ size: Int) -> [UInt8] { (0 ..< size).reversed().map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) } }
     private func words(_ values: [Int]) -> [UInt8] { values.flatMap { number($0, 2) } }
@@ -114,8 +117,12 @@ struct TestFont {
         sorted.sort { $0.0 < $1.0 }
         let groups = sorted.flatMap { number($0.0, 4) + number($0.0, 4) + number($0.1, 4) }
         let map = words([0, 1, 3, 10]) + number(12, 4) + words([12, 0]) + number(16 + groups.count, 4) + number(0, 4) + number(sorted.count, 4) + groups
-        let family = words("Test".utf16.map { Int($0) })
-        let names = words([0, 2, 30]) + words([3, 1, 0x409, 1, family.count, 0]) + words([3, 1, 0x409, 6, family.count, 0]) + family
+        let family = words(name.utf16.map { Int($0) })
+        var names = words([0, style == nil ? 2 : 3, style == nil ? 30 : 42]) + words([3, 1, 0x409, 1, family.count, 0]) + words([3, 1, 0x409, 6, family.count, 0])
+        if let style {
+            let text = isStyleBytes ? Array(style.utf8) : words(style.utf16.map { Int($0) })
+            names += words(isStyleBytes ? [1, 0, 0] : [3, 1, 0x409]) + words([2, text.count, family.count]) + family + text
+        } else { names += family }
         var tables: [(String, [UInt8])] = [
             ("OS/2", metrics), ("cmap", map), ("glyf", glyphs), ("head", head), ("hhea", hhea),
             ("hmtx", (0 ..< count).flatMap { words([advance + $0 % 5 * 37, 0]) }), ("loca", words(places.map { $0 / 2 })),
@@ -134,6 +141,23 @@ struct TestFont {
 let pieces = ["a", "b", "c", " ", " ", " ", "я", "-", ".", "\n", "\r\n", "\t", "漢", "字", "\u{301}", "\u{200D}", "\u{FEFF}", "\u{0}", "\u{FFFC}", "👨‍👩‍👧", "e\u{301}", "\u{A0}", "한", "é", "\u{212B}", "\u{2028}", "\u{85}",
               "\u{1100}\u{1161}", "\u{1E9B}\u{323}", "q\u{307}\u{323}", "ﬁ", "\u{2ADC}", "\u{344}", "\u{F900}", "\u{3000}", "\u{202F}", "\u{2007}", "\u{AD}", "🇩🇪", "\u{1D15E}", "ab ", "word ", "\u{FE0F}", "x\u{200B}"]
 let letters = "abcя-. éex漢字한\u{C5}\u{301}\u{307}\u{323}q\u{F900}\u{8C48}wordﬁ👨👩👧\u{1E69}\u{1E9B}"
+
+let neighbours = ["", " ", "-", "a", "7", "\n", "\r", "\r\n", "\t", "\u{0}", "\u{200B}", "\u{FEFF}", "\u{200C}", "\u{200D}", "\u{301}", "\u{327}", "\u{FE0F}", "\u{20E3}", "\u{1F3FD}", "\u{E0061}", "\u{903}", "\u{E33}",
+                  "\u{600}", "\u{605}", "\u{6DD}", "\u{70F}", "\u{8E2}", "\u{D4E}", "\u{110BD}", "\u{111C2}", "\u{600}\u{301}", "\u{301}\u{600}", "\u{600}\r", "ש", "ע\u{5B0}", "क", "क\u{94D}", "漢", "\u{1100}", "\u{1161}", "\u{11A8}", "한",
+                  "🇩", "🇩🇪", "👨", "👨\u{200D}", "\u{FFFD}"]
+let styleWords = ["Italic", "Italic", "Oblique", "Bold Italic", "italic", "Ital\u{301}ic", "Itali", "ObliqueItalic", "Regular"]
+let fontNames = ["Test", "Test", "", "A\u{301}b-c", "\u{600}Bold", "漢é", "a\r\n\u{200D}9_\u{FF21}"]
+
+func neighbour(_ random: inout Random) -> String {
+    guard random.below(2) == 0 else { return random.of(neighbours) }
+    return Unicode.Scalar(UInt32(random.below(random.of([0x800, 0x3400, 0x1_2000, 0x1_2000, 0x2_0000, 0xE_0200])))).map { String(Character($0)) } ?? "x"
+}
+
+func styleName(_ random: inout Random) -> String {
+    var name = neighbour(&random) + random.of(styleWords) + neighbour(&random)
+    if random.below(4) == 0 { name += random.of(styleWords) + neighbour(&random) }
+    return name
+}
 
 func distinct(_ text: String) -> String {
     var known = Set<Unicode.Scalar>()
@@ -205,6 +229,9 @@ enum Driver: Module {
             font.advance = random.of([500, 500, 333, 1000, 7, 65000])
             font.descent = random.of([-200, 200, 0, -5000])
             font.embedding = random.of([0, 0, 0, 0, 4, 8, 2])
+            font.name = random.of(fontNames)
+            if random.below(3) > 0 { font.style = styleName(&random) }
+            font.isStyleBytes = random.below(4) == 0
             document.fonts.append(font.bytes())
         }
         document.others = random.below(4)
@@ -274,6 +301,24 @@ enum Driver: Module {
                 put(.damaged, parts.input("byte"))
             }
         }
+        func style(_ style: String, name: String = "Test", isBytes: Bool = false, flags: Int = 1) {
+            var value = document("a", "a"), run = Run(units: 1), font = TestFont(characters: "a")
+            (font.name, font.style, font.isStyleBytes, run.flags) = (name, style, isBytes, flags)
+            (value.fonts, value.runs) = ([font.bytes()], [run])
+            put(.extreme, value.input("style name"))
+        }
+        for before in neighbours {
+            for after in neighbours { style(before + "Italic" + after) }
+            for word in ["Oblique", "Bold Italic"] {
+                style(before + word)
+                style(word + before)
+            }
+            style("Italic\u{301}" + before + "Italic")
+            style(before + "Italic", isBytes: true)
+            style(before + "Italic", flags: 0)
+        }
+        for name in fontNames { style("Regular", name: name) }
+        for word in styleWords { style(word) }
         for size in [1, 100, 99_999, 100_000, 100_001] {
             var value = document("ab\nba", "ab"), run = Run(units: 5)
             (run.size, run.flags) = (size, 7)
