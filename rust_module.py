@@ -105,20 +105,29 @@ def paths_of(module):
     return [file if isinstance(file, str) else file["path"] for file in files] + module.get("also", [])
 
 
-def fetch_tree(sha, folder, paths):
-    folder.mkdir(parents=True)
+def fetch_tree(sha, folder, paths, sources=SOURCES):
+    folder.mkdir(parents=True, exist_ok=True)
     git = lambda *arguments: run(["git", *arguments], cwd=folder)
     git("init", "--quiet")
     git("sparse-checkout", "set", "--no-cone", *[f"/{path}" for path in paths])
-    for index, repo in enumerate(SOURCES):
+    for index, repo in enumerate(sources):
         git("remote", "add", f"source{index}", f"https://github.com/{repo}.git")
         if subprocess.run(["git", "fetch", "--quiet", "--depth", "1", "--filter=blob:none", f"source{index}", sha], cwd=folder).returncode == 0:
             break
     else:
-        raise SystemExit(f"rust-module: {sha} is in none of {', '.join(SOURCES)}")
+        raise SystemExit(f"rust-module: {sha} is in none of {', '.join(sources)}")
     git("checkout", "--quiet", "--force", "--detach", sha)
     if git("rev-parse", "HEAD").strip() != sha:
         raise SystemExit(f"rust-module: {sha} did not resolve to itself")
+
+
+def fetch_loom(folder):
+    """Since rust/app is in the workspace, cargo needs the crates of the Loom submodule too, at the commit that the checkout names."""
+    app = folder / "rust" / "app" / "Cargo.toml"
+    if not app.is_file() or "packages/Loom/" not in app.read_text():
+        return
+    sha = run(["git", "rev-parse", "HEAD:packages/Loom"], cwd=folder).strip()
+    fetch_tree(sha, folder / "packages" / "Loom", ["rust"], ("TelegramMessenger/Loom",))
 
 
 def fetch_read_files(folder):
@@ -181,8 +190,9 @@ def fetch():
     result = {"swift_lines": write_package(folder, module, WORK / "base", WORK / "swift")}
     if values["CRATE_SHA"]:
         fetch_tree(values["CRATE_SHA"], WORK / "crate", ["rust", *paths])
-        fetch_read_files(WORK / "base")
-        fetch_read_files(WORK / "crate")
+        for tree in (WORK / "base", WORK / "crate"):
+            fetch_loom(tree)
+            fetch_read_files(tree)
         manifest = WORK / "crate" / "rust" / module["crate"] / "Cargo.toml"
         name = re.search(r'^name = "([\w-]+)"', manifest.read_text(), re.M).group(1)
         rust = WORK / "rust"
@@ -193,6 +203,10 @@ def fetch():
             '[package]\nname = "measure"\nversion = "0.0.0"\nedition = "2024"\n\n[workspace]\n\n'
             f'[dependencies]\n{name} = {{ path = "{manifest.parent}" }}\n\n'
             '[profile.checked]\ninherits = "release"\noverflow-checks = true\ndebug-assertions = true\n')
+        # The compiler that the repository asks for, where it does.
+        pinned = manifest.parent.parent / "rust-toolchain.toml"
+        if pinned.is_file():
+            shutil.copyfile(pinned, rust / pinned.name)
         result["package"] = name
         result["changed"] = changed_paths(WORK / "crate", values["BASE_SHA"])
     save("fetch", result)
@@ -295,6 +309,10 @@ def ran(name, command, cwd):
     return done
 
 
+def workspace(rust):
+    return json.loads(run(["cargo", "metadata", "--format-version", "1", "--locked", "--offline"], cwd=rust, errors=False))
+
+
 def attempt(name, command, cwd):
     return {"name": name, "passed": ran(name, command, cwd).returncode == 0}
 
@@ -327,12 +345,13 @@ def check():
         return
     tree = WORK / "crate"
     rust, crate, changed = tree / "rust", tree / "rust" / module["crate"], saved("fetch")["changed"]
-    metadata = json.loads(run(["cargo", "metadata", "--format-version", "1", "--locked", "--offline"], cwd=rust, errors=False))
+    metadata, base = workspace(rust), WORK / "base" / "rust"
+    base_metadata = workspace(base) if (base / "Cargo.toml").is_file() else None
     crates, own = {}, {path.split("/")[1] for path in changed if re.match(r"rust/[^/]+/", path)} | {module["crate"]}
     for name, package in touched_crates(changed, metadata, rust, module["crate"]).items():
         commands = {
             "cargo fmt --check": ["cargo", "fmt", "-p", package, "--check"],
-            "cargo clippy --all-targets -- -D warnings": ["cargo", "clippy", "-p", package, "--all-targets", "--", "-D", "warnings"],
+            "cargo clippy --all-targets -- -D warnings": ["cargo", "clippy", "-p", package, "--no-deps", "--all-targets", "--", "-D", "warnings"],
             "cargo test --release": ["cargo", "test", "--release", "-p", package],
             "cargo test (debug, with overflow checks)": ["cargo", "test", "-p", package],
         }
@@ -350,6 +369,11 @@ def check():
                 step["fails_at_base"] = theirs.returncode != 0 and is_old(command, theirs.stdout, ours.stdout)
             steps.append(step)
         crates[name] = {"changed": name in own, "problems": broken_rules(rust / name, metadata), "steps": steps}
+        # rust/app depends on nearly every crate, so it has the build script of any of them. What another crate broke before doesn't count.
+        if crates[name]["problems"] and name != module["crate"] and base_metadata and (base / name).is_dir():
+            before = broken_rules(base / name, base_metadata)
+            crates[name]["problems_at_base"] = [problem for problem in crates[name]["problems"] if problem in before]
+            crates[name]["problems"] = [problem for problem in crates[name]["problems"] if problem not in before]
     steps = crates[module["crate"]]["steps"]
     recorder = folder / "recorder"
     if recorder.is_dir():
@@ -370,6 +394,7 @@ def mutant():
         return
     crate, name, tree = module_of(values)[1]["crate"], saved("fetch")["package"], WORK / "mutant"
     fetch_tree(values["MUTANT_SHA"], tree, ["rust"])
+    fetch_loom(tree)
     fetch_read_files(tree)
     # The commit object itself, because a shallow checkout hides the parents.
     parents = re.findall(r"^parent ([0-9a-f]{40})$", run(["git", "cat-file", "commit", "HEAD"], cwd=tree).split("\n\n")[0], re.M)
@@ -572,7 +597,9 @@ def machine():
     else:
         name = f"{run(['sysctl', '-n', 'machdep.cpu.brand_string']).strip()}, {os.cpu_count()} processors, macOS {platform.mac_ver()[0]}"
     swift = re.search(r"Swift version (\S+)", run(["swift", "--version"])).group(1)
-    return f"{name}, Swift {swift}, Rust {run(['rustc', '--version']).split()[1]}"
+    folder = WORK / "rust"
+    rustc = run(["rustc", "--version"], cwd=folder if folder.is_dir() else None).splitlines()[-1].split()[1]
+    return f"{name}, Swift {swift}, Rust {rustc}"
 
 
 # Report
@@ -677,7 +704,7 @@ def report():
         lines = checked["lines"]
         text += ["", "## Crate", "", f"{lines['src']:,} lines in src, {lines['tests']:,} in tests, {lines['examples']:,} in examples.", ""]
         for name, crate in checked["crates"].items():
-            text += [f"### {name}", "", f"- {'yes' if not crate['problems'] else 'NO'}: `#![forbid(unsafe_code)]`, no unsafe, no comments, no outside packages, no build script"]
+            text += [f"### {name}", "", f"- {'yes' if not crate['problems'] else 'NO'}: `#![forbid(unsafe_code)]`, no unsafe, no comments, no outside packages, no build script" + (f", but as at the base: {'; '.join(crate['problems_at_base'][:5])}" if crate.get("problems_at_base") else "")]
             text += [f"- {'yes' if step['passed'] else 'no, and the base fails in the same way' if step.get('fails_at_base') else 'NO'}: {step['name']}" + (f" ({step['text']})" if "text" in step else "") for step in crate["steps"]] + [""]
     if broken:
         text += ["## Mutant", "", f"`{broken['commit']}`: {'builds' if broken['built'] else 'does not build'}, {len(broken['passed'])} tests pass, {len(broken['failed'])} fail."]
