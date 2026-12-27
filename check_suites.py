@@ -111,7 +111,8 @@ def xcode_scheme(tree):
     found = set()
     for label in sides(tree.values):
         text = tree.git("show", f"{tree.values[label]}:packages/{tree.values['package']}/Tests/run-tests.sh", check_exit=False)
-        match = re.search(r'/scripts/xcodebuild-package-tests\.sh" (\w+) "\$@"\s*$', text)
+        # StoriesUI and four others carry a copy of the shared script instead of a call.
+        match = re.search(r'''(?:/scripts/xcodebuild-package-tests\.sh" |exec xcodebuild test .* -workspace Telegram-Mac\.xcworkspace -scheme )(\w+) (?:-destination 'platform=macOS,arch=arm64' "OTHER_LDFLAGS=\\\$\(inherited\) \$\{flags\[\*\]\}" )?"\$@"\s*$''', text)
         found.add(match[1] if match and tree.git("ls-tree", tree.values[label], f"{SCHEMES}/{match[1]}.xcscheme").strip() else None)
     if len(found) != 1:
         raise SystemExit(f"check: the sides are tested in different ways on the Mac: {found}")

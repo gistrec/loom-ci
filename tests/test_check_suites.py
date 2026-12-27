@@ -163,6 +163,10 @@ class RunTests(unittest.TestCase):
                 return texts.get(commit, "") if arguments[0] == "show" else "blob" if commit in schemes and arguments[2].endswith("/DemoTests.xcscheme") else ""
             return types.SimpleNamespace(values=cs.read_values(GOOD), git=git)
         self.assertEqual(cs.xcode_scheme(tree({"a": script, "b": script})), "DemoTests")
+        # The last line of packages/StoriesUI/Tests/run-tests.sh at f6902cd7.
+        copy = """exec xcodebuild test ${plugin_flags[@]+"${plugin_flags[@]}"} -workspace Telegram-Mac.xcworkspace -scheme DemoTests -destination 'platform=macOS,arch=arm64' "OTHER_LDFLAGS=\\$(inherited) ${flags[*]}" "$@"\n"""
+        self.assertEqual(cs.xcode_scheme(tree({"a": copy, "b": script})), "DemoTests")
+        self.assertIsNone(cs.xcode_scheme(tree({side: copy.replace("${flags[*]}", "-lother") for side in "ab"})))
         for texts, schemes in (({}, "ab"), ({"a": "swift test\n", "b": "swift test\n"}, "ab"), ({"a": script, "b": script}, ""), ({"a": script + "true\n", "b": script + "true\n"}, "ab")):
             self.assertIsNone(cs.xcode_scheme(tree(texts, schemes)))
         for texts in ({"a": script}, {"b": script}, {"a": script, "b": script.replace("DemoTests", "OtherTests")}):
