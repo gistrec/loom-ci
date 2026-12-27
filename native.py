@@ -9,6 +9,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -143,19 +144,23 @@ def build(root, level, log):
 
 
 def pack(root, level, target):
-    """Files that git does not track, without the intermediate objects."""
+    """Files that git does not track, without the intermediate objects. Those are deleted first: with them the disk of the runner was full (run 52162800569)."""
     folders = [".", IOS, *SWIFT_SUBMODULES, *LEVELS[level]["top"], *(f"{IOS}/{name}" for name in LEVELS[level]["ios"])]
     paths = set()
     for folder in folders:
         raw = subprocess.run(["git", "ls-files", "-o", "-z"], cwd=root / folder, check=True, capture_output=True).stdout
         paths.update(os.path.normpath(os.path.join(folder, os.fsdecode(name))) for name in raw.split(b"\0") if name)
-    paths = sorted(path for path in paths if not SCRATCH.search(path) and (not path.startswith(".build/") or "-generation/" in path))
+    kept = sorted(path for path in paths if not SCRATCH.search(path) and (not path.startswith(".build/") or "-generation/" in path))
+    for path in paths.difference(kept):
+        if ".git" not in path.split("/") and ((root / path).is_symlink() or (root / path).is_file()):
+            (root / path).unlink()
+    print(shutil.disk_usage(root).free >> 20, "MB free before packing", flush=True)
     target.parent.mkdir(exist_ok=True)
     with tarfile.open(target, "w") as archive:
-        for path in paths:
+        for path in kept:
             if os.path.lexists(root / path) and not ((root / path).is_dir() and not (root / path).is_symlink()):
                 archive.add(root / path, arcname=path, recursive=False)
-    print(len(paths), "files,", target.stat().st_size >> 20, "MB")
+    print(len(kept), "files,", target.stat().st_size >> 20, "MB")
 
 
 def build_flags(root):
