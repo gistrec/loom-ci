@@ -1,0 +1,10 @@
+shot a1-new
+shot a2-collage-menu
+shot a3-gallery-menu
+shot a4-dialog
+0x01200000  0 41   52   1100 740  2ba1b0351bc4 Telegram
+0x01a00003  0 43   44   1096 773  2ba1b0351bc4 
+shot a5-editor
+shot a6-editor
+0x01200000  0 41   52   1100 740  2ba1b0351bc4 Telegram
+exit 0
