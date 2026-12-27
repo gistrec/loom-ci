@@ -11,7 +11,7 @@ add() { click 435 706; click 505 704; give $1; sleep 6; } # Choose Files
 song() { click 621 705; give /tmp/send/tune.m4a; sleep 5; pic $1; click 743 707; sleep 1; }
 has() { ffprobe -v error -show_entries stream=codec_type "$1" | grep -q "codec_type=$2"; }
 save() { # save PICTURE FILE : the arrow in the corner, then the file is read
-  click 733 82; check "the story is drawn into a file" dialog 420; sleep 1.5; key ctrl+a; text $2; pic $1; key Return; check "the file dialog is closed" closed; sleep 3
+  click 733 82; check "the story is drawn into a file" dialog 900; sleep 1.5; key ctrl+a; text $2; pic $1; key Return; check "the file dialog is closed" closed; sleep 3
   check "the film has a picture" has $2 video; check "the film has sound" has $2 audio
   note "$(ffprobe -v error -show_entries stream=codec_type,width,height,duration,nb_frames -of compact $2 | tr '\n' ' ')"
   note "pictures $(ffmpeg -loglevel error -i $2 -map 0:v -f md5 - </dev/null), sound $(ffmpeg -loglevel error -i $2 -map 0:a -f md5 - </dev/null)"
