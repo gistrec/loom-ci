@@ -201,11 +201,12 @@ class RustTests(Case):
     def test_every_program_gets_the_library_in_rust(self):
         windows.rust_library()
         self.assertEqual((windows.TESTS, windows.FLAGS, windows.RUST), (["-t"], ["-f"], {}))
-        self.script('set -e\n[ ! -e build ]\nmkdir -p build "$CARGO_TARGET_DIR"\nprintf one > build/loom_bridge.lib\n')
+        self.script('set -e\n[ ! -e build ]\nmkdir -p build "$CARGO_TARGET_DIR"\nprintf "one rust_eh_personality two" > build/loom_bridge.lib\n')
         windows.rust_library()
         library = (self.work / "t/rust/app/build/loom_bridge.lib").resolve().as_posix()
         self.assertEqual(windows.TESTS, ["-t", *(flag for name in (library, "ntdll.lib", "userenv.lib", "ws2_32.lib", "dbghelp.lib") for flag in ("-Xlinker", name))])
-        self.assertEqual((windows.FLAGS[1:], windows.RUST["bytes"]), (windows.TESTS[1:], 3))
+        self.assertEqual((windows.FLAGS[1:], windows.RUST["bytes"]), (windows.TESTS[1:], 27))
+        self.assertEqual(pathlib.Path(library).read_text(), "one rust_eh_personal_lb two")
         self.assertEqual(os.environ["LOOM_RUST_LIBRARY"], library.rpartition("/")[0])
         self.assertFalse((self.work / "r").exists())
 

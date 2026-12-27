@@ -222,6 +222,8 @@ def rust_library():
     if code or not library.is_file():
         said = [line.strip() for line in text.splitlines() if line.strip()]
         raise SystemExit(f"check_windows: the library in Rust was not built, exit code {code}, so the packages can't be linked: {'; '.join([line for line in said if line.startswith('error')][:5] or said[-3:]) or 'the log is empty'}")
+    # The library of the engine has this function too, and a program that takes both does not link (run 52175483668). Upstream renames it in the same way in its build.sh of wallet-engine and speech-native.
+    library.write_bytes(library.read_bytes().replace(b"rust_eh_personality", b"rust_eh_personal_lb"))
     RUST.update(sha256=hashlib.sha256(library.read_bytes()).hexdigest(), bytes=library.stat().st_size)
     flags = [flag for name in (library.resolve().as_posix(), "ntdll.lib", "userenv.lib", "ws2_32.lib", "dbghelp.lib") for flag in ("-Xlinker", name)]
     # The plugin of Loom does not see on Windows that it stands inside the app, and looks for a library of its own (run 52169601003). Upstream names the folder in tools/test-linux-parsers too.
