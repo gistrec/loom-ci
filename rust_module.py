@@ -332,7 +332,7 @@ def check():
     for name, package in touched_crates(changed, metadata, rust, module["crate"]).items():
         commands = {
             "cargo fmt --check": ["cargo", "fmt", "-p", package, "--check"],
-            "cargo clippy --all-targets -- -D warnings": ["cargo", "clippy", "-p", package, "--all-targets", "--", "-D", "warnings"],
+            "cargo clippy --all-targets -- -D warnings": ["cargo", "clippy", "-p", package, "--no-deps", "--all-targets", "--", "-D", "warnings"],
             "cargo test --release": ["cargo", "test", "--release", "-p", package],
             "cargo test (debug, with overflow checks)": ["cargo", "test", "-p", package],
         }
