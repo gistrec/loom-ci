@@ -1,0 +1,785 @@
+{
+ "id": "one-gif-player-c83b5bbb app linux",
+ "run": 52102272087,
+ "ci_sha": "bfe4929f46bae139ecbd342b6f66776535e2d0b9",
+ "repo": "TelegramMessenger/telegram-macos",
+ "base": "9923ed7d14094b6ad8dd75c7ee24d2fbe3d4a33f",
+ "head": "c83b5bbbd7bced3bfb12da377912a7b75602872f",
+ "system": "linux",
+ "steps_file": "drivers/one-gif-player/walk.sh",
+ "steps_sha256": "c8c6ad4bfc12a1bbf1be6ae3a7afc99014b0444dbb902cbb0cdd130c0dabc34f",
+ "build_run": 52102272087,
+ "base_run": 52102272087,
+ "base_artifact": {
+  "id": 17977478451,
+  "name": "base-6d037ee2b7c4569a9d8bf70113236dfde9751a56",
+  "digest": "sha256:4b7b6685d3c8f4f62b6d7e3021f34dfc519ed0a18da9912a4ae6b499f7b1ae27"
+ },
+ "base_manifest_sha256": "c5af5a84e71e025d1aac42be82e3518ce54f6f1b2c2481faa5e9316ce9d04c6e",
+ "finished": true,
+ "errors": [],
+ "sides": {
+  "base": {
+   "commit": "9923ed7d14094b6ad8dd75c7ee24d2fbe3d4a33f",
+   "build_exit": 0,
+   "build_run": 52102272087,
+   "telegram_ios": "d97259c9d03100d284a1a1fe1da3428795872cfc",
+   "started": true,
+   "steps": [
+    {
+     "name": "Start the app with the sample account",
+     "ok": true
+    },
+    {
+     "name": "Open the chat with Alice Cooper",
+     "ok": true
+    },
+    {
+     "name": "Open the emoji panel and its GIF tab: both GIFs play",
+     "ok": true
+    },
+    {
+     "name": "The picture stays inside its cell",
+     "ok": true
+    },
+    {
+     "name": "Give another window the focus: the GIFs rest",
+     "ok": true
+    },
+    {
+     "name": "Give the focus back: the GIFs play again",
+     "ok": true
+    },
+    {
+     "name": "Take the focus away for two seconds only: the GIFs play again",
+     "ok": true
+    },
+    {
+     "name": "Open the GIF tab and take the focus away at once: the GIFs rest",
+     "ok": true
+    },
+    {
+     "name": "Go to the emoji tab and back at once",
+     "ok": true
+    },
+    {
+     "name": "Go to the emoji tab and back after eight seconds",
+     "ok": true
+    },
+    {
+     "name": "Close the panel and open it again at once",
+     "ok": true
+    },
+    {
+     "name": "Close the panel and open it again after eight seconds",
+     "ok": true
+    },
+    {
+     "name": "Close the panel while another window has the focus, and open it again within five seconds",
+     "ok": true
+    },
+    {
+     "name": "Close the panel while another window has the focus, and open it again after eight seconds",
+     "ok": true
+    },
+    {
+     "name": "Minimise the window for eight seconds and bring it back",
+     "ok": true
+    },
+    {
+     "name": "Make the window smaller, open the panel there, and make the window larger again",
+     "ok": true
+    },
+    {
+     "name": "Hold the mouse button on a GIF: the large preview plays",
+     "ok": true
+    },
+    {
+     "name": "Open the menu of a GIF",
+     "ok": true
+    },
+    {
+     "name": "Send a playing GIF: it flies into the chat",
+     "ok": true
+    },
+    {
+     "name": "Send a GIF right after its tab opened",
+     "ok": true
+    },
+    {
+     "name": "Open the GIFs of the profile",
+     "ok": true
+    },
+    {
+     "name": "Open the group Message Lab in a new account and wait until it is quiet",
+     "ok": true
+    },
+    {
+     "name": "Processor time at rest, round 1: the chat, and the window minimised",
+     "ok": true
+    },
+    {
+     "name": "Open the GIF tab for round 1",
+     "ok": true
+    },
+    {
+     "name": "Processor time at rest, round 1: the GIF tab",
+     "ok": true
+    },
+    {
+     "name": "Both GIFs still play after round 1, and the panel closes",
+     "ok": true
+    },
+    {
+     "name": "Processor time at rest, round 1: the panel closed",
+     "ok": true
+    },
+    {
+     "name": "Processor time at rest, round 2: the chat, and the window minimised",
+     "ok": true
+    },
+    {
+     "name": "Open the GIF tab for round 2",
+     "ok": true
+    },
+    {
+     "name": "Processor time at rest, round 2: the GIF tab",
+     "ok": true
+    },
+    {
+     "name": "Both GIFs still play after round 2, and the panel closes",
+     "ok": true
+    },
+    {
+     "name": "Processor time at rest, round 2: the panel closed",
+     "ok": true
+    },
+    {
+     "name": "The end",
+     "ok": true
+    }
+   ],
+   "pictures": [
+    "before-01-chat.jpg",
+    "before-02-tab-opens.jpg",
+    "before-03-gif-tab.jpg",
+    "before-04-no-focus.jpg",
+    "before-05-focus-again.jpg",
+    "before-05-opened-without-focus.jpg",
+    "before-06-tab-back.jpg",
+    "before-07-closed.jpg",
+    "before-08-reopened.jpg",
+    "before-09-reopens.jpg",
+    "before-09-closed-without-focus.jpg",
+    "before-09-reopened-without-focus.jpg",
+    "before-09-reopened-late-without-focus.jpg",
+    "before-10-restored.jpg",
+    "before-11-smaller.jpg",
+    "before-12-smaller-panel.jpg",
+    "before-13-larger.jpg",
+    "before-14-preview.jpg",
+    "before-15-preview-closed.jpg",
+    "before-15-preview.jpg",
+    "before-16-menu.jpg",
+    "before-17-flight.jpg",
+    "before-18-sent.jpg",
+    "before-19-flight-early.jpg",
+    "before-20-sent-early.jpg",
+    "before-21-profile.jpg",
+    "before-22-profile-gifs.jpg",
+    "before-23-quiet-chat.jpg",
+    "before-24-tab-round-1.jpg",
+    "before-24-tab-round-2.jpg",
+    "before-25-end.jpg"
+   ],
+   "rest": {
+    "open": [
+     {
+      "wall": 60.0,
+      "cpu": 3.31,
+      "processes": 8,
+      "counted": {
+       "Telegram.bin": 1,
+       "LottieRenderSer": 1,
+       "ImageDecodeServ": 1,
+       "DocumentFastSer": 1,
+       "DocumentService": 1,
+       "CodeHighlightSe": 1,
+       "MediaDecodeServ": 1,
+       "MediaDecodeStan": 1
+      },
+      "parts": {
+       "Telegram.bin": 3.3,
+       "LottieRenderSer": 0.0,
+       "ImageDecodeServ": 0.0,
+       "DocumentFastSer": 0.0,
+       "DocumentService": 0.0,
+       "CodeHighlightSe": 0.0,
+       "MediaDecodeServ": 0.0,
+       "MediaDecodeStan": 0.0
+      },
+      "unread": []
+     },
+     {
+      "wall": 60.0,
+      "cpu": 3.33,
+      "processes": 7,
+      "counted": {
+       "Telegram.bin": 1,
+       "LottieRenderSer": 1,
+       "DocumentFastSer": 1,
+       "DocumentService": 1,
+       "MediaDecodeServ": 1,
+       "MediaDecodeStan": 1,
+       "ImageDecodeServ": 1
+      },
+      "parts": {
+       "Telegram.bin": 3.33,
+       "LottieRenderSer": 0.0,
+       "DocumentFastSer": 0.0,
+       "DocumentService": 0.0,
+       "MediaDecodeServ": 0.0,
+       "MediaDecodeStan": 0.0,
+       "ImageDecodeServ": 0.0
+      },
+      "unread": []
+     }
+    ],
+    "minimised": [
+     {
+      "wall": 60.0,
+      "cpu": 0.11,
+      "processes": 6,
+      "counted": {
+       "Telegram.bin": 1,
+       "LottieRenderSer": 1,
+       "ImageDecodeServ": 1,
+       "DocumentFastSer": 1,
+       "DocumentService": 1,
+       "CodeHighlightSe": 1,
+       "MediaDecodeServ": 1,
+       "MediaDecodeStan": 1
+      },
+      "parts": {
+       "Telegram.bin": 0.1,
+       "LottieRenderSer": 0.0,
+       "ImageDecodeServ": 0.0,
+       "DocumentFastSer": 0.0,
+       "DocumentService": 0.0,
+       "CodeHighlightSe": 0.0,
+       "MediaDecodeServ": 0.0,
+       "MediaDecodeStan": 0.0
+      },
+      "unread": []
+     },
+     {
+      "wall": 60.0,
+      "cpu": 0.1,
+      "processes": 6,
+      "counted": {
+       "Telegram.bin": 1,
+       "LottieRenderSer": 1,
+       "DocumentFastSer": 1,
+       "DocumentService": 1,
+       "MediaDecodeServ": 1,
+       "MediaDecodeStan": 1,
+       "ImageDecodeServ": 1
+      },
+      "parts": {
+       "Telegram.bin": 0.09,
+       "LottieRenderSer": 0.0,
+       "DocumentFastSer": 0.0,
+       "DocumentService": 0.0,
+       "MediaDecodeServ": 0.0,
+       "MediaDecodeStan": 0.0,
+       "ImageDecodeServ": 0.0
+      },
+      "unread": []
+     }
+    ],
+    "gif-tab": [
+     {
+      "wall": 60.0,
+      "cpu": 101.19,
+      "processes": 7,
+      "counted": {
+       "Telegram.bin": 1,
+       "LottieRenderSer": 1,
+       "DocumentFastSer": 1,
+       "DocumentService": 1,
+       "MediaDecodeServ": 1,
+       "MediaDecodeStan": 1,
+       "ImageDecodeServ": 1
+      },
+      "parts": {
+       "Telegram.bin": 98.66,
+       "LottieRenderSer": 0.0,
+       "DocumentFastSer": 0.0,
+       "DocumentService": 0.0,
+       "MediaDecodeServ": 2.54,
+       "MediaDecodeStan": 0.0,
+       "ImageDecodeServ": 0.0
+      },
+      "unread": []
+     },
+     {
+      "wall": 60.0,
+      "cpu": 102.59,
+      "processes": 7,
+      "counted": {
+       "Telegram.bin": 1,
+       "LottieRenderSer": 1,
+       "DocumentFastSer": 1,
+       "DocumentService": 1,
+       "MediaDecodeServ": 1,
+       "MediaDecodeStan": 1,
+       "ImageDecodeServ": 1
+      },
+      "parts": {
+       "Telegram.bin": 99.97,
+       "LottieRenderSer": 0.0,
+       "DocumentFastSer": 0.0,
+       "DocumentService": 0.0,
+       "MediaDecodeServ": 2.62,
+       "MediaDecodeStan": 0.0,
+       "ImageDecodeServ": 0.0
+      },
+      "unread": []
+     }
+    ],
+    "panel-closed": [
+     {
+      "wall": 60.0,
+      "cpu": 3.31,
+      "processes": 7,
+      "counted": {
+       "Telegram.bin": 1,
+       "LottieRenderSer": 1,
+       "DocumentFastSer": 1,
+       "DocumentService": 1,
+       "MediaDecodeServ": 1,
+       "MediaDecodeStan": 1,
+       "ImageDecodeServ": 1
+      },
+      "parts": {
+       "Telegram.bin": 3.31,
+       "LottieRenderSer": 0.0,
+       "DocumentFastSer": 0.0,
+       "DocumentService": 0.0,
+       "MediaDecodeServ": 0.0,
+       "MediaDecodeStan": 0.0,
+       "ImageDecodeServ": 0.0
+      },
+      "unread": []
+     },
+     {
+      "wall": 60.0,
+      "cpu": 3.36,
+      "processes": 7,
+      "counted": {
+       "Telegram.bin": 1,
+       "LottieRenderSer": 1,
+       "DocumentFastSer": 1,
+       "DocumentService": 1,
+       "MediaDecodeServ": 1,
+       "MediaDecodeStan": 1,
+       "ImageDecodeServ": 1
+      },
+      "parts": {
+       "Telegram.bin": 3.36,
+       "LottieRenderSer": 0.0,
+       "DocumentFastSer": 0.0,
+       "DocumentService": 0.0,
+       "MediaDecodeServ": 0.0,
+       "MediaDecodeStan": 0.0,
+       "ImageDecodeServ": 0.0
+      },
+      "unread": []
+     }
+    ]
+   },
+   "outlived": []
+  },
+  "head": {
+   "commit": "c83b5bbbd7bced3bfb12da377912a7b75602872f",
+   "build_exit": 0,
+   "build_run": 52102272087,
+   "telegram_ios": "d97259c9d03100d284a1a1fe1da3428795872cfc",
+   "started": true,
+   "steps": [
+    {
+     "name": "Start the app with the sample account",
+     "ok": true
+    },
+    {
+     "name": "Open the chat with Alice Cooper",
+     "ok": true
+    },
+    {
+     "name": "Open the emoji panel and its GIF tab: both GIFs play",
+     "ok": true
+    },
+    {
+     "name": "The picture stays inside its cell",
+     "ok": true
+    },
+    {
+     "name": "Give another window the focus: the GIFs rest",
+     "ok": true
+    },
+    {
+     "name": "Give the focus back: the GIFs play again",
+     "ok": true
+    },
+    {
+     "name": "Take the focus away for two seconds only: the GIFs play again",
+     "ok": true
+    },
+    {
+     "name": "Open the GIF tab and take the focus away at once: the GIFs rest",
+     "ok": true
+    },
+    {
+     "name": "Go to the emoji tab and back at once",
+     "ok": true
+    },
+    {
+     "name": "Go to the emoji tab and back after eight seconds",
+     "ok": true
+    },
+    {
+     "name": "Close the panel and open it again at once",
+     "ok": true
+    },
+    {
+     "name": "Close the panel and open it again after eight seconds",
+     "ok": true
+    },
+    {
+     "name": "Close the panel while another window has the focus, and open it again within five seconds",
+     "ok": true
+    },
+    {
+     "name": "Close the panel while another window has the focus, and open it again after eight seconds",
+     "ok": true
+    },
+    {
+     "name": "Minimise the window for eight seconds and bring it back",
+     "ok": true
+    },
+    {
+     "name": "Make the window smaller, open the panel there, and make the window larger again",
+     "ok": true
+    },
+    {
+     "name": "Hold the mouse button on a GIF: the large preview plays",
+     "ok": true
+    },
+    {
+     "name": "Open the menu of a GIF",
+     "ok": true
+    },
+    {
+     "name": "Send a playing GIF: it flies into the chat",
+     "ok": true
+    },
+    {
+     "name": "Send a GIF right after its tab opened",
+     "ok": true
+    },
+    {
+     "name": "Open the GIFs of the profile",
+     "ok": true
+    },
+    {
+     "name": "Open the group Message Lab in a new account and wait until it is quiet",
+     "ok": true
+    },
+    {
+     "name": "Processor time at rest, round 1: the chat, and the window minimised",
+     "ok": true
+    },
+    {
+     "name": "Open the GIF tab for round 1",
+     "ok": true
+    },
+    {
+     "name": "Processor time at rest, round 1: the GIF tab",
+     "ok": true
+    },
+    {
+     "name": "Both GIFs still play after round 1, and the panel closes",
+     "ok": true
+    },
+    {
+     "name": "Processor time at rest, round 1: the panel closed",
+     "ok": true
+    },
+    {
+     "name": "Processor time at rest, round 2: the chat, and the window minimised",
+     "ok": true
+    },
+    {
+     "name": "Open the GIF tab for round 2",
+     "ok": true
+    },
+    {
+     "name": "Processor time at rest, round 2: the GIF tab",
+     "ok": true
+    },
+    {
+     "name": "Both GIFs still play after round 2, and the panel closes",
+     "ok": true
+    },
+    {
+     "name": "Processor time at rest, round 2: the panel closed",
+     "ok": true
+    },
+    {
+     "name": "The end",
+     "ok": true
+    }
+   ],
+   "pictures": [
+    "after-01-chat.jpg",
+    "after-02-tab-opens.jpg",
+    "after-03-gif-tab.jpg",
+    "after-04-no-focus.jpg",
+    "after-05-focus-again.jpg",
+    "after-05-opened-without-focus.jpg",
+    "after-06-tab-back.jpg",
+    "after-07-closed.jpg",
+    "after-08-reopened.jpg",
+    "after-09-reopens.jpg",
+    "after-09-closed-without-focus.jpg",
+    "after-09-reopened-without-focus.jpg",
+    "after-09-reopened-late-without-focus.jpg",
+    "after-10-restored.jpg",
+    "after-11-smaller.jpg",
+    "after-12-smaller-panel.jpg",
+    "after-13-larger.jpg",
+    "after-14-preview.jpg",
+    "after-15-preview-closed.jpg",
+    "after-15-preview.jpg",
+    "after-16-menu.jpg",
+    "after-17-flight.jpg",
+    "after-18-sent.jpg",
+    "after-19-flight-early.jpg",
+    "after-20-sent-early.jpg",
+    "after-21-profile.jpg",
+    "after-22-profile-gifs.jpg",
+    "after-23-quiet-chat.jpg",
+    "after-24-tab-round-1.jpg",
+    "after-24-tab-round-2.jpg",
+    "after-25-end.jpg"
+   ],
+   "rest": {
+    "open": [
+     {
+      "wall": 60.0,
+      "cpu": 3.31,
+      "processes": 8,
+      "counted": {
+       "Telegram.bin": 1,
+       "LottieRenderSer": 1,
+       "ImageDecodeServ": 1,
+       "DocumentFastSer": 1,
+       "DocumentService": 1,
+       "CodeHighlightSe": 1,
+       "MediaDecodeServ": 1,
+       "MediaDecodeStan": 1
+      },
+      "parts": {
+       "Telegram.bin": 3.31,
+       "LottieRenderSer": 0.0,
+       "ImageDecodeServ": 0.0,
+       "DocumentFastSer": 0.0,
+       "DocumentService": 0.0,
+       "CodeHighlightSe": 0.0,
+       "MediaDecodeServ": 0.0,
+       "MediaDecodeStan": 0.0
+      },
+      "unread": []
+     },
+     {
+      "wall": 60.0,
+      "cpu": 3.32,
+      "processes": 7,
+      "counted": {
+       "Telegram.bin": 1,
+       "LottieRenderSer": 1,
+       "DocumentFastSer": 1,
+       "DocumentService": 1,
+       "MediaDecodeServ": 1,
+       "MediaDecodeStan": 1,
+       "ImageDecodeServ": 1
+      },
+      "parts": {
+       "Telegram.bin": 3.31,
+       "LottieRenderSer": 0.0,
+       "DocumentFastSer": 0.0,
+       "DocumentService": 0.0,
+       "MediaDecodeServ": 0.0,
+       "MediaDecodeStan": 0.0,
+       "ImageDecodeServ": 0.0
+      },
+      "unread": []
+     }
+    ],
+    "minimised": [
+     {
+      "wall": 60.0,
+      "cpu": 0.1,
+      "processes": 6,
+      "counted": {
+       "Telegram.bin": 1,
+       "LottieRenderSer": 1,
+       "ImageDecodeServ": 1,
+       "DocumentFastSer": 1,
+       "DocumentService": 1,
+       "CodeHighlightSe": 1,
+       "MediaDecodeServ": 1,
+       "MediaDecodeStan": 1
+      },
+      "parts": {
+       "Telegram.bin": 0.09,
+       "LottieRenderSer": 0.0,
+       "ImageDecodeServ": 0.0,
+       "DocumentFastSer": 0.0,
+       "DocumentService": 0.0,
+       "CodeHighlightSe": 0.0,
+       "MediaDecodeServ": 0.0,
+       "MediaDecodeStan": 0.0
+      },
+      "unread": []
+     },
+     {
+      "wall": 60.0,
+      "cpu": 0.1,
+      "processes": 6,
+      "counted": {
+       "Telegram.bin": 1,
+       "LottieRenderSer": 1,
+       "DocumentFastSer": 1,
+       "DocumentService": 1,
+       "MediaDecodeServ": 1,
+       "MediaDecodeStan": 1,
+       "ImageDecodeServ": 1
+      },
+      "parts": {
+       "Telegram.bin": 0.1,
+       "LottieRenderSer": 0.0,
+       "DocumentFastSer": 0.0,
+       "DocumentService": 0.0,
+       "MediaDecodeServ": 0.0,
+       "MediaDecodeStan": 0.0,
+       "ImageDecodeServ": 0.0
+      },
+      "unread": []
+     }
+    ],
+    "gif-tab": [
+     {
+      "wall": 60.0,
+      "cpu": 103.46,
+      "processes": 7,
+      "counted": {
+       "Telegram.bin": 1,
+       "LottieRenderSer": 1,
+       "DocumentFastSer": 1,
+       "DocumentService": 1,
+       "MediaDecodeServ": 1,
+       "MediaDecodeStan": 1,
+       "ImageDecodeServ": 1
+      },
+      "parts": {
+       "Telegram.bin": 100.82,
+       "LottieRenderSer": 0.0,
+       "DocumentFastSer": 0.0,
+       "DocumentService": 0.0,
+       "MediaDecodeServ": 2.63,
+       "MediaDecodeStan": 0.0,
+       "ImageDecodeServ": 0.0
+      },
+      "unread": []
+     },
+     {
+      "wall": 60.0,
+      "cpu": 101.59,
+      "processes": 7,
+      "counted": {
+       "Telegram.bin": 1,
+       "LottieRenderSer": 1,
+       "DocumentFastSer": 1,
+       "DocumentService": 1,
+       "MediaDecodeServ": 1,
+       "MediaDecodeStan": 1,
+       "ImageDecodeServ": 1
+      },
+      "parts": {
+       "Telegram.bin": 99.02,
+       "LottieRenderSer": 0.0,
+       "DocumentFastSer": 0.0,
+       "DocumentService": 0.0,
+       "MediaDecodeServ": 2.56,
+       "MediaDecodeStan": 0.0,
+       "ImageDecodeServ": 0.0
+      },
+      "unread": []
+     }
+    ],
+    "panel-closed": [
+     {
+      "wall": 60.0,
+      "cpu": 3.32,
+      "processes": 7,
+      "counted": {
+       "Telegram.bin": 1,
+       "LottieRenderSer": 1,
+       "DocumentFastSer": 1,
+       "DocumentService": 1,
+       "MediaDecodeServ": 1,
+       "MediaDecodeStan": 1,
+       "ImageDecodeServ": 1
+      },
+      "parts": {
+       "Telegram.bin": 3.32,
+       "LottieRenderSer": 0.0,
+       "DocumentFastSer": 0.0,
+       "DocumentService": 0.0,
+       "MediaDecodeServ": 0.0,
+       "MediaDecodeStan": 0.0,
+       "ImageDecodeServ": 0.0
+      },
+      "unread": []
+     },
+     {
+      "wall": 60.0,
+      "cpu": 3.33,
+      "processes": 7,
+      "counted": {
+       "Telegram.bin": 1,
+       "LottieRenderSer": 1,
+       "DocumentFastSer": 1,
+       "DocumentService": 1,
+       "MediaDecodeServ": 1,
+       "MediaDecodeStan": 1,
+       "ImageDecodeServ": 1
+      },
+      "parts": {
+       "Telegram.bin": 3.32,
+       "LottieRenderSer": 0.0,
+       "DocumentFastSer": 0.0,
+       "DocumentService": 0.0,
+       "MediaDecodeServ": 0.0,
+       "MediaDecodeStan": 0.0,
+       "ImageDecodeServ": 0.0
+      },
+      "unread": []
+     }
+    ]
+   },
+   "outlived": []
+  }
+ }
+}
