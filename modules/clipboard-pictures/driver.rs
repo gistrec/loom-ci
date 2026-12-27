@@ -19,7 +19,7 @@ impl Module for Driver {
     fn run(input: &Input) -> Result<Option<Output>, String> {
         let [kind, first, second] = input.numbers[..] else { return Err("three numbers".into()) };
         Ok(if kind == 0 {
-            Bitmap::new(&input.bytes, first as usize).map(|bitmap| Output::Picture {
+            Bitmap::new(&input.bytes, first as usize + 1).map(|bitmap| Output::Picture {
                 width: bitmap.width,
                 height: bitmap.height,
                 pixels: bitmap.premultiplied_rgba(),
