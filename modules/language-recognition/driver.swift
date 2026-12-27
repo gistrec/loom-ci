@@ -29,7 +29,7 @@ enum Driver: Module {
         var task: Int, maximum: Int, texts: [String]
     }
 
-    static func input(_ name: String, _ task: Int, _ maximum: Int = 4, _ texts: [String]) -> Input {
+    static func input(_ name: String, _ task: Int, most maximum: Int = 4, _ texts: [String]) -> Input {
         Input(name, [task, maximum], Array(texts.joined(separator: "\0").utf8))
     }
 
@@ -39,7 +39,7 @@ enum Driver: Module {
                 for task in 0 ..< 3 { put(.ordinary, input("\(samples[index].language) \(letters)", task, [text(index, letters)])) }
             }
         }
-        for maximum in [-1, 0, 1, 2, 100] { put(.extreme, input("maximum \(maximum)", 1, maximum, ["Internet problem"])) }
+        for maximum in [-1, 0, 1, 2, 100] { put(.extreme, input("maximum \(maximum)", 1, most: maximum, ["Internet problem"])) }
         for part in ["a", "-", "a.", "A1.", "@", "!б?a", "e\u{301}"] {
             for task in 0 ..< 3 { put(.extreme, input("16,000 of \(part)", task, [String(repeating: part, count: 16_000 / part.count)])) }
         }
