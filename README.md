@@ -76,3 +76,14 @@ The run is red when an answer differs, Rust panics or dies, a rule for the crate
 - The machines are shared. Compare Swift and Rust of one run, not times of two runs.
 - It does not check whether the inputs reach every branch of the module, or whether the recorded test of the crate can fail. Break the crate on purpose for that.
 - It does not count the Swift lines of a request.
+- Memory comes in pages of the whole process. For a module that needs only kilobytes, such as `qr-writer`, the column says nothing: count the heap apart.
+- 64 bits of digest stand for the bytes. The bytes themselves are not kept.
+
+### Trials
+
+| Run | Module | Result |
+|---|---|---|
+| [52033668080](https://github.com/gistrec/loom-ci/actions/runs/52033668080) | `clipboard-pictures`, landed as telegram-macos#4654 | green on both systems, 205,721 inputs on each, no difference |
+| [52034251229](https://github.com/gistrec/loom-ci/actions/runs/52034251229) | `qr-writer`, landed as telegram-macos#4642 | green on both systems, 104,248 inputs on each, no difference |
+| [52033671913](https://github.com/gistrec/loom-ci/actions/runs/52033671913) | `clipboard-pictures` without a crate | green, Swift alone |
+| [52033675855](https://github.com/gistrec/loom-ci/actions/runs/52033675855) | `clipboard-pictures`, a limit one too high on purpose | red, 10 of 5,721 and 83 of 20,000 answers differ |
