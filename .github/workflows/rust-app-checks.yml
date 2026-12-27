@@ -7,7 +7,7 @@ permissions:
   contents: read
 env:
   BASE: 976e675367214dbda7af3dcc255b0d96b43fa0d9
-  HEAD: ba16bf05d56a832b329f34f89b1ba68b9d8f5f52
+  HEAD: c761d2b37ac54ff1e6faeec525fcbe96141228e1
   CRATE: telegram-drawn-effects
   TESTS: drawn_effects
 jobs:
