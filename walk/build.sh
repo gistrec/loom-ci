@@ -42,6 +42,7 @@ make() (
   cd source
   python3 -u -B packages/TelegramHost/build.py --engine "$engine"
   TELEGRAM_ENGINE=$engine python3 -u -B tools/package-app/package.py --configuration debug --tree packages/TelegramHost "$out/Telegram"
+  nm -n --defined-only packages/TelegramHost/.build/debug/Telegram | zstd -q -o "$out/names.zst"
   rm -rf "$out/Telegram" "$out/Telegram-symbols"
 )
 
