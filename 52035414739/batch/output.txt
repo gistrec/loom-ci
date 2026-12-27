@@ -1,0 +1,18 @@
+shot d1-song
+dialog after 67
+shot d2-dialog
+0x01200000  0 41   52   1100 740  7a2e8da35837 Telegram
+0x01a0109e  0 43   44   1096 773  7a2e8da35837 
+shot d2-saved
+0x01200000  0 41   52   1100 740  7a2e8da35837 Telegram
+ls: cannot access '/tmp/one.mp4': No such file or directory
+/tmp/one.mp4: No such file or directory
+[in#0 @ 0x55936609ad80] Error opening input: No such file or directory
+Error opening input file /tmp/one.mp4.
+Error opening input files: No such file or directory
+d41d8cd98f00b204e9800998ecf8427e  -
+[in#0 @ 0x557b62cabd80] Error opening input: No such file or directory
+Error opening input file /tmp/one.mp4.
+Error opening input files: No such file or directory
+shot d3-escape
+exit 0
