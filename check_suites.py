@@ -161,6 +161,26 @@ def xcode_result(listed, text, code):
     return {**result, "passed": sorted(set(result["passed"]) - failed), "skipped": sorted(set(result["skipped"]) - failed), "failed": sorted(failed)}
 
 
+TRIES = 4
+
+
+def undeclared(tree, build):
+    """The imports at which a build stopped because a manifest does not name their module, when that is its only fault and no side differs there.
+
+    Then it is luck whether the module is compiled in time, and the same build goes on from where it stopped. packages/TelegramUtils has such an import since 1b08655c."""
+    found = {}
+    for line in cp.build_errors(build):
+        match = re.search(r"(?:^|/source/)(packages/([^/:]+)/[^:]+):\d+:\d+: error: (?:Unable to resolve module dependency:|no such module) '(\w+)'", line)
+        if match:
+            found[match[1]] = match[3], f"packages/{match[2]}/Package.swift"
+        elif not re.match(r"error: Clang dependency scanning failure:", line):
+            return []
+    paths = [*found, *(manifest for _, manifest in found.values())]
+    if not found or tree.git("diff", "--name-only", tree.values["base"], tree.values["head"], "--", *paths).strip():
+        return []
+    return sorted(f"{path}: {module}" for path, (module, _) in found.items())
+
+
 def xcode_suite(tree, label, scheme):
     """What cp.run_suite gives, by upstream's own script: every test target in a call and with an exit code of its own."""
     place, package = pathlib.Path(f"build-{label}").resolve(), tree.values["package"]
@@ -180,9 +200,17 @@ def xcode_suite(tree, label, scheme):
         return code, build, built, text
 
     for name in suite["declared"]:
-        code, build, built, text = tests(name)
-        if not built:
-            return {**suite, "build_exit": code or 1, "build_errors": cp.build_errors(build)}
+        for _ in range(TRIES):
+            code, build, built, text = tests(name)
+            if built:
+                break
+            missing = [] if code == cp.TIMED_OUT else undeclared(tree, build)
+            if not missing:
+                return {**suite, "build_exit": code or 1, "build_errors": cp.build_errors(build)}
+            print(f"check: the build of the {label} goes on after {'; '.join(missing)}, which the manifest does not name on either side", flush=True)
+            suite.setdefault("went_on", []).append(missing)
+        else:
+            raise SystemExit(f"check: the build of the {label} stopped {TRIES} times at a module that the manifest does not name on either side: {'; '.join(missing)}")
         said[name] = text, code
     listing = tree.out / f"{label}-list.json"
     check.run(["xcodebuild", "test-without-building", "-workspace", "Telegram-Mac.xcworkspace", "-scheme", scheme, "-destination", "platform=macOS,arch=arm64", "-derivedDataPath", str(place), "-disableAutomaticPackageResolution",

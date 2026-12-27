@@ -169,7 +169,7 @@ class RunTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "in different ways"):
                 cs.xcode_scheme(tree(texts))
 
-    def xcode(self, *answers, listed=("T/A/one()", "T/A/two()", "U/B/one()"), declared=("T", "U")):
+    def xcode(self, *answers, listed=("T/A/one()", "T/A/two()", "U/B/one()"), declared=("T", "U"), changed=()):
         """The suite of a package with two test targets. Each answer is the exit code and the log of one call of the script."""
         root, answers, calls = self.out / "tree", iter(answers), []
         (root / cs.SCHEMES).mkdir(parents=True, exist_ok=True)
@@ -182,7 +182,7 @@ class RunTests(unittest.TestCase):
         def run(command, **options):
             pathlib.Path(command[-1]).write_text(json.dumps({"errors": [], "values": [{"enabledTests": [{"identifier": name} for name in listed], "disabledTests": []}]}))
         with mock.patch.object(cp, "timed", timed), mock.patch.object(cs.check, "run", run), mock.patch.object(cp, "dumped", lambda *_: {"targets": [{"type": "test", "name": name} for name in declared] + [{"type": "regular", "name": "K"}]}):
-            suite = cs.xcode_suite(types.SimpleNamespace(root=root, out=self.out, package=root / "packages/Demo", values=cs.read_values(GOOD)), "head", "S")
+            suite = cs.xcode_suite(types.SimpleNamespace(root=root, out=self.out, package=root / "packages/Demo", values=cs.read_values(GOOD), git=lambda *arguments: "\n".join(set(changed) & set(arguments))), "head", "S")
         self.assertIsNone(next(answers, None))
         return suite, calls, (root / cs.SCHEMES / "S.xcscheme").read_text()
 
@@ -224,6 +224,24 @@ class RunTests(unittest.TestCase):
         for rows in ([("T.A one", ""), ("T.A one", "passed"), ("T.A two", "passed")], [("T.A one", ""), ("T.A two", "passed"), ("T.A one", "passed")]):
             suite, _, _ = self.xcode((0, self.said(*rows)), (0, u), (0, self.said(*rows)))
             self.assertEqual((suite["targets"]["T"]["passed"], suite["targets"]["T"]["failed"]), (["A.two"], ["A.one"]))
+
+    def test_a_build_goes_on_after_an_import_that_nobody_declared(self):
+        # From run 52033532848.
+        place, manifest = "packages/TelegramUtils/Tests/UITestSupport/TestWindow.swift", "packages/TelegramUtils/Package.swift"
+        stop = (f"error: Clang dependency scanning failure:  (in target 'UITestSupport' from project 'TelegramUtils')\n/w/source/{place}:2:8: error: Unable to resolve module dependency: 'LoomAppKit' (in target 'UITestSupport' from project 'TelegramUtils')\n"
+                "** TEST BUILD FAILED **\n")
+        good = (0, self.said(("T.A one", "passed"), ("T.A two", "passed")))
+        one = {"listed": ("T/A/one()", "T/A/two()"), "declared": ("T",)}
+        suite, calls, _ = self.xcode((65, stop), (65, stop), good, **one)
+        self.assertEqual((suite["build_exit"], suite["went_on"], suite["targets"]["T"]["passed"], len(calls)), (0, [[f"{place}: LoomAppKit"]] * 2, ["A.one", "A.two"], 3))
+        self.assertNotIn("went_on", self.xcode(good, **one)[0])
+        with self.assertRaisesRegex(SystemExit, "stopped 4 times .*LoomAppKit"):
+            self.xcode(*[(65, stop)] * 4, **one)
+        # Ours to answer for: a side changes the file or its manifest, or there is another error, or no place at all.
+        for changed, text in (([place], stop), ([manifest], stop), ([], stop + ERROR + "\n"), ([], stop.splitlines()[0]), ([], "")):
+            suite, calls, _ = self.xcode((65, text), changed=changed, **one)
+            self.assertEqual((suite["build_exit"], suite["targets"], len(calls)), (65, {}, 1))
+        self.assertEqual(self.xcode((cp.TIMED_OUT, stop), **one)[0]["build_exit"], cp.TIMED_OUT)
 
     def test_a_suite_of_xcode_that_nobody_can_judge(self):
         t, u = self.said(("T.A one", "passed"), ("T.A two", "passed")), self.said(("U.B one", "passed"))
