@@ -1,0 +1,51 @@
+{
+  "crate": "drawn-effects",
+  "targets": [
+    {
+      "name": "Measure",
+      "files": [
+        {
+          "path": "packages/Loom/Sources/LoomCore/Graphics.swift",
+          "before": "import Foundation",
+          "keep": [
+            [
+              "^public final class LoomColorSpace",
+              "^public final class LoomPixelImage"
+            ],
+            [
+              "^public final class LoomPixelImage",
+              "^#endif"
+            ]
+          ]
+        },
+        {
+          "path": "packages/SharedCore/Sources/LoomSignalBridge/Portable/MatrixRain.swift",
+          "before": {
+            "old": "import Foundation",
+            "new": "import Foundation\nimport TelegramRust"
+          },
+          "keep": [
+            [
+              "^final class MatrixRain",
+              null
+            ]
+          ]
+        },
+        {
+          "path": "packages/SharedCore/Sources/LoomSignalBridge/Portable/LockdownPainter.swift",
+          "before": {
+            "old": "import Foundation",
+            "new": "import Foundation\nimport TelegramRust"
+          },
+          "after": "}",
+          "keep": [
+            [
+              "^final class LockdownPainter",
+              "^    func mask"
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}
