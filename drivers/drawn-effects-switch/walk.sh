@@ -96,51 +96,19 @@ sleep 1; button 06-back
 step "Drag the button to its end: Lockdown Mode is off"
 film 07-end $((left - 20)) $((top - 60)) $((wide + 40)) $((high + 100)) 5 drag $((left + 23)) $row $((left + wide + 10)) $row
 sleep 2; look 08-off; check "the dialog is gone" gone "Turn Off*"
-# The offers of Telegram Premium come from the server, and without one the page around the features stays empty in the sample account.
-# So a debug build reads this small page in its place. It asks for the page about uploads as the real one does after a click on its row.
+# The offers of Telegram Premium and the order of its features come from the server, and without them the page stays empty in the sample account.
+# A debug build reads its pages from this folder first. Here it finds its own page of Telegram Premium with one offer and two features filled in.
 page=/tmp/pages/packages/PremiumUI/Sources/PremiumUI/Loom; mkdir -p $page
-cat > $page/premium.boarding.loom <<'L'
-meta presentation = "modal"
-meta header = false
-meta width = 380
-meta height = 530
-meta fixedHeight = 523
-meta single = true
-requires account
-
-import ui
-
-state hostStyle = [:]
-state focus = ""
-state openInitialFeature = false
-state feature = nil
-
-on request(args) {
-    try { await ui.request(args) } catch _ {}
-}
-
-on appear() {
-    emit("request", ["openFeature", "more_upload", 1, false])
-    after(0.5) { emit("show") }
-}
-
-on show() { feature = ["kind": "ok"] }
-
-on featureBack() {
-    feature = nil
-    emit("request", ["closeFeature"])
-}
-
-ZStack(alignment: .topLeading) {
-    ColorFill(color: "background") {}.fillWidth().fillHeight()
-    if feature != nil {
-        Media("premiumBoarding:page", state: feature).fillWidth().fillHeight().id("page").accessibility(role: "none")
-    }
-}.fillWidth().fillHeight()
-L
-step "Open the page of Telegram Premium about uploads"
-export TG_LOOM_SOURCE_ROOT=/tmp/pages; WARM=12 start a --open premium.boarding; sleep 2; look 09-uploads
+find /app -name 'premium.boarding*' -exec ls -la {} +
+own=$(find /app -name premium.boarding.loom | head -1)
+sed -e 's|data.periods ?? \[\]|data.periods ?? [["months": 12, "amount": 3499, "currency": "USD"]]|' \
+    -e 's|filter(data.perkOrder, |filter(data.perkOrder ?? [["id": "double_limits", "business": false], ["id": "more_upload", "business": false]], |' "$own" > $page/premium.boarding.loom
+diff "$own" $page/premium.boarding.loom
+step "Open the page of Telegram Premium"
+export TG_LOOM_SOURCE_ROOT=/tmp/pages; WARM=12 start a --open premium.boarding; sleep 2; look 09-premium
+step "Open the page about uploads"
+go "Unlimited Cloud Storage*|Increased Upload Size*|4 GB*|Upload*"; sleep 4; look 10-uploads
 check "the symbols fall" moves "the page" 400 150 380 340 8 0.2
-film 10-uploads 400 130 380 540 3 sleep 3
+film 11-uploads 400 130 380 540 3 sleep 3
 step "Go on without the accessibility bus"
-names off; at 1250 790; sleep 3; pic 11-end
+names off; at 1250 790; sleep 3; pic 12-end; cat /tmp/app.log | tail -20
