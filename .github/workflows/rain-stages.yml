@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  CRATE_SHA: 82105087a5f2c91a2502ebcedb9a999333344376
+  CRATE_SHA: e3a6fc226357fd10fdc33842b9a2515dc1f7b884
 jobs:
   stages:
     runs-on: ubuntu-latest
