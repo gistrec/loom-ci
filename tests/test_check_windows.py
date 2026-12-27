@@ -181,6 +181,10 @@ class RustTests(Case):
             patcher = patch.object(windows, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
+        patcher = patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop("LOOM_RUST_LIBRARY", None)
 
     def script(self, text):
         """A commit with this rust/app/build.sh, checked out with CRLF."""
@@ -202,6 +206,7 @@ class RustTests(Case):
         library = (self.work / "t/rust/app/build/loom_bridge.lib").resolve().as_posix()
         self.assertEqual(windows.TESTS, ["-t", *(flag for name in (library, "ntdll.lib", "userenv.lib", "ws2_32.lib", "dbghelp.lib") for flag in ("-Xlinker", name))])
         self.assertEqual((windows.FLAGS[1:], windows.RUST["bytes"]), (windows.TESTS[1:], 3))
+        self.assertEqual(os.environ["LOOM_RUST_LIBRARY"], library.rpartition("/")[0])
         self.assertFalse((self.work / "r").exists())
 
     def test_a_library_in_rust_that_does_not_build_ends_the_run(self):
@@ -210,6 +215,7 @@ class RustTests(Case):
             with self.assertRaisesRegex(SystemExit, words):
                 windows.rust_library()
         self.assertEqual((windows.TESTS, windows.RUST), (["-t"], {}))
+        self.assertNotIn("LOOM_RUST_LIBRARY", os.environ)
 
 
 class FailedTwiceTests(Case):

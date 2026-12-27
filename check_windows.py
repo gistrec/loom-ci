@@ -224,6 +224,8 @@ def rust_library():
         raise SystemExit(f"check_windows: the library in Rust was not built, exit code {code}, so the packages can't be linked: {'; '.join([line for line in said if line.startswith('error')][:5] or said[-3:]) or 'the log is empty'}")
     RUST.update(sha256=hashlib.sha256(library.read_bytes()).hexdigest(), bytes=library.stat().st_size)
     flags = [flag for name in (library.resolve().as_posix(), "ntdll.lib", "userenv.lib", "ws2_32.lib", "dbghelp.lib") for flag in ("-Xlinker", name)]
+    # The plugin of Loom does not see on Windows that it stands inside the app, and looks for a library of its own (run 52169601003). Upstream names the folder in tools/test-linux-parsers too.
+    os.environ["LOOM_RUST_LIBRARY"] = library.resolve().parent.as_posix()
     TESTS.extend(flags)
     FLAGS.extend(flags)
 
