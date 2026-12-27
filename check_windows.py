@@ -210,9 +210,11 @@ def rust_library():
     app, built = ROOT / "rust/app", W / "r"
     if not (app / "build.sh").is_file():
         return
-    # Git may have checked the script out with CRLF, and bash can't read that.
-    script = app / "build.sh"
-    script.write_bytes(script.read_bytes().replace(b"\r\n", b"\n"))
+    # Bash can't read a script with CRLF, and rust/encodings does not compile when its tables have it (run 52162797098).
+    for repository in (ROOT, ROOT / "packages/Loom"):
+        if (repository / "rust").is_dir():
+            shutil.rmtree(repository / "rust")
+            run(["git", "-c", "core.autocrlf=false", "checkout", "--quiet", "HEAD", "--", "rust"], repository)
     log = OUT / "rust.log"
     code, text = execute([shutil.which("bash") or "bash", "build.sh"], log, 2400, cwd=app, env={**os.environ, "CARGO_TARGET_DIR": built.resolve().as_posix()})
     shutil.rmtree(built, ignore_errors=True)

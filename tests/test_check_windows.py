@@ -183,13 +183,21 @@ class RustTests(Case):
             self.addCleanup(patcher.stop)
 
     def script(self, text):
-        (self.work / "t/rust/app").mkdir(parents=True, exist_ok=True)
-        (self.work / "t/rust/app/build.sh").write_bytes(text.replace("\n", "\r\n").encode())
+        """A commit with this rust/app/build.sh, checked out with CRLF."""
+        git = lambda *words: subprocess.run(["git", "-C", str(self.work / "t"), "-c", "user.name=a", "-c", "user.email=a@b", "-c", "commit.gpgsign=false", *words], check=True, capture_output=True)
+        path = self.work / "t/rust/app/build.sh"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        git("init", "-q")
+        git("add", "-A")
+        git("commit", "-q", "-m", "a")
+        path.write_bytes(text.replace("\n", "\r\n").encode())
+        (path.parent / "build").mkdir(exist_ok=True)
 
     def test_every_program_gets_the_library_in_rust(self):
         windows.rust_library()
         self.assertEqual((windows.TESTS, windows.FLAGS, windows.RUST), (["-t"], ["-f"], {}))
-        self.script('set -e\nmkdir -p build "$CARGO_TARGET_DIR"\nprintf one > build/loom_bridge.lib\n')
+        self.script('set -e\n[ ! -e build ]\nmkdir -p build "$CARGO_TARGET_DIR"\nprintf one > build/loom_bridge.lib\n')
         windows.rust_library()
         library = (self.work / "t/rust/app/build/loom_bridge.lib").resolve().as_posix()
         self.assertEqual(windows.TESTS, ["-t", *(flag for name in (library, "ntdll.lib", "userenv.lib", "ws2_32.lib", "dbghelp.lib") for flag in ("-Xlinker", name))])
