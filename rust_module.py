@@ -1,0 +1,584 @@
+"""Measure a module of telegram-macos in Swift, record its answers, and hold a Rust crate against it.
+
+Steps: fetch, build, check, compare, measure, report. Each writes out/<step>.json, and only `report` fails on what the others found.
+`systems` compares the recorded answers of Linux and the Mac.
+"""
+import json
+import os
+import pathlib
+import platform
+import re
+import shutil
+import statistics
+import struct
+import subprocess
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+WORK = HERE / "work"
+OUT = HERE / "out"
+SOURCES = ("TelegramMessenger/telegram-macos", "gistrec/telegram-macos")
+SHA = re.compile(r"[0-9a-f]{40}")
+LINUX = sys.platform == "linux"
+KINDS = ("ordinary", "extreme", "random", "damaged")
+RECORDED_RANDOM, RECORDED_SEED = 2000, 1
+CASES_PER_LINE = 64
+SAMPLES, LEAST_NANOSECONDS = 5, 20_000_000
+MOST_CRASHES = 50
+SHOWN = 20
+SMALL_INPUTS = 20 << 20
+TOKENS = re.compile(
+    r"""(?P<comment>//[^\n]*|/\*.*?(?:\*/|\Z))
+    |\b(?:b|c)?r(?P<hashes>\#*)".*?"(?P=hashes)
+    |(?:\b[bc])?"(?:\\.|[^"\\])*"
+    |(?:\bb)?'(?:\\(?:u\{[^}]*\}|x..|.)|[^\\'])'
+    |'\w+""", re.S | re.X)
+FORBID = re.compile(r"#!\[forbid\([^)]*\bunsafe_code\b[^)]*\)\]")
+
+
+def run(command, cwd=None, env=None, shown=False):
+    """The output of a command that has to succeed."""
+    done = subprocess.run([str(part) for part in command], cwd=cwd, env=env, text=True, errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if done.returncode or shown:
+        print(f"$ {' '.join(map(str, command))}\n{done.stdout[-12000:]}", flush=True)
+    if done.returncode:
+        raise SystemExit(f"rust-module: exit {done.returncode}")
+    return done.stdout
+
+
+def inputs():
+    values = {name: os.environ.get(name, "") for name in ("BASE_SHA", "MODULE", "CRATE_SHA", "RANDOM", "SEED", "PAIRS")}
+    if not SHA.fullmatch(values["BASE_SHA"]) or values["CRATE_SHA"] and not SHA.fullmatch(values["CRATE_SHA"]):
+        raise SystemExit("rust-module: base and crate are full commit hashes")
+    if not re.fullmatch(r"[\w-]+", values["MODULE"]) or not (HERE / "modules" / values["MODULE"] / "module.json").is_file():
+        raise SystemExit("rust-module: no such folder in modules/")
+    if not all(re.fullmatch(r"\d{1,9}", values[name]) for name in ("RANDOM", "SEED", "PAIRS")) or int(values["PAIRS"]) < 1:
+        raise SystemExit("rust-module: random, seed and pairs are numbers")
+    return values
+
+
+def module_of(values):
+    folder = HERE / "modules" / values["MODULE"]
+    module = json.loads((folder / "module.json").read_text())
+    if module["targets"][-1]["name"] != "Measure":
+        raise SystemExit("rust-module: the last target has to be Measure, the driver goes there")
+    return folder, module
+
+
+def save(name, value):
+    OUT.mkdir(exist_ok=True)
+    (OUT / f"{name}.json").write_text(json.dumps(value, indent=1))
+
+
+def saved(name):
+    path = OUT / f"{name}.json"
+    return json.loads(path.read_text()) if path.is_file() else None
+
+
+# Swift sources
+
+
+def cut(text, keep):
+    """The lines that sed would print: one pattern keeps every line with it, two keep the first range without its last line, null as the second goes to the end."""
+    lines, result = text.splitlines(), []
+    for rule in keep:
+        places = [index for index, line in enumerate(lines) if re.search(rule[0], line)]
+        if not places:
+            raise SystemExit(f"rust-module: no line has {rule[0]!r}")
+        if len(rule) == 1:
+            result += [lines[index] for index in places]
+            continue
+        end = len(lines)
+        if rule[1] is not None:
+            end = next((index for index in range(places[0] + 1, end) if re.search(rule[1], lines[index])), None)
+            if end is None:
+                raise SystemExit(f"rust-module: no line after {rule[0]!r} has {rule[1]!r}")
+        result += lines[places[0]:end]
+    return "\n".join(result) + "\n"
+
+
+def paths_of(module):
+    files = [file for target in module["targets"] for file in target["files"]]
+    return [file if isinstance(file, str) else file["path"] for file in files] + module.get("also", [])
+
+
+def fetch_tree(sha, folder, paths):
+    folder.mkdir(parents=True)
+    git = lambda *arguments: run(["git", *arguments], cwd=folder)
+    git("init", "--quiet")
+    git("sparse-checkout", "set", "--no-cone", *[f"/{path}" for path in paths])
+    for index, repo in enumerate(SOURCES):
+        git("remote", "add", f"source{index}", f"https://github.com/{repo}.git")
+        if subprocess.run(["git", "fetch", "--quiet", "--depth", "1", "--filter=blob:none", f"source{index}", sha], cwd=folder).returncode == 0:
+            break
+    else:
+        raise SystemExit(f"rust-module: {sha} is in none of {', '.join(SOURCES)}")
+    git("checkout", "--quiet", "--force", "--detach", sha)
+    if git("rev-parse", "HEAD").strip() != sha:
+        raise SystemExit(f"rust-module: {sha} did not resolve to itself")
+
+
+def write_package(folder, module, tree, package):
+    earlier, targets, lines = [], [], 0
+    for target in module["targets"]:
+        name = target["name"]
+        place = package / "Sources" / name
+        place.mkdir(parents=True)
+        for number, file in enumerate(target["files"]):
+            rule = {"path": file} if isinstance(file, str) else file
+            source = tree / rule["path"]
+            found = sorted(source.rglob("*.swift")) if source.is_dir() else [source]
+            if not found or not all(path.is_file() for path in found):
+                raise SystemExit(f"rust-module: {rule['path']} has no Swift files at the base. A link to a file outside needs its target in \"also\"")
+            for path in found:
+                text = path.read_text()
+                if "keep" in rule:
+                    text = cut(text, rule["keep"])
+                lines += len(text.splitlines())
+                text = "".join(part + "\n" for part in (rule.get("before"), text, rule.get("after")) if part)
+                (place / f"{number}-{'-'.join(path.relative_to(source).parts) if source.is_dir() else path.name}").write_text(text)
+        kind = "target"
+        if name == "Measure":
+            kind = "executableTarget"
+            for path in folder.glob("*.swift"):
+                shutil.copyfile(path, place / path.name)
+            shutil.copyfile(HERE / "harness" / "Harness.swift", place / "Harness.swift")
+            (place / "main.swift").write_text("harness(Driver.self)\n")
+        flags = json.dumps(target.get("flags", []))
+        targets.append(f'.{kind}(name: "{name}", dependencies: {json.dumps(earlier)}, swiftSettings: [.unsafeFlags({flags})])')
+        earlier.append(name)
+    (package / "Package.swift").write_text(
+        "// swift-tools-version:6.0\nimport PackageDescription\n"
+        f'let package = Package(name: "Measure", platforms: [.macOS(.v15)], targets: [{", ".join(targets)}], swiftLanguageModes: [.v5])\n')
+    return lines
+
+
+def fetch():
+    values = inputs()
+    folder, module = module_of(values)
+    paths = paths_of(module)
+    fetch_tree(values["BASE_SHA"], WORK / "base", paths)
+    result = {"swift_lines": write_package(folder, module, WORK / "base", WORK / "swift")}
+    if values["CRATE_SHA"]:
+        fetch_tree(values["CRATE_SHA"], WORK / "crate", ["rust", *paths])
+        manifest = WORK / "crate" / "rust" / module["crate"] / "Cargo.toml"
+        name = re.search(r'^name = "([\w-]+)"', manifest.read_text(), re.M).group(1)
+        rust = WORK / "rust"
+        (rust / "src").mkdir(parents=True)
+        shutil.copyfile(HERE / "harness" / "main.rs", rust / "src" / "main.rs")
+        shutil.copyfile(folder / "driver.rs", rust / "src" / "driver.rs")
+        (rust / "Cargo.toml").write_text(
+            '[package]\nname = "measure"\nversion = "0.0.0"\nedition = "2024"\n\n[workspace]\n\n'
+            f'[dependencies]\n{name} = {{ path = "{manifest.parent}" }}\n\n'
+            '[profile.checked]\ninherits = "release"\noverflow-checks = true\ndebug-assertions = true\n')
+        result["package"] = name
+    save("fetch", result)
+
+
+def swift_program():
+    return WORK / "swift" / ".build" / "release" / "Measure"
+
+
+def rust_program(profile="release"):
+    return WORK / "rust" / "target" / profile / "measure"
+
+
+def build():
+    values = inputs()
+    print(run(["swift", "build", "-c", "release", "--product", "Measure"], cwd=WORK / "swift")[-3000:])
+    if values["CRATE_SHA"]:
+        for profile in ("release", "checked"):
+            run(["cargo", "build", "--offline", "--profile", profile], cwd=WORK / "rust", shown=True)
+
+
+# Rules for the crate
+
+
+def code_and_comments(text):
+    """The Rust code with empty strings in place of its strings, and the lines with a comment."""
+    comments = []
+
+    def replaced(match):
+        if match["comment"]:
+            comments.append(text.count("\n", 0, match.start()) + 1)
+            return " "
+        return match[0] if re.fullmatch(r"'\w+", match[0]) else '""'
+
+    return TOKENS.sub(replaced, text), comments
+
+
+def broken_rules(crate, metadata):
+    problems = []
+    library = crate / "src" / "lib.rs"
+    if not library.is_file() or not FORBID.search(code_and_comments(library.read_text())[0]):
+        problems.append("src/lib.rs has no #![forbid(unsafe_code)]")
+    for path in sorted(crate.rglob("*.rs")):
+        code, comments = code_and_comments(path.read_text())
+        name = path.relative_to(crate)
+        problems += [f"{name}:{line} has a comment" for line in comments]
+        if re.search(r"\bunsafe\b", code):
+            problems.append(f"{name} has unsafe code")
+    packages = {package["id"]: package for package in metadata["packages"]}
+    nodes = {node["id"]: node["dependencies"] for node in metadata["resolve"]["nodes"]}
+    waiting = [key for key, package in packages.items() if pathlib.Path(package["manifest_path"]).parent == crate]
+    seen = set()
+    while waiting:
+        key = waiting.pop()
+        if key in seen:
+            continue
+        seen.add(key)
+        waiting += nodes[key]
+        package = packages[key]
+        if package["source"] is not None:
+            problems.append(f"{package['name']} is an outside package")
+        for target in package["targets"]:
+            if {"custom-build", "proc-macro"} & set(target["kind"]):
+                problems.append(f"{package['name']} has a {target['kind'][0]}")
+    return problems
+
+
+def attempt(name, command, cwd, env=None):
+    done = subprocess.run(command, cwd=cwd, env={**os.environ, **(env or {})}, text=True, errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    print(f"== {name}: exit {done.returncode}\n{done.stdout[-6000:]}", flush=True)
+    result = {"name": name, "passed": done.returncode == 0}
+    counts = re.findall(r"^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored", done.stdout, re.M)
+    if counts:
+        passed, failed, ignored = (sum(map(int, column)) for column in zip(*counts))
+        result["text"] = f"{passed} passed, {failed} failed, {ignored} ignored"
+    return result
+
+
+def check():
+    values = inputs()
+    folder, module = module_of(values)
+    if not values["CRATE_SHA"]:
+        return
+    tree = WORK / "crate"
+    rust, crate, name = tree / "rust", tree / "rust" / module["crate"], saved("fetch")["package"]
+    done = subprocess.run(["cargo", "metadata", "--format-version", "1", "--locked", "--offline"], cwd=rust, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if done.returncode:
+        problems = [f"cargo metadata --locked --offline fails: {done.stderr.strip()[-500:]}"]
+    else:
+        problems = broken_rules(crate, json.loads(done.stdout))
+    package = ["--locked", "--offline", "-p", name]
+    steps = [
+        attempt("cargo fmt --check", ["cargo", "fmt", "-p", name, "--check"], rust),
+        attempt("cargo clippy --all-targets -- -D warnings", ["cargo", "clippy", *package, "--all-targets", "--", "-D", "warnings"], rust),
+        attempt("cargo test --release", ["cargo", "test", "--release", *package], rust),
+        attempt("cargo test (debug, with overflow checks)", ["cargo", "test", *package], rust),
+    ]
+    recorder = folder / "recorder"
+    if recorder.is_dir():
+        for path in recorder.iterdir():
+            shutil.copy(path, tree / path.name)
+        steps.append(attempt("the Swift program from the request writes the recorded file again", ["sh", "run.sh"], tree))
+    lines = {part: sum(len(path.read_text().splitlines()) for path in (crate / part).rglob("*.rs")) for part in ("src", "tests", "examples")}
+    save("check", {"problems": problems, "steps": steps, "lines": lines})
+
+
+# Answers
+
+
+def corpus(path):
+    """The inputs of a file that Harness.swift wrote: name, numbers, bytes."""
+    with open(path, "rb") as file:
+        number = lambda: struct.unpack("<q", file.read(8))[0]
+        while head := file.read(8):
+            name = file.read(struct.unpack("<q", head)[0]).decode()
+            yield name, [number() for _ in range(number())], file.read(number())
+
+
+def names_of(path):
+    return [name for name, _, _ in corpus(path)]
+
+
+def answers_of(program, path, count):
+    """One row for each input: digest, outcome, microseconds. A process that dies gives X for that input, and the next one goes on behind it."""
+    rows, crashes = [], []
+    while len(rows) < count:
+        done = subprocess.run([program, "answer", path, str(len(rows))], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=3600)
+        for line in done.stdout.splitlines():
+            digest, outcome, time = line.split()
+            rows.append((digest, outcome, int(time)))
+        if done.returncode == 0:
+            break
+        crashes.append(f"input {len(rows)}: exit {done.returncode} {done.stderr.strip()[-300:]}")
+        rows.append(("0", "X", 0))
+        if len(crashes) == MOST_CRASHES:
+            raise SystemExit(f"rust-module: {program.name} died {MOST_CRASHES} times\n" + "\n".join(crashes))
+    if len(rows) != count:
+        raise SystemExit(f"rust-module: {len(rows)} answers for {count} inputs")
+    return rows, crashes
+
+
+def folded(digests):
+    state = 0xCBF29CE484222325
+    for digest in digests:
+        state = (state ^ int(digest, 16)) * 0x9E3779B97F4A7C15 & 0xFFFFFFFFFFFFFFFF
+        state ^= state >> 32
+    return f"{state:016x}"
+
+
+def recorded_lines(names, rows):
+    """Up to 64 inputs of one name in a line: name, place of the first among those of its name, outcome of each, and one digest of all their answers."""
+    groups, lines = {}, []
+    for name, row in zip(names, rows):
+        groups.setdefault(name, []).append(row)
+    for name, group in groups.items():
+        for start in range(0, len(group), CASES_PER_LINE):
+            part = group[start:start + CASES_PER_LINE]
+            lines.append(f"{name} {start} {''.join(row[1] for row in part)} {folded(row[0] for row in part)}")
+    return lines
+
+
+def compared(names, swift, rust):
+    """Inputs with other answers. Where Swift ends the process there is no answer to compare, but Rust has to give one."""
+    different, without = [], 0
+    for index, (theirs, ours) in enumerate(zip(swift, rust)):
+        if ours[1] in "PX":
+            different.append(index)
+        elif theirs[1] == "X":
+            without += 1
+        elif theirs[:2] != ours[:2]:
+            different.append(index)
+    return different, without
+
+
+def summary(names, rows):
+    result = {kind: {"inputs": 0, "accepted": 0} for kind in KINDS}
+    for name, row in zip(names, rows):
+        kind = result[name.split("/")[0]]
+        kind["inputs"] += 1
+        kind["accepted"] += row[1] == "+"
+    slowest = max(range(len(rows)), key=lambda index: rows[index][2])
+    return {"kinds": result, "slowest": {"name": names[slowest], "index": slowest, "microseconds": rows[slowest][2]}}
+
+
+def compare():
+    values = inputs()
+    WORK.joinpath("inputs").mkdir(exist_ok=True)
+    OUT.mkdir(exist_ok=True)
+    result = {}
+    sets = {"recorded": (RECORDED_RANDOM, RECORDED_SEED, "fixed"), "random": (values["RANDOM"], values["SEED"], "only")}
+    for name, (count, seed, fixed) in sets.items():
+        if name == "random" and int(count) == 0:
+            continue
+        path = WORK / "inputs" / f"{name}.bin"
+        run([swift_program(), "make", path, count, seed, fixed])
+        names = names_of(path)
+        swift, crashes = answers_of(swift_program(), path, len(names))
+        entry = result[name] = {"inputs": len(names), "seed": int(seed), "swift": summary(names, swift), "swift_crashes": crashes}
+        if name == "recorded":
+            entry["repeats"] = [row[:2] for row in answers_of(swift_program(), path, len(names))[0]] == [row[:2] for row in swift]
+            lines = recorded_lines(names, swift)
+            (OUT / "answers.txt").write_text("\n".join(lines) + "\n")
+            if path.stat().st_size <= SMALL_INPUTS:
+                shutil.copyfile(path, OUT / "inputs.bin")
+        if values["CRATE_SHA"]:
+            entry["rust"] = {}
+            for profile in ("release", "checked"):
+                rust, crashes = answers_of(rust_program(profile), path, len(names))
+                different, without = compared(names, swift, rust)
+                entry["rust"][profile] = {**summary(names, rust), "different": len(different), "without_answer_of_swift": without, "crashes": crashes,
+                                          "first": [{"index": index, "name": names[index], "swift": swift[index][:2], "rust": rust[index][:2]} for index in different[:SHOWN]]}
+                wanted = set(different[:SHOWN])
+                for index, (title, numbers, data) in enumerate(corpus(path) if wanted else ()):
+                    if index in wanted and len(data) < SMALL_INPUTS:
+                        folder = OUT / "different"
+                        folder.mkdir(exist_ok=True)
+                        (folder / f"{name}-{index}.bin").write_bytes(data)
+                        (folder / f"{name}-{index}.txt").write_text(f"{title} {numbers}\n")
+        save("compare", result)
+        print(json.dumps(entry, indent=1), flush=True)
+
+
+# Times
+
+
+def timed(program, path, cores):
+    """One new process. Milliseconds of processor time and from start to finish for each sample."""
+    pin = (lambda: os.sched_setaffinity(0, cores)) if cores else None
+    done = subprocess.run([program, "time", path, str(SAMPLES), str(LEAST_NANOSECONDS)], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, preexec_fn=pin)
+    if done.returncode:
+        raise SystemExit(f"rust-module: {program.name} exited {done.returncode} on {path.name}\n{done.stderr[-2000:]}")
+    lines = [line.split() for line in done.stdout.splitlines()]
+    samples = [[int(value) / int(line[1]) / 1e6 for value in line[2:]] for line in lines if line[0] == "sample"]
+    return lines[0][1:], [sample[1] for sample in samples], [sample[0] for sample in samples]
+
+
+def peak_of(program, path, calls):
+    """The peak of one new process in MiB. On Linux it is counted from the moment the input is ready."""
+    command = [str(program), "peak", str(path), str(calls)]
+    if LINUX:
+        return int(run(command).split()[1]) / 1024
+    return int(re.search(r"(\d+)\s+maximum resident set size", run(["/usr/bin/time", "-l", *command])).group(1)) / (1 << 20)
+
+
+def spread(values):
+    return {"median": statistics.median(values), "least": min(values), "worst": max(values)}
+
+
+def times_faster(swift, rust):
+    """The middle of all samples against each other, and the range over the pairs of runs."""
+    pairs = [statistics.median(old) / statistics.median(new) for old, new in zip(swift, rust)]
+    return {"median": statistics.median(sum(swift, [])) / statistics.median(sum(rust, [])), "least": min(pairs), "worst": max(pairs)}
+
+
+def measure():
+    values = inputs()
+    folder = WORK / "large"
+    folder.mkdir()
+    run([swift_program(), "large", folder])
+    programs = {"swift": swift_program(), **({"rust": rust_program()} if values["CRATE_SHA"] else {})}
+    modes = {"one": {max(os.sched_getaffinity(0))}, "all": None} if LINUX else {"all": None}
+    rows = []
+    for path in sorted(folder.iterdir()):
+        name = names_of(path)[0].split("/", 1)[1]
+        row = {"name": name, "bytes": path.stat().st_size, "answers": {}}
+        for mode, cores in modes.items():
+            samples = {side: {"cpu": [], "wall": []} for side in programs}
+            for pair in range(int(values["PAIRS"])):
+                for side in sorted(programs, reverse=pair % 2 == 0):
+                    answer, cpu, wall = timed(programs[side], path, cores)
+                    if row["answers"].setdefault(side, answer) != answer:
+                        raise SystemExit(f"rust-module: {side} gave two answers for {name}")
+                    samples[side]["cpu"].append(cpu)
+                    samples[side]["wall"].append(wall)
+            row[mode] = {side: {clock: spread(sum(runs, [])) for clock, runs in clocks.items()} for side, clocks in samples.items()}
+            if "rust" in programs:
+                row[mode]["faster"] = {clock: times_faster(samples["swift"][clock], samples["rust"][clock]) for clock in ("cpu", "wall")}
+            row[mode]["samples"] = samples
+        row["peak"] = {side: {str(calls): statistics.median(peak_of(program, path, calls) for _ in range(3)) for calls in (0, 1)} for side, program in programs.items()}
+        rows.append(row)
+        print(name, json.dumps({key: value for key, value in row.items() if key == "peak" or key == "answers"}), flush=True)
+        save("measure", {"machine": machine(), "pairs": int(values["PAIRS"]), "samples": SAMPLES, "rows": rows})
+
+
+def machine():
+    if LINUX:
+        model = re.search(r"model name\s*:\s*(.*)", pathlib.Path("/proc/cpuinfo").read_text())
+        name = f"{model.group(1) if model else platform.machine()}, {os.cpu_count()} processors, {platform.freedesktop_os_release()['PRETTY_NAME']}"
+    else:
+        name = f"{run(['sysctl', '-n', 'machdep.cpu.brand_string']).strip()}, {os.cpu_count()} processors, macOS {platform.mac_ver()[0]}"
+    swift = re.search(r"Swift version (\S+)", run(["swift", "--version"])).group(1)
+    return f"{name}, Swift {swift}, Rust {run(['rustc', '--version']).split()[1]}"
+
+
+# Report
+
+
+def number(value):
+    return f"{value:,.0f}" if value >= 100 else f"{value:.3g}"
+
+
+def duration(value):
+    scale, unit = (1, "ms") if value["median"] >= 0.1 else (1000, "µs")
+    return f"{number(value['median'] * scale)} ({number(value['least'] * scale)}–{number(value['worst'] * scale)}) {unit}"
+
+
+def faster(value):
+    return f"**{value['median']:.1f}x** ({value['least']:.1f}–{value['worst']:.1f})"
+
+
+def table(rows, has_rust):
+    """One table: time on one core, time with all of them, memory."""
+    has_one = "one" in rows[0]
+    columns = ([("one core, processor time", "one", "cpu")] if has_one else [("processor time", "all", "cpu")]) + [("all cores, start to finish", "all", "wall")]
+    head = ["Input"]
+    for title, _, _ in columns:
+        head += [f"Swift, {title}"] + (["Rust", "Faster"] if has_rust else [])
+    head += ["Peak memory, Swift"] + (["Rust"] if has_rust else [])
+    lines = [head, ["---"] * len(head)]
+    for row in rows:
+        line = [row["name"]]
+        for _, mode, clock in columns:
+            line.append(duration(row[mode]["swift"][clock]))
+            if has_rust:
+                line += [duration(row[mode]["rust"][clock]), faster(row[mode]["faster"][clock])]
+        for side in ("swift", "rust") if has_rust else ("swift",):
+            peak = row["peak"][side]
+            line.append(f"{number(peak['1'])} MiB (+{number(max(0, peak['1'] - peak['0']))})")
+        lines.append(line)
+    return "\n".join(f"| {' | '.join(line)} |" for line in lines)
+
+
+def problems_of(values, checked, answers, measured):
+    problems = []
+    if values["CRATE_SHA"]:
+        if checked is None:
+            problems.append("the rules for the crate were not checked")
+        else:
+            problems += checked["problems"] + [f"failed: {step['name']}" for step in checked["steps"] if not step["passed"]]
+    if answers is None or "recorded" not in answers:
+        problems.append("the answers were not recorded")
+    for name, entry in (answers or {}).items():
+        if not entry.get("repeats", True):
+            problems.append("Swift gives other answers when it is asked again")
+        for kind, count in entry["swift"]["kinds"].items():
+            if name == "recorded" and count["inputs"] == 0:
+                problems.append(f"no {kind} inputs")
+            if kind == "random" and count["inputs"] and count["accepted"] == 0:
+                problems.append(f"{name}: Swift refuses every random input, so they prove nothing")
+        if values["CRATE_SHA"] and set(entry.get("rust", {})) != {"release", "checked"}:
+            problems.append(f"{name}: not compared with Rust")
+        problems += [f"{name}, {profile}: {rust['different']} answers differ" for profile, rust in entry.get("rust", {}).items() if rust["different"]]
+    if measured is None or not measured["rows"]:
+        problems.append("nothing was measured")
+    else:
+        problems += [f"other answers for {row['name']}" for row in measured["rows"] if len(set(map(tuple, row["answers"].values()))) > 1]
+    return problems
+
+
+def report():
+    values = inputs()
+    fetched, checked, answers, measured = saved("fetch"), saved("check"), saved("compare"), saved("measure")
+    problems = problems_of(values, checked, answers, measured)
+    text = [f"# {values['MODULE']}: {'FAILED' if problems else 'passed'}", "", f"Swift from `{values['BASE_SHA']}`" + (f", crate from `{values['CRATE_SHA']}`" if values["CRATE_SHA"] else ", no crate")]
+    if fetched:
+        text[-1] += f", {fetched['swift_lines']:,} lines of Swift"
+    text += ["", *[f"- {problem}" for problem in problems[:100]]]
+    if measured:
+        text += ["", "## Speed and memory", "", table(measured["rows"], bool(values["CRATE_SHA"])), "",
+                 f"{measured['machine']}. {measured['pairs']} pairs of new processes in turns, {measured['samples']} samples each. Times are the median with the least and the worst, "
+                 "\"Faster\" is the ratio of the medians with its range over the pairs. Memory is the peak of the process with the input, in brackets what one call adds."]
+    if answers:
+        text += ["", "## Answers", "", "| Set | Inputs | Accepted by Swift: " + ", ".join(KINDS) + " | Swift ends the process | Slowest, Swift | Different, Release | Different, overflow checks | Slowest, Rust |", "|---|---|---|---|---|---|---|---|"]
+        for name, entry in answers.items():
+            kinds = ", ".join(f"{entry['swift']['kinds'][kind]['accepted']:,} of {entry['swift']['kinds'][kind]['inputs']:,}" for kind in KINDS)
+            rust = entry.get("rust", {})
+            slowest = lambda side: f"{side['slowest']['microseconds'] / 1000:,.1f} ms"
+            cells = [f"{name}, seed {entry['seed']}", f"{entry['inputs']:,}", kinds, str(len(entry["swift_crashes"])), slowest(entry["swift"])]
+            cells += [str(rust[profile]["different"]) if profile in rust else "–" for profile in ("release", "checked")]
+            cells.append(slowest(rust["release"]) if "release" in rust else "–")
+            text.append(f"| {' | '.join(cells)} |")
+        if (OUT / "answers.txt").is_file():
+            text += ["", f"The recorded answers are in `answers.txt`, {(OUT / 'answers.txt').stat().st_size:,} bytes."]
+    if checked:
+        lines = checked["lines"]
+        text += ["", "## Crate", "", f"{lines['src']:,} lines in src, {lines['tests']:,} in tests, {lines['examples']:,} in examples.", ""]
+        text.append(f"- {'yes' if not checked['problems'] else 'NO'}: `#![forbid(unsafe_code)]`, no unsafe, no comments, no outside packages, no build script")
+        text += [f"- {'yes' if step['passed'] else 'NO'}: {step['name']}" + (f" ({step['text']})" if "text" in step else "") for step in checked["steps"]]
+    text = "\n".join(text) + "\n"
+    OUT.mkdir(exist_ok=True)
+    (OUT / "report.md").write_text(text)
+    if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary_path, "a") as file:
+            file.write(text)
+    print(text)
+    if problems:
+        raise SystemExit("rust-module: failed")
+
+
+def systems():
+    """The recorded answers of the two systems. The inputs come from the same program, so their places agree."""
+    linux, mac = ((HERE / "results" / f"rust-module-{name}" / "answers.txt").read_text().splitlines() for name in ("linux", "mac"))
+    different = [(theirs, ours) for theirs, ours in zip(linux, mac) if theirs != ours]
+    print(f"{len(linux)} lines on Linux, {len(mac)} on the Mac, {len(different)} differ")
+    for theirs, ours in different[:SHOWN]:
+        print(f"Linux {theirs}\nMac   {ours}")
+    if different or len(linux) != len(mac):
+        raise SystemExit("rust-module: Swift answers differently on the two systems")
+
+
+if __name__ == "__main__":
+    {step.__name__: step for step in (fetch, build, check, compare, measure, report, systems)}[sys.argv[1]]()

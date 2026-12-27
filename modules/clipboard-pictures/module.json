@@ -1,0 +1,22 @@
+{
+  "crate": "clipboard-pictures",
+  "targets": [
+    {
+      "name": "Measure",
+      "files": [
+        {
+          "path": "packages/PlatformServices/Sources/PlatformWindows/WindowsClipboardFormat.swift",
+          "before": "import Foundation\npublic enum WindowsClipboardCodec {",
+          "keep": [
+            ["static let maxPayloadBytes"],
+            ["static let maxImage"],
+            ["static let dibHeaderBytes"],
+            ["static func dibPixelByteCount", "^    static func isAllowedClipboardFilePath"],
+            ["private struct ChannelMask", "^    private static func appendValidatedPath"],
+            ["private static func premultiply", null]
+          ]
+        }
+      ]
+    }
+  ]
+}

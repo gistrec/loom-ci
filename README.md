@@ -32,3 +32,47 @@ gh workflow run check.yml -R gistrec/loom-ci -f id=NAME -f repo=gistrec/telegram
 - **telegram-ios:** upstream pins a commit that is not public. `native.py` tries it first and then uses the public branch `loom-macos-pin`. `result.json` names the commit used in `telegram_ios`. A package that needs a newer TelegramCore API than that branch has does not compile here.
 - **Libraries:** upstream's `scripts/configure_frameworks.sh` builds them, cut down to the level, from the base commit. They are cached by their inputs before any code of the tested commit runs. After an upstream change the latest older cache of the level is restored and upstream's own stamps rebuild what changed. A commit that changes the inputs is refused.
 - **Xcode 27:** `scripts/xcode27.sh apply` runs after every checkout, as upstream documents. The build uses `--build-system native`, because the default one refuses packages that link Colors or BoundedMemory both directly and through SharedCore.
+
+## Moving a module of telegram-macos to Rust
+
+`rust-module.yml` measures a module in Swift, records its answers and holds a Rust crate against it. It is for [telegram-macos#4493](https://github.com/TelegramMessenger/telegram-macos/issues/4493) and needs neither the app nor its libraries.
+
+```sh
+gh workflow run rust-module.yml -R gistrec/loom-ci --ref rust-module -f id=NAME -f base=SHA -f module=clipboard-pictures -f crate=SHA
+gh run download RUN -R gistrec/loom-ci -n rust-module-linux -D result
+```
+
+| Input | Meaning |
+|---|---|
+| `base` | Commit of telegram-macos with the Swift code, from upstream or my fork |
+| `module` | Folder in `modules/` |
+| `crate` | Commit with `rust/<crate>`. Empty: only Swift is measured and recorded, for the numbers that come before the port |
+| `mac` | Runs everything on a hosted Mac too and compares the answers of Swift on both systems |
+| `random`, `seed` | How many more random and damaged inputs both versions get, and their seed |
+| `pairs` | Pairs of new processes for each time |
+
+The run is red when an answer differs, Rust panics or dies, a rule for the crate is broken, a test fails, or something was not measured. It is never red because of the speed: read the table.
+
+### A module
+
+`modules/<name>/` has:
+
+- `module.json`: `crate` is the folder in `rust/`. `targets` are Swift modules, built in this order, each can import the ones before it. The last one is `Measure`, and the driver is compiled into it, so files listed there can stay `internal`. A file is a path (a folder takes every Swift file in it) or an object with `path`, `keep`, `before` and `after`. `keep` cuts lines out like `sed`: `["x"]` every line with `x`, `["x", "y"]` from the first `x` to the line before `y`, `["x", null]` to the end. `flags` go to the compiler. `also` lists more paths to fetch, for example the target of a link.
+- `driver.swift`: `enum Driver: Module`, see `harness/Harness.swift`. `fixed` gives the ordinary, extreme and chosen damaged inputs, `random` one valid input, `large` the inputs that are measured. `run` is the only part that is timed. A stub for a type the module needs from the app goes here too.
+- `driver.rs`: the same `prepare`, `run` and `digest` for the crate, see `harness/main.rs`. Needed with `crate` only.
+- `recorder/`, optional: `run.sh` and its files. They are copied into the checkout of `crate` and run there. Put the program from the text of the request here, to see that it writes the recorded file again.
+
+### What it does
+
+- **Answers.** Swift writes the inputs, both programs read the same file. Every answer is a 64-bit digest of all its bytes, a refusal or the text of an error. The recorded set is `fixed` and 2,000 random inputs with seed 1, a third of them damaged. The random set comes on top. Rust runs twice, in Release and with overflow checks and debug assertions.
+- **`answers.txt`** has up to 64 inputs in a line: name, place, outcome of each (`+` answer, `-` refusal, `!` error, `X` the process ended) and one digest. `inputs.bin` has the inputs, if they are under 20 MB. Inputs with other answers are in `different/`.
+- **Times.** New processes in turns, Swift first and Rust first alternately, 5 samples each of at least 20 ms after a warm-up. On Linux once on one core, where the processor time is compared, and once on all cores from start to finish.
+- **Memory.** The peak of a new process that has the input and makes one call. Linux counts from the moment the input is ready. The Mac counts the whole process, so a copy made in `prepare` is included there.
+- **Rules.** `#![forbid(unsafe_code)]`, no `unsafe`, no comments, no outside packages, no build script or macro crate, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` in Release and debug, all `--locked --offline`.
+
+### What it does not do
+
+- It does not build the app, and it does not run on Windows or Linux ARM.
+- The machines are shared. Compare Swift and Rust of one run, not times of two runs.
+- It does not check whether the inputs reach every branch of the module, or whether the recorded test of the crate can fail. Break the crate on purpose for that.
+- It does not count the Swift lines of a request.

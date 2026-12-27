@@ -1,0 +1,75 @@
+import pathlib
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import rust_module
+
+
+class CutTests(unittest.TestCase):
+    TEXT = "a1\na2\nb\nc\nend\nb\nd\n"
+
+    def test_lines_ranges_and_the_end(self):
+        self.assertEqual(rust_module.cut(self.TEXT, [["^a"], ["^b", "^end"], ["^d", None]]), "a1\na2\nb\nc\nd\n")
+
+    def test_a_pattern_without_a_line_is_an_error(self):
+        for keep in ([["x"]], [["^a", "x"]]):
+            with self.assertRaises(SystemExit):
+                rust_module.cut(self.TEXT, keep)
+
+
+class RustCodeTests(unittest.TestCase):
+    def test_comments_are_found_and_strings_are_not_comments(self):
+        text = "fn a<'a>(x: &'a str) {\n let y = \"// no\"; let z = r#\"/* \"no\" */\"#; let q = '\"'; // yes\n b\"/*\"; '\\''; /* two\n lines */ }\n/// doc\n"
+        code, comments = rust_module.code_and_comments(text)
+        self.assertEqual(comments, [2, 3, 5])
+        self.assertIn("&'a str", code)
+        self.assertNotIn("no", code)
+
+    def broken(self, files, dependencies=(), kind="lib"):
+        with tempfile.TemporaryDirectory() as folder:
+            crate = pathlib.Path(folder)
+            for name, text in files.items():
+                (crate / name).parent.mkdir(parents=True, exist_ok=True)
+                (crate / name).write_text(text)
+            packages = [{"id": "own", "name": "own", "source": None, "manifest_path": str(crate / "Cargo.toml"), "targets": [{"kind": [kind]}]}]
+            packages += [{"id": name, "name": name, "source": source, "manifest_path": "/x/Cargo.toml", "targets": []} for name, source in dependencies]
+            nodes = [{"id": package["id"], "dependencies": [name for name, _ in dependencies] if package["id"] == "own" else []} for package in packages]
+            return rust_module.broken_rules(crate, {"packages": packages, "resolve": {"nodes": nodes}})
+
+    def test_a_clean_crate(self):
+        self.assertEqual(self.broken({"src/lib.rs": "#![forbid(unsafe_code)]\nconst A: &str = \"unsafe // text\";\n"}, [("sister", None)]), [])
+
+    def test_each_broken_rule(self):
+        self.assertEqual(self.broken({"src/lib.rs": "// #![forbid(unsafe_code)]\n"}), ["src/lib.rs has no #![forbid(unsafe_code)]", "src/lib.rs:1 has a comment"])
+        self.assertEqual(self.broken({"src/lib.rs": "#![forbid(unsafe_code)]", "tests/a.rs": "unsafe fn a() {}"}), ["tests/a.rs has unsafe code"])
+        self.assertEqual(self.broken({"src/lib.rs": "#![forbid(unsafe_code)]"}, [("rand", "registry+x")], "custom-build"), ["own has a custom-build", "rand is an outside package"])
+
+
+class AnswerTests(unittest.TestCase):
+    def test_where_swift_ends_rust_still_has_to_answer(self):
+        swift = [("1", "+", 5), ("0", "X", 0), ("0", "X", 0), ("2", "+", 1), ("0", "-", 1)]
+        rust = [("1", "+", 9), ("7", "+", 1), ("0", "P", 1), ("3", "+", 1), ("0", "-", 1)]
+        self.assertEqual(rust_module.compared(["a"] * 5, swift, rust), ([2, 3], 1))
+
+    def test_one_changed_answer_changes_only_its_line(self):
+        names = ["random/a", "random/b"] * 70
+        rows = [(f"{index:x}", "+", 0) for index in range(140)]
+        lines = rust_module.recorded_lines(names, rows)
+        self.assertEqual([line.split()[:2] for line in lines], [["random/a", "0"], ["random/a", "64"], ["random/b", "0"], ["random/b", "64"]])
+        rows[139] = ("0", "-", 0)
+        self.assertEqual([old == new for old, new in zip(lines, rust_module.recorded_lines(names, rows))], [True, True, True, False])
+
+
+class VerdictTests(unittest.TestCase):
+    def test_a_run_without_evidence_fails(self):
+        values = {"CRATE_SHA": "a" * 40}
+        self.assertEqual(len(rust_module.problems_of(values, None, None, None)), 3)
+        kinds = {kind: {"inputs": 3, "accepted": 0} for kind in rust_module.KINDS}
+        answers = {"recorded": {"repeats": False, "swift": {"kinds": kinds}, "rust": {"release": {"different": 1}}}}
+        self.assertEqual(len(rust_module.problems_of(values, {"problems": [], "steps": [{"name": "x", "passed": False}]}, answers, {"rows": []})), 6)
+
+
+if __name__ == "__main__":
+    unittest.main()
