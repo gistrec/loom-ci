@@ -51,7 +51,7 @@ enum Driver: Module {
             let letters = Array(samples[random.below(samples.count)].text), start = random.below(letters.count)
             text += String(letters[start ..< min(letters.count, start + 1 + random.below(60))])
         }
-        return input("random", random.below(3), 1 + random.below(4), [text])
+        return input("random", random.below(3), most: 1 + random.below(4), [text])
     }
 
     static func large(_ put: (Input) -> Void) {
