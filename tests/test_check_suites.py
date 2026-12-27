@@ -184,7 +184,9 @@ class RunTests(unittest.TestCase):
             pathlib.Path(log).write_text(text)
             return code
         def run(command, **options):
-            pathlib.Path(command[-1]).write_text(json.dumps({"errors": [], "values": [{"enabledTests": [{"identifier": name} for name in listed], "disabledTests": []}]}))
+            own = lambda target: target if (root / cs.SCHEMES / f"{target}.xcscheme").exists() else "S"
+            mine = [name for name in listed if own(name.split("/")[0]) == command[command.index("-scheme") + 1]]
+            pathlib.Path(command[-1]).write_text(json.dumps({"errors": [], "values": [{"enabledTests": [{"identifier": name} for name in mine], "disabledTests": []}]}))
         with mock.patch.object(cp, "timed", timed), mock.patch.object(cs.check, "run", run), mock.patch.object(cp, "dumped", lambda *_: {"targets": [{"type": "test", "name": name} for name in declared] + [{"type": "regular", "name": "K"}]}):
             suite = cs.xcode_suite(types.SimpleNamespace(root=root, out=self.out, package=root / "packages/Demo", values=cs.read_values(GOOD), git=lambda *arguments: "\n".join(set(changed) & set(arguments))), "head", "S")
         self.assertIsNone(next(answers, None))
@@ -228,6 +230,23 @@ class RunTests(unittest.TestCase):
         for rows in ([("T.A one", ""), ("T.A one", "passed"), ("T.A two", "passed")], [("T.A one", ""), ("T.A two", "passed"), ("T.A one", "passed")]):
             suite, _, _ = self.xcode((0, self.said(*rows)), (0, u), (0, self.said(*rows)))
             self.assertEqual((suite["targets"]["T"]["passed"], suite["targets"]["T"]["failed"]), (["A.two"], ["A.one"]))
+
+    def test_a_target_with_its_own_scheme_runs_with_it(self):
+        row = '<BuildableReference\n BlueprintIdentifier = "{}"\n BlueprintName = "{}"\n ReferencedContainer = "container:packages/{}">\n</BuildableReference>'
+        place = self.out / "tree" / cs.SCHEMES
+        place.mkdir(parents=True)
+        (place / "U.xcscheme").write_text(f"<Testables>{row.format('U', 'U', 'Demo')}</Testables>")
+        t, u = self.said(("T.A one", "passed"), ("T.A two", "passed")), self.said(("U.B one", "passed"))
+        suite, calls, scheme = self.xcode((0, t), (0, u))
+        self.assertEqual([(call[2], call[-1]) for call in calls], [("S", "-only-testing:T"), ("U", "-only-testing:U")])
+        self.assertEqual([suite["targets"][name]["passed"] for name in "TU"], [["A.one", "A.two"], ["B.one"]])
+        self.assertEqual([text.count(f'BlueprintIdentifier = "{name}"') for text in (scheme, (place / "U.xcscheme").read_text()) for name in "TU"], [1, 0, 0, 1])
+        # The package's scheme has it, or the scheme with its name is about another package.
+        (place / "S.xcscheme").write_text(row.format("U", "U", "Demo"))
+        self.assertEqual(cs.by_scheme(self.out / "tree", "Demo", "S", ["T", "U"]), {"S": ["T", "U"]})
+        (place / "S.xcscheme").write_text("")
+        (place / "U.xcscheme").write_text(row.format("U", "U", "Other"))
+        self.assertEqual(cs.by_scheme(self.out / "tree", "Demo", "S", ["T", "U"]), {"S": ["T", "U"]})
 
     def test_a_build_goes_on_after_an_import_that_nobody_declared(self):
         # From run 52033532848.

@@ -128,6 +128,20 @@ def every_target(text, package, targets):
     return text
 
 
+def by_scheme(root, package, scheme, targets):
+    """{scheme: its test targets}. A target that the package's scheme leaves out has its own scheme or joins the package's.
+
+    StoryCreationTests of StoriesUI has its own. Beside the others Xcode makes a framework of Colors, and the target does not link it (run 52102274824)."""
+    def names(text, target):
+        return re.search(rf'BlueprintIdentifier = "{target}"[^>]*ReferencedContainer = "container:packages/{package}"', text)
+    found, text = {scheme: []}, (root / SCHEMES / f"{scheme}.xcscheme").read_text()
+    for target in targets:
+        own = root / SCHEMES / f"{target}.xcscheme"
+        apart = not names(text, target) and own.exists() and names(own.read_text(), target)
+        found.setdefault(target if apart else scheme, []).append(target)
+    return {name: mine for name, mine in found.items() if mine}
+
+
 def enumerated(data):
     """{target: its tests} from `xcodebuild -enumerate-tests`."""
     found, names = {}, [row["identifier"] for value in data["values"] for row in value["enabledTests"]]
@@ -186,14 +200,17 @@ def xcode_suite(tree, label, scheme):
     """What cp.run_suite gives, by upstream's own script: every test target in a call and with an exit code of its own."""
     place, package = pathlib.Path(f"build-{label}").resolve(), tree.values["package"]
     suite = {"runner": "xcodebuild", "build_exit": 0, "targets": {}, "declared": [target["name"] for target in cp.dumped(tree.package, dict(os.environ))["targets"] if target["type"] == "test"]}
-    path = tree.root / SCHEMES / f"{scheme}.xcscheme"
-    path.write_text(every_target(path.read_text(), package, suite["declared"]))
+    schemes = by_scheme(tree.root, package, scheme, suite["declared"])
+    scheme_of = {target: name for name, targets in schemes.items() for target in targets}
+    for name, targets in schemes.items():
+        path = tree.root / SCHEMES / f"{name}.xcscheme"
+        path.write_text(every_target(path.read_text(), package, targets))
     flags, said = ["-derivedDataPath", str(place), "MACOSX_DEPLOYMENT_TARGET=12.0", "CODE_SIGNING_ALLOWED=NO", "COMPILER_INDEX_STORE_ENABLE=NO", "-skipMacroValidation"], {}
 
     def tests(name, end="", more=()):
         """The exit code of one target, and what the log says before and after its build was done. The first call builds nearly everything."""
         log = tree.out / f"{label}-{name}{end}.log"
-        code = cp.timed(["bash", "scripts/xcodebuild-package-tests.sh", scheme, *flags, f"-only-testing:{name}", *more], log, cp.BUILD_SECONDS + cp.TEST_SECONDS, cwd=tree.root)
+        code = cp.timed(["bash", "scripts/xcodebuild-package-tests.sh", scheme_of[name], *flags, f"-only-testing:{name}", *more], log, cp.BUILD_SECONDS + cp.TEST_SECONDS, cwd=tree.root)
         build, built, text = log.read_text(errors="replace").partition(BUILT)
         with open(tree.out / f"{label}-build.log", "a") as stream:
             stream.write(build)
@@ -215,12 +232,15 @@ def xcode_suite(tree, label, scheme):
             # Past the error, so that the module is there for the next call. Only a call without this setting says anything.
             tests(name, "-rest", ["-IDEBuildingContinueBuildingAfterErrors=YES"])
         said[name] = text, code
-    listing = tree.out / f"{label}-list.json"
-    check.run(["xcodebuild", "test-without-building", "-workspace", "Telegram-Mac.xcworkspace", "-scheme", scheme, "-destination", "platform=macOS,arch=arm64", "-derivedDataPath", str(place), "-disableAutomaticPackageResolution",
-               "-skipPackagePluginValidation", "-enumerate-tests", "-test-enumeration-style", "flat", "-test-enumeration-format", "json", "-test-enumeration-output-path", str(listing)], cwd=tree.root)
-    listed = enumerated(json.loads(listing.read_text()))
-    if set(listed) != set(suite["declared"]):
-        raise SystemExit(f"check: Xcode lists the tests of {sorted(listed)}, the manifest has {sorted(suite['declared'])}")
+    listed = {}
+    for scheme, targets in schemes.items():
+        listing = tree.out / f"{label}-{scheme}-list.json"
+        check.run(["xcodebuild", "test-without-building", "-workspace", "Telegram-Mac.xcworkspace", "-scheme", scheme, "-destination", "platform=macOS,arch=arm64", "-derivedDataPath", str(place), "-disableAutomaticPackageResolution",
+                   "-skipPackagePluginValidation", "-enumerate-tests", "-test-enumeration-style", "flat", "-test-enumeration-format", "json", "-test-enumeration-output-path", str(listing)], cwd=tree.root)
+        found = enumerated(json.loads(listing.read_text()))
+        if set(found) != set(targets):
+            raise SystemExit(f"check: Xcode lists the tests of {sorted(found)} in {scheme}, the manifest has {sorted(targets)}")
+        listed.update(found)
     for name, (text, code) in said.items():
         result = xcode_result(listed[name], text, code)
         if result["failed"] or result["not_run"]:
