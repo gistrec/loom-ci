@@ -43,7 +43,9 @@ make() (
   set -euxo pipefail
   cd source
   python3 -u -B packages/TelegramHost/build.py --engine "$engine" "${build_flags[@]}"
-  TELEGRAM_ENGINE=$engine python3 -u -B tools/package-app/package.py "${package_flags[@]}" "$out/Telegram"
+  # Without TELEGRAM_ENGINE: with it, packages/TelegramRust leaves out the library that a helper has to link. package.py finds the engine in the tree.
+  python3 -u -B tools/package-app/package.py "${package_flags[@]}" "$out/Telegram"
+  nm -n --defined-only packages/TelegramHost/.build/debug/Telegram | zstd -q -o "$out/names.zst"
   rm -rf "$out/Telegram" "$out/Telegram-symbols"
 )
 
