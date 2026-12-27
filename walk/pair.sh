@@ -9,10 +9,10 @@ for side in base head; do
   mkdir -p "app-$side"; tar -xzf "apps/app-$side/Telegram.tar.gz" -C "app-$side"; rm "apps/app-$side/Telegram.tar.gz"
   zstd -q -d "apps/app-$side/names.zst" -o "names-$side.txt"; wc -l "names-$side.txt"; cp "apps/app-$side/built.json" "$out/built-$side.json"
 done
-count() { docker exec walk sh -c "ls -l /proc/[0-9]*/exe 2>/dev/null | grep -c '/app/Telegram/[A-Za-z]*Service$'"; }
+count() { pgrep -fc '^/app/Telegram/[A-Za-z]*Service$'; }
 trace() { # trace SIDE ROUND STATE
   local pid before after total=0 runs=0 try file="$out/$1-$2-$3.blocks.txt"; pid=$(pgrep -x Telegram.bin | head -1)
-  for try in 1 2 3; do
+  for try in 1 2 3 4; do
     before=$(count)
     sudo NAMES="$work/names-$1.txt" WORK="$WORK" python3 "$work/walk/blocks.py" "$pid" 30 > "$file" 2>&1
     after=$(count); read -r _ total runs < <(grep '^RESULT' "$file" || echo "RESULT 0 0")

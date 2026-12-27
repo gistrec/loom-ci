@@ -7,7 +7,7 @@ def look():
     threads, names = {}, {}
     for pid in filter(str.isdigit, os.listdir("/proc")):
         try:
-            if not os.readlink(f"/proc/{pid}/exe").startswith("/app/"):
+            if not open(f"/proc/{pid}/cmdline").read().startswith("/app/Telegram/"):
                 continue
             names[pid] = open(f"/proc/{pid}/comm").read().strip()
             for tid in os.listdir(f"/proc/{pid}/task"):

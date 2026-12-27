@@ -27,11 +27,14 @@ def table(path):
         names = []
         if path.endswith("/Telegram.bin") and os.environ.get("NAMES"):
             names = [(int(parts[0], 16), parts[2]) for parts in (line.split() for line in open(os.environ["NAMES"], errors="replace")) if len(parts) >= 3 and parts[1] in "tTwW"]
-            known = dict((name, address) for address, name in names)
+            known = collections.defaultdict(set)
+            for address, title in names:
+                known[title].add(address)
             shown = [line.split() for line in run("nm", "-D", "--defined-only", place(path)).splitlines()]
-            pairs = [(int(parts[0], 16), known[parts[2]]) for parts in shown if len(parts) >= 3 and parts[1] == "T" and parts[2] in known]
-            if len(pairs) < 100 or any(a != b for a, b in pairs):
-                sys.exit(f"the names are not of this program: {len(pairs)} in common")
+            same = [int(parts[0], 16) in known[parts[2]] for parts in shown if len(parts) >= 3 and parts[1] == "T" and parts[2] in known]
+            print(f"{sum(same)} of {len(same)} names stand at the same place in the program that runs")
+            if sum(same) < max(1000, len(same) * 0.999):
+                sys.exit("the names are not of this program")
         for options in () if names else (["-n", "--defined-only"], ["-nD", "--defined-only"]):
             for line in run("nm", *options, place(path)).splitlines():
                 parts = line.split()
@@ -69,9 +72,11 @@ if not event:
     done = subprocess.run(["perf", "probe", "-x", probe, "--add", "loomrest=_dispatch_client_callout"], capture_output=True, text=True)
     sys.exit("no probe: " + done.stderr)
 event = event[1].rstrip(")")
-subprocess.run(["perf", "record", "-q", "-e", event, "-p", pid, "-o", "/tmp/blocks.data", "--", "sleep", seconds], capture_output=True)
+print(subprocess.run(["perf", "record", "-q", "-a", "-e", event, "-o", "/tmp/blocks.data", "--", "sleep", seconds], capture_output=True, text=True).stderr)
 seen = collections.Counter()
-for line in run("perf", "script", "-i", "/tmp/blocks.data", "-F", "comm,tid,trace").splitlines():
+for line in run("perf", "script", "-i", "/tmp/blocks.data", "-F", "comm,pid,tid,trace").splitlines():
+    if not re.search(rf"\s{pid}/\d+\s", line):
+        continue
     values = {key: int(value, 16) for key, value in re.findall(r"(\w+)=0x(\w+)", line)}
     if values:
         seen[(line.split()[0], values.get("fn", 0), values.get("invoke", 0), values.get("swift", 0))] += 1
