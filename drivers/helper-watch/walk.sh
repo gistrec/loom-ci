@@ -11,11 +11,11 @@ click 280 295; sleep 3; pic 03-group
 click 280 435; sleep 5; pic 04-saved; note "helpers: $(helpers)"
 check "the helper of the pictures runs" running ImageDecodeService
 check "the helper of the films runs" running MediaDecodeService
-check "the film or the GIF plays" moves "the messages" 470 100 640 580
+check "the GIF plays" moves "the GIF" 810 350 300 250
 step "End the helper of the films by force and open the messages again"
 pkill -9 -f '/app/Telegram/MediaDecodeService$'; sleep 2; click 280 225; sleep 2; click 280 435; sleep 6; pic 05-after-the-end; note "helpers: $(helpers)"
 check "the helper of the films runs again" running MediaDecodeService
-check "the film or the GIF plays" moves "the messages" 470 100 640 580
+check "the GIF plays" moves "the GIF" 810 350 300 250
 
 # Processor time at rest. TG_OFFLINE_SEED_ONLINE stops the ring of "waiting for network" (for the first start of an account only),
 # the narrow window hides the chat list with its turning shield, and without the focus no caret blinks.
