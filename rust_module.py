@@ -10,6 +10,7 @@ import json
 import os
 import pathlib
 import platform
+import posixpath
 import re
 import shutil
 import statistics
@@ -137,11 +138,33 @@ def fetch_loom(folder):
     fetch_tree(sha, folder / "packages" / "Loom", ["rust"], ("TelegramMessenger/Loom",))
 
 
+def read_files(sources, known):
+    """What the crates read outside of rust/, files and folders, and what the compiler needs there but the commit doesn't have."""
+    folders = {str(parent) for path in known for parent in pathlib.PurePosixPath(path).parents}
+    found, missing = set(), []
+    for path, text in sources.items():
+        crate = "/".join(path.split("/")[:2])
+        found |= {name for name in re.findall(r'"([^"\\\n]+/[^"\\\n]+)"', text) if name in known}
+        for literal in re.finditer(r'"([^"\\\n]*\.\./[^"\\\n]+)"', text):
+            # include_str! and the like start at the file, everything else at the crate, where cargo runs tests and build scripts.
+            included = re.search(r'(?:\binclude(?:_str|_bytes)?!\s*\(\s*(?:concat!\s*\(\s*)?|#\[path\s*=\s*)(env!\s*\(\s*"CARGO_MANIFEST_DIR"\s*\)\s*,\s*)?$', text[:literal.start()])
+            start = posixpath.dirname(path) if included and not included[1] else crate
+            name = posixpath.normpath(posixpath.join(start, literal[1].lstrip("/")))
+            if name in known or name in folders and name != ".":
+                found.add(name)
+            elif not name.startswith("rust/") and (included or path == f"{crate}/build.rs" and "{" not in name):
+                missing.append(f"{path} reads {name}")
+    return sorted(name for name in found if name != "rust" and not name.startswith("rust/")), missing
+
+
 def fetch_read_files(folder):
-    """The tests of some crates read files from elsewhere in the repository, for example fonts. They name them by their whole path."""
+    """The crates read files from elsewhere in the repository: templates, fonts for the tests, sources for a build script."""
     known = set(run(["git", "ls-tree", "-r", "--name-only", "HEAD"], cwd=folder).splitlines())
-    named = {text for path in (folder / "rust").rglob("*.rs") for text in re.findall(r'"([^"\\\n]+/[^"\\\n]+)"', path.read_text())}
-    if found := sorted(path for path in named & known if not path.startswith("rust/")):
+    found, missing = read_files({path.relative_to(folder).as_posix(): path.read_text() for path in (folder / "rust").rglob("*.rs")}, known)
+    # What lies in a submodule isn't in the tree of the commit, but fetch_loom may have brought it.
+    if missing := [line for line in missing if not (folder / line.split(" reads ")[1]).exists()]:
+        raise SystemExit("rust-module: the commit doesn't have a file that a crate needs: " + "; ".join(missing))
+    if found:
         run(["git", "sparse-checkout", "add", *[f"/{path}" for path in found]], cwd=folder)
 
 
