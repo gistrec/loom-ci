@@ -19,8 +19,9 @@ import native
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 XCTEST = re.compile(r"Test Case '(?:-\[(?:\w+\.)?(\w+) (\w+)\]|(?:\w+\.)?(\w+)\.(\w+))' (started|passed|failed|skipped)")
-# A test with arguments starts under its name and ends as "name with 2 test cases". The lines about its cases and about the issues of a test look like tests with other names.
-SWIFT_TESTING = re.compile(r"^\S+\s+Test (?!run with |[Cc]ase |Suite |.+ recorded an? (?:known issue|issue|warning)\b)(.+?)(?: with \d+ test cases?)? (started|passed|failed|skipped)\b")
+# A name is a function, or a text in quotes or backticks that may hold any word. A test with arguments starts under its name and ends as "name with 2 test cases".
+# The lines about the cases and the issues of a test have another word at that place.
+SWIFT_TESTING = re.compile(r"""^\S+\s+Test (?!run with )(".*?"|`[^`]*`\S*|[^\s"`]\S*)(?: with \d+ test cases?)? (started(?=\.)|passed(?= after )|failed(?= after )|skipped(?=[.:]))""")
 SHA = re.compile(r"[0-9a-f]{40}")
 REPOS = {"gistrec/Loom": "TelegramMessenger/Loom", "gistrec/telegram-macos": "TelegramMessenger/telegram-macos"}
 PROCESS = "<process>"
