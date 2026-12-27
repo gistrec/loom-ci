@@ -1,0 +1,32 @@
+{
+  "crate": "clipboard-text",
+  "targets": [
+    {
+      "name": "Measure",
+      "files": [
+        {
+          "path": "packages/PlatformServices/Sources/PlatformWindows/WindowsClipboardFormat.swift",
+          "before": "import Foundation\npublic enum WindowsClipboardCodec {",
+          "keep": [
+            ["static let max"],
+            ["private static let htmlPrefix", "^    static func dibPixelByteCount"],
+            ["static func isAllowedClipboardFilePath", "^    private struct ChannelMask"],
+            ["private static func appendValidatedPath", "^    private static func premultiply"],
+            ["private static func appendUInt16LE", null]
+          ]
+        },
+        {
+          "path": "packages/PlatformServices/Sources/PlatformWindows/WindowsFileDialogRequest.swift",
+          "before": "import Foundation",
+          "keep": [["^enum WindowsFilePath", null]]
+        },
+        "packages/PlatformServices/Sources/PlatformServices/PlatformDownloadName.swift",
+        {
+          "path": "packages/InputView/Sources/ChatInputText/Portable/RichTextCopy.swift",
+          "before": "import Foundation",
+          "keep": [["^public struct RichTextCopy", "^    public func write\\(to"], ["^    public var html", null]]
+        }
+      ]
+    }
+  ]
+}

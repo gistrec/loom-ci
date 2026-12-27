@@ -1,0 +1,19 @@
+{
+  "crate": "language-recognition",
+  "targets": [
+    {
+      "name": "Measure",
+      "files": [
+        "packages/PlatformServices/Sources/PlatformServices/LanguageModel.swift",
+        "packages/PlatformServices/Sources/PlatformServices/LanguageWords.swift",
+        "packages/PlatformServices/Sources/PlatformServices/PortableLanguageRecognition.swift",
+        "packages/PlatformServices/Sources/PlatformServices/PlatformLanguageRecognition.swift",
+        "packages/PlatformServices/Sources/PlatformServices/WritingSystem.swift",
+        "packages/PlatformServices/Sources/PlatformServices/WrittenWord.swift",
+        "packages/PlatformServices/Sources/PlatformServices/WrittenAddresses.swift",
+        "packages/PlatformServices/Sources/PlatformServices/SentenceBreaks.swift",
+        "packages/PlatformServices/Sources/PlatformServices/HanCharacters.swift"
+      ]
+    }
+  ]
+}
