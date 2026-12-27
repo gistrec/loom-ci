@@ -33,7 +33,7 @@ display() { # display [WxH]
 start() { # start ROOT [args]
   stop; local root=$1; shift
   touch /tmp/app.log; echo "=== start $root $*" >> /tmp/app.log
-  (cd /tmp && exec setsid /app/Telegram/Telegram --root /tmp/roots/$root --sample ${SAMPLE:-/tmp/fix} --size ${SIZE:-1100x740} "$@" >>/tmp/app.log 2>&1) &
+  (echo 0 > /app-cgroup/cgroup.procs; cd /tmp && exec setsid /app/Telegram/Telegram --root /tmp/roots/$root --sample ${SAMPLE:-/tmp/fix} --size ${SIZE:-1100x740} "$@" >>/tmp/app.log 2>&1) &
   for i in $(seq 60); do sleep 1; win >/dev/null && break; done
   sleep ${WARM:-6}; place
 }
