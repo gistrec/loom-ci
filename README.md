@@ -48,6 +48,7 @@ gh run download RUN -R gistrec/loom-ci -n rust-module-linux -D result
 | `module` | Folder in `modules/` |
 | `crate` | Commit with `rust/<crate>`. Empty: only Swift is measured and recorded, for the numbers that come before the port |
 | `mutant` | One commit on top of `crate` that breaks `src` of a crate on purpose. The run is red if no test fails on it. Linux only |
+| `reference` | `swift` by default. `crate` holds a faster version of a crate against the crate at `base`, see below |
 | `mac` | Runs everything on a hosted Mac too and compares the answers of Swift on both systems |
 | `random`, `seed` | How many more random and damaged inputs both versions get, and their seed |
 | `pairs` | Pairs of new processes for each time |
@@ -72,6 +73,14 @@ The run is red when an answer differs, Rust panics or dies, a rule for the crate
 - **Rules.** `#![forbid(unsafe_code)]`, no `unsafe`, no comments, no outside packages, no build script or macro crate, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` in Release and debug, all offline and with the lock file as it is. This is for the crate of the module, every other folder in `rust/` that differs between `base` and `crate`, and every crate that depends on one of them. Take the parent of `crate` as `base`, or the crates of others that landed in between are checked too. A crate that the commit doesn't change may fail a step in the same way as at the base: `fails_at_base` in `check.json`, and the run stays green. What such a crate already broke in the rules is in `problems_at_base`. The crate of the module has no such excuse.
 - **Compiler.** The version in `rust/rust-toolchain.toml` of `crate`, for the checks and for the measured program. Without that file it is `RUST` in the workflow.
 - **Files.** `inputs.json` has what ran, `check.json` the rules, steps and names of the tests for each crate, `tests.txt` the output of `cargo test --release`, `mutant.json` the tests on the mutant.
+
+### A faster version of a crate that is there already
+
+`-f reference=crate` builds the same `driver.rs` twice, around `rust/<crate>` at `base` and at `crate`, both with the compiler of `crate`. The old code gives the right answers and the times to beat. A program in Swift still writes the inputs, so `driver.swift` needs `enum Driver: Inputs` with `fixed`, `random` and `large` alone, and `module.json` needs `crate` alone.
+
+- `compare.json` and `measure.json` have `old` where they have `swift` otherwise.
+- Instead of the recorder, the `tests/` of the base replace those of the new code and have to pass. Tests inside `src/` can't be laid over: look at the diff there.
+- The run is refused if `base` doesn't have the crate, or if nothing in its `src/` differs.
 
 ### What it does not do
 

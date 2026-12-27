@@ -19,16 +19,20 @@ struct Input {
     }
 }
 
-/// What a driver tells about the module. Only `run` is measured.
-protocol Module {
-    associatedtype Prepared
-    associatedtype Output
+/// The inputs. This is all of a driver when the reference is the crate at the base.
+protocol Inputs {
     /// The ordinary and extreme inputs, and the damaged ones that are worth writing down.
     static func fixed(_ put: (Kind, Input) -> Void)
     /// One valid or nearly valid input. The harness damages every third one.
     static func random(_ random: inout Random) -> Input
     /// The inputs that are measured.
     static func large(_ put: (Input) -> Void)
+}
+
+/// What a driver tells about the module. Only `run` is measured.
+protocol Module: Inputs {
+    associatedtype Prepared
+    associatedtype Output
     static func prepare(_ input: Input) -> Prepared
     /// nil is a refusal.
     static func run(_ prepared: Prepared) throws -> Output?
@@ -176,7 +180,9 @@ func answer<Driver: Module>(_: Driver.Type, _ prepared: Driver.Prepared) -> (UIn
     }
 }
 
-func harness<Driver: Module>(_: Driver.Type) {
+/// Writes the inputs, or says that the command is another one.
+@discardableResult
+func inputs<Driver: Inputs>(_: Driver.Type) -> Bool {
     let arguments = CommandLine.arguments, path = arguments[2]
     switch arguments[1] {
     case "make":
@@ -193,6 +199,15 @@ func harness<Driver: Module>(_: Driver.Type) {
             Writer("\(path)/\(index < 10 ? "0" : "")\(index).bin").add(.ordinary, input)
             index += 1
         }
+    default: return false
+    }
+    return true
+}
+
+func harness<Driver: Module>(_: Driver.Type) {
+    let arguments = CommandLine.arguments, path = arguments[2]
+    if inputs(Driver.self) { return }
+    switch arguments[1] {
     case "answer":
         setvbuf(stdout, nil, _IOLBF, 1 << 16)
         let reader = Reader(path), first = Int(arguments[3])!

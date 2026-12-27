@@ -48,11 +48,29 @@ class RustCodeTests(unittest.TestCase):
         self.assertEqual(self.broken({"src/lib.rs": "#![forbid(unsafe_code)]"}, [("rand", "registry+x")], "custom-build"), ["own has a custom-build", "rand is an outside package"])
 
 
+class ReadFilesTests(unittest.TestCase):
+    KNOWN = {"packages/A/Templates/x.css", "packages/A/words.swift", "fonts/a.ttf", "fonts/b.ttf", "rust/a/src/lib.rs", "rust/b/tests/swift.bin"}
+
+    def test_files_and_folders_outside_of_rust(self):
+        sources = {"rust/a/src/deep/template.rs": 'include_str!(concat!("../../../../packages/A/Templates/", $name))',
+                   "rust/a/build.rs": 'const SOURCE: &str = "../../packages/A/words.swift";',
+                   "rust/a/tests/font.rs": 'const FONT: &str = "/../../fonts/a.ttf"; read("fonts/b.ttf"); tokenize("../../swift"); include_bytes!("../../b/tests/swift.bin")'}
+        self.assertEqual(rust_module.read_files(sources, self.KNOWN), (["fonts/a.ttf", "fonts/b.ttf", "packages/A/Templates", "packages/A/words.swift"], []))
+
+    def test_what_the_compiler_needs_and_the_commit_lacks(self):
+        sources = {"rust/a/src/lib.rs": 'include_bytes!(\n    "../../../fonts/c.ttf"\n)', "rust/a/build.rs": 'read("../../packages/A/gone.swift")',
+                   "rust/a/src/b.rs": 'include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts/d.ttf"))'}
+        self.assertEqual(rust_module.read_files(sources, self.KNOWN), ([], ["rust/a/src/lib.rs reads fonts/c.ttf", "rust/a/build.rs reads packages/A/gone.swift", "rust/a/src/b.rs reads fonts/d.ttf"]))
+
+
 class AnswerTests(unittest.TestCase):
     def test_where_swift_ends_rust_still_has_to_answer(self):
         swift = [("1", "+", 5), ("0", "X", 0), ("0", "X", 0), ("2", "+", 1), ("0", "-", 1)]
         rust = [("1", "+", 9), ("7", "+", 1), ("0", "P", 1), ("3", "+", 1), ("0", "-", 1)]
         self.assertEqual(rust_module.compared(["a"] * 5, swift, rust), ([2, 3], 1))
+
+    def test_a_panic_of_the_old_code_may_be_repaired_but_not_kept(self):
+        self.assertEqual(rust_module.compared(["a"] * 2, [("0", "P", 0)] * 2, [("7", "+", 0), ("0", "P", 0)]), ([1], 1))
 
     def test_one_changed_answer_changes_only_its_line(self):
         names = ["random/a", "random/b"] * 70
@@ -94,6 +112,20 @@ class CrateTests(unittest.TestCase):
 
 
 class VerdictTests(unittest.TestCase):
+    def test_the_old_crate_takes_the_place_of_swift(self):
+        values = {"CRATE_SHA": "a" * 40, "REFERENCE": "crate"}
+        checked = {"crates": {"a": {"problems": [], "steps": [{"name": "x", "passed": True}]}}}
+        entry = {"repeats": True, "old": {"kinds": {kind: {"inputs": 3, "accepted": 1} for kind in rust_module.KINDS}}, "rust": {"release": {"different": 0}, "checked": {"different": 0}}}
+        measured = {"rows": [{"name": "a", "answers": {"old": ["1", "+"], "rust": ["1", "+"]}}]}
+        self.assertEqual(rust_module.problems_of(values, checked, {"recorded": entry}, measured), [])
+        measured["rows"][0]["answers"]["rust"] = ["2", "+"]
+        self.assertEqual(rust_module.problems_of(values, checked, {"recorded": entry}, measured), ["other answers for a"])
+
+    def test_a_crate_as_reference_needs_a_crate(self):
+        environment = {"BASE_SHA": "a" * 40, "MODULE": "plain-pictures", "RANDOM_INPUTS": "1", "SEED": "1", "PAIRS": "1", "REFERENCE": "crate"}
+        with unittest.mock.patch.dict(rust_module.os.environ, environment):
+            self.assertRaises(SystemExit, rust_module.inputs)
+
     def test_a_mutant_that_no_test_sees_fails(self):
         values = {"CRATE_SHA": "", "MUTANT_SHA": "a" * 40}
         with unittest.mock.patch.object(rust_module, "LINUX", True):

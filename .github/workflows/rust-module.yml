@@ -18,6 +18,11 @@ on:
       mutant:
         description: A commit on top of crate that is wrong on purpose. The tests of the crate have to show it
         default: ""
+      reference:
+        description: What the answers and times are held against, the Swift code or the crate at the base
+        type: choice
+        options: [swift, crate]
+        default: swift
       mac:
         description: Also run everything on a hosted Mac and compare the answers of both systems
         type: boolean
@@ -44,6 +49,7 @@ env:
   MODULE: ${{ inputs.module }}
   CRATE_SHA: ${{ inputs.crate }}
   MUTANT_SHA: ${{ inputs.mutant }}
+  REFERENCE: ${{ inputs.reference }}
   RANDOM_INPUTS: ${{ inputs.random }}
   SEED: ${{ inputs.seed }}
   PAIRS: ${{ inputs.pairs }}
