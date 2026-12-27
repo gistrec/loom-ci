@@ -1,0 +1,20 @@
+shot f1-first
+shot f2-second
+shot f3-next
+shot f4-next
+no dialog after 150 s
+dialog after 155
+shot f5-dialog
+0x01200000  0 41   52   1100 740  e39741d7c740 Telegram
+shot f5-saved
+0x01200000  0 41   52   1100 740  e39741d7c740 Telegram
+ls: cannot access '/tmp/two.mp4': No such file or directory
+/tmp/two.mp4: No such file or directory
+[in#0 @ 0x558dbbe7ed80] Error opening input: No such file or directory
+Error opening input file /tmp/two.mp4.
+Error opening input files: No such file or directory
+d41d8cd98f00b204e9800998ecf8427e  -
+[in#0 @ 0x5564f3dcfd80] Error opening input: No such file or directory
+Error opening input file /tmp/two.mp4.
+Error opening input files: No such file or directory
+exit 0
