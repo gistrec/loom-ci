@@ -26,6 +26,15 @@ class ParseTests(unittest.TestCase):
         result = check.parse_tests(text, 1)
         self.assertEqual((result["passed"], result["failed"]), (["ranges()"], ["other()"]))
 
+    def test_a_name_may_hold_the_word_of_an_outcome(self):
+        for name in ('"Counts passed rows"', '"Shows skipped songs"', '"Keeps a started upload"', '"A failed "quote" passed on"', "`rows that passed`()", "`a skipped song`(_:)", "plain(_:)"):
+            for cases in ("", " with 1 test case", " with 12 test cases"):
+                for outcome, end in (("passed", "passed after 0.1 seconds."), ("failed", "failed after 0.1 seconds with 1 issue."), ("skipped", 'skipped: "not here, passed after all"'), ("skipped", "skipped."), ("failed", None)):
+                    text = f"◇ Test {name} started.\n" + (f"✘ Test {name}{cases} {end}\n" if end else "")
+                    with self.subTest(text=text):
+                        found = check.parse_tests(text, 0)
+                        self.assertEqual({key: found[key] for key in ("passed", "failed", "skipped")}, {"passed": [], "failed": [], "skipped": [], outcome: [name]})
+
     def test_crash_blames_the_unfinished_test(self):
         text = "Test Case 'A.testX' passed (0.1 seconds)\nTest Case 'A.testY' started at now\nFatal error: overflow\n"
         self.assertEqual(check.parse_tests(text, 132)["failed"], ["A.testY"])
