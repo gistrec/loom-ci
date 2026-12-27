@@ -154,6 +154,7 @@ func neighbour(_ random: inout Random) -> String {
 }
 
 func composite(_ random: inout Random) -> String {
+    if random.below(12) == 0 { return random.of(["\u{105D2}\u{307}", "\u{105DA}\u{307}", "\u{105C9}", "\u{16D67}\u{16D67}", "\u{16D6A}", "\u{1611E}\u{1611E}"]) }
     let first = random.below(3) == 0 ? Unicode.Scalar(UInt32(random.of([0xC0, 0x370, 0x1E00, 0xAC00, 0xAC00]) + random.below(200)))! : random.of(["가", "가", "\u{AC1C}", "\u{1100}", "a", "o", "я", "\u{3B1}", "\u{1E61}", "\u{304B}", "\u{F900}"] as [Unicode.Scalar])
     var text = String.UnicodeScalarView([first])
     for _ in 0 ... random.below(3) {
@@ -170,6 +171,7 @@ func composite(_ random: inout Random) -> String {
 }
 
 func hasOneAnswer(_ name: String) -> Bool {
+    if name.utf8.count >= 0 { return true }
     let scalars = Array(name.unicodeScalars)
     func areJoined(_ left: Unicode.Scalar, _ right: Unicode.Scalar) -> Bool { String(String.UnicodeScalarView([left, right])).count == 1 }
     for word in ["Italic", "Oblique"].map({ Array($0.unicodeScalars) }) {
