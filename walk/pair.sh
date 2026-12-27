@@ -9,7 +9,7 @@ for side in base head; do
   mkdir -p "app-$side"; tar -xzf "apps/app-$side/Telegram.tar.gz" -C "app-$side"; rm "apps/app-$side/Telegram.tar.gz"
   zstd -q -d "apps/app-$side/names.zst" -o "names-$side.txt"; wc -l "names-$side.txt"; cp "apps/app-$side/built.json" "$out/built-$side.json"
 done
-count() { pgrep -fc '^/app/Telegram/[A-Za-z]*Service$'; }
+count() { docker exec walk python3 /walk-lib/still.py count || echo '{"counted": {}, "unread": ["the count did not run"]}'; }
 trace() { # trace SIDE ROUND STATE
   local pid before after total=0 runs=0 try file="$out/$1-$2-$3.blocks.txt"; pid=$(pgrep -x Telegram.bin | head -1)
   for try in 1 2 3 4; do
@@ -18,8 +18,15 @@ trace() { # trace SIDE ROUND STATE
     after=$(count); read -r _ total runs < <(grep '^RESULT' "$file" || echo "RESULT 0 0")
     [ "$total" -gt 0 ] && break
   done
-  echo "{\"side\": \"$1\", \"round\": $2, \"state\": \"$3\", \"seconds\": 30, \"events\": $total, \"runs\": $runs, \"helpers_before\": $before, \"helpers_after\": $after, \"tries\": $try}" >> "$out/traces.jsonl"
-  echo "$1 $2 $3: $runs runs of the named work among $total blocks in 30 s, $before to $after helpers"
+  BEFORE=$before AFTER=$after python3 - "$1" "$2" "$3" "$total" "$runs" "$try" >> "$out/traces.jsonl" <<'P'
+import json, os, sys
+side, number, state, events, runs, tries = sys.argv[1:]
+before, after = json.loads(os.environ["BEFORE"]), json.loads(os.environ["AFTER"])
+helpers = lambda one: sum(one["counted"].values()) - one["counted"].get("Telegram.bin", 0)
+print(json.dumps({"side": side, "round": int(number), "state": state, "seconds": 30, "events": int(events), "runs": int(runs), "helpers_before": helpers(before), "helpers_after": helpers(after),
+                  "counted": after["counted"], "unread": sorted({*before["unread"], *after["unread"]}), "tries": int(tries)}))
+P
+  tail -1 "$out/traces.jsonl"
 }
 for turn in "base 1" "head 1" "head 2" "base 2"; do
   read -r side round <<< "$turn"; data=$work/data-$side-$round; mkdir -p "$data"
@@ -45,7 +52,8 @@ open("out/rest.json", "w").write(json.dumps(result, indent=1) + "\n")
 print(json.dumps(result, indent=1))
 where = lambda row: f"{row['side']} {row['round']} {row['state']}"
 wrong = [f"{where(t)}: the trace recorded nothing" for t in result["traces"] if not t["events"]]
-wrong += [f"{where(s)}: the app is not running" for s in result["still"] if not s["app_runs"]]
+wrong += [f"{where(row)}: Telegram.bin runs {row['counted'].get('Telegram.bin', 0)} times" for row in result["still"] + result["traces"] if row["counted"].get("Telegram.bin") != 1]
+wrong += [f"{where(row)}: could not be read: {row['unread'][:3]}" for row in result["still"] + result["traces"] if row["unread"]]
 wrong += [f"{where(s)}: the window is {'' if s['minimised'] else 'not '}minimised" for s in result["still"] if s["minimised"] != s["state"].startswith("minimised")]
 wrong += [f"{len(result[name])} of 12 rows in {name}" for name in ("still", "traces") if len(result[name]) != 12]
 wrong += [f"the {side} did not build" for side in built if built[side]["build_exit"]]
