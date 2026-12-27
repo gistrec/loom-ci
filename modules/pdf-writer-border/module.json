@@ -1,0 +1,44 @@
+{
+  "crate": "pdf-writer-border",
+  "targets": [
+    {
+      "name": "PathRaster",
+      "files": [
+        "packages/PlatformServices/Sources/PathRaster"
+      ]
+    },
+    {
+      "name": "Measure",
+      "files": [
+        "packages/PlatformServices/Sources/PlatformServices/PortablePDF.swift",
+        "packages/PlatformServices/Sources/PlatformServices/PortablePDFTypeface.swift",
+        "packages/PlatformServices/Sources/PlatformServices/PortablePDFFile.swift",
+        "packages/PlatformServices/Sources/PlatformServices/PlatformPDF.swift",
+        "packages/PlatformServices/Sources/PlatformServices/PlatformColor.swift",
+        "packages/PlatformServices/Sources/PlatformServices/PlatformDeflate.swift",
+        "packages/PlatformServices/Sources/PlatformServices/OpenTypeFont.swift",
+        {
+          "path": "packages/PlatformServices/Sources/PlatformServices/OpenTypeFormulaFont.swift",
+          "before": "import Foundation\nimport PathRaster\nenum OpenTypeFormulaFont {",
+          "keep": [
+            [
+              "static func characters",
+              "^    func glyph\\(named"
+            ]
+          ],
+          "after": "}"
+        },
+        {
+          "path": "packages/PlatformServices/Sources/PlatformServices/PlatformFonts.swift",
+          "before": "import Foundation",
+          "keep": [
+            [
+              "^public protocol PlatformTypeface",
+              "^public extension PlatformServicing"
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}
