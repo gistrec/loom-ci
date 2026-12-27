@@ -282,7 +282,7 @@ class RunTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "stopped 3 times .*LoomAppKit"):
             self.xcode(*[(65, stop)] * 5, **one)
         # Ours to answer for: a side changes the file or its manifest, or there is another error, or no place at all.
-        order = (manifest, "packages/Demo/Package.swift", "packages/Other/Package.swift", "packages/Loom/Package.resolved", "A.xcodeproj/project.pbxproj", f"{cs.SCHEMES}/S.xcscheme", "submodules/telegram-ios", "scripts/a.sh")
+        order = (manifest, "packages/Demo/Package.swift", "packages/Other/Package.swift", "packages/Loom/Package.resolved", "packages/Loom", "third-party/twidget", "A.xcodeproj/project.pbxproj", f"{cs.SCHEMES}/S.xcscheme", "submodules/telegram-ios", "scripts/a.sh")
         for changed, text in (([place], stop), *(([path], stop) for path in order), ([], stop + ERROR + "\n"), ([], stop.splitlines()[0]), ([], "")):
             suite, calls, _ = self.xcode((65, text), changed=changed, **one)
             self.assertEqual((suite["build_exit"], suite["targets"], len(calls)), (65, {}, 1))
@@ -395,7 +395,7 @@ class RunTests(unittest.TestCase):
             self.assertEqual(said, ["base", "head", None])
             # The library of the last side is gone too, or packages of a commit without one would link it.
             self.assertFalse((self.out / "tree/rust/app/build").exists())
-            for script, words in (("echo 'error: could not compile demo' >&2; exit 3\n", "of the head was not built, exit code 3, .*error: could not compile demo"), ("exit 0\n", "exit code 0, .*rustc 1.96.1"), (self.MADE % "x" + "exit 1\n", "exit code 1")):
+            for script, words in (("echo 'error: $HOME directory: /github/home' >&2; echo 'error: could not compile demo' >&2; exit 3\n", "of the head was not built, exit code 3, so its packages can't be linked: error: could not compile demo"), ("exit 0\n", "exit code 0, .*rustc 1.96.1"), (self.MADE % "x" + "exit 1\n", "exit code 1")):
                 with self.assertRaisesRegex(SystemExit, words):
                     cp.rust_library(self.rust(script), "head")
 

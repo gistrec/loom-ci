@@ -9,8 +9,8 @@ permissions:
 
 env:
   ID: measure-gif-tab
-  BASE_SHA: 465bb5f515a8b144cbd55ff9d3eb3358adfa0cba
-  HEAD_SHA: 2167536bbc85b6f1237b3c3359e33a01098bca75
+  BASE_SHA: 55e22efe5d734493993718d326316f021cc17341
+  HEAD_SHA: 9c062ccb891a0db8f3877fb0b92b1d64a0e0ce08
   PACKAGE: AppWiring
   MAC: "false"
   # Give up on a connection that sends nothing for a minute.

@@ -177,8 +177,8 @@ def xcode_result(listed, text, code):
 
 
 TRIES = 3
-# What decides the order in which Xcode builds the modules.
-ORDER = re.compile(r"(?:^|/)Package(?:@swift-[\d.]+)?\.(?:swift|resolved)$|\.(?:xcodeproj|xcworkspace)/|\.(?:xcscheme|xcconfig)$|^(?:scripts|submodules)/")
+# What decides the order in which Xcode builds the modules. A path right under packages/ or third-party/ is a submodule, and its manifest comes with it.
+ORDER = re.compile(r"(?:^|/)Package(?:@swift-[\d.]+)?\.(?:swift|resolved)$|\.(?:xcodeproj|xcworkspace)/|\.(?:xcscheme|xcconfig)$|^(?:scripts|submodules)/|^(?:packages|third-party)/[^/]+$")
 
 
 def undeclared(tree, build):
