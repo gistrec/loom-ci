@@ -88,7 +88,10 @@ def fetch():
 
 def calls_of(side):
     """The functions of the Rust library that the compiled Swift files ask for."""
-    objects = sorted((WORK / side / ".build" / "release").glob("Measure.build/*.o"))
+    # Where they lie depends on the build system of Swift. TelegramRust is a package of its own that both sides have.
+    found = sorted({path.resolve() for path in (WORK / side / ".build").rglob("*.o")})
+    objects = [path for path in found if not re.search(r"TelegramRust|\.product/", str(path.relative_to(WORK / side)))]
+    print(f"{side}: {len(objects)} of {len(found)} object files\n" + "\n".join(map(str, found[:SHOWN])), flush=True)
     if not objects:
         raise SystemExit(f"rust-switch: no object files of the {side} side")
     return set(re.findall(r"\bU (telegram_\w+)", run(["nm", "-u", *objects])))

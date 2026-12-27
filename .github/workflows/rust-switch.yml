@@ -68,9 +68,9 @@ jobs:
       - run: python3 -u rust_switch.py build
       - run: python3 -u rust_switch.py compare
       - run: python3 -u rust_switch.py measure
-      - if: always()
+      - if: ${{ !cancelled() }}
         run: python3 -u rust_switch.py check
-      - if: always()
+      - if: ${{ !cancelled() }}
         run: python3 -u rust_switch.py report
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
