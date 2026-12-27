@@ -78,11 +78,51 @@ reach() { # reach NAME X Y : turns the wheel at X Y until NAME is in sight, and 
 step "Start the app with the sample account"
 WARM=28 begin a
 names on
-step "Open the page of Telegram Premium"
-WARM=12 start a --open premium.boarding; look 10-premium
-step "Open the page about uploads"
-go "Telegram Business*|Business*"; sleep 3; look 11-business; key Right; sleep 2; look 12-limits; key Right; sleep 4; look 13-uploads
-check "the symbols fall" moves "the page" 400 60 380 300 8 0.2
-film 14-uploads 40 30 1100 740 3 sleep 3
+# The offers of Telegram Premium come from the server, and without one the page around the features stays empty in the sample account.
+# So a debug build reads this small page in its place. It asks for the page about uploads as the real one does after a click on its row.
+page=/tmp/pages/packages/PremiumUI/Sources/PremiumUI/Loom; mkdir -p $page
+cat > $page/premium.boarding.loom <<'L'
+meta presentation = "modal"
+meta header = false
+meta width = 380
+meta height = 530
+meta fixedHeight = 523
+meta single = true
+requires account
+
+import ui
+
+state hostStyle = [:]
+state focus = ""
+state openInitialFeature = false
+state feature = nil
+
+on request(args) {
+    try { await ui.request(args) } catch _ {}
+}
+
+on appear() {
+    emit("request", ["openFeature", "more_upload", 1, false])
+    after(0.5) { emit("show") }
+}
+
+on show() { feature = ["kind": "ok"] }
+
+on featureBack() {
+    feature = nil
+    emit("request", ["closeFeature"])
+}
+
+ZStack(alignment: .topLeading) {
+    ColorFill(color: "background") {}.fillWidth().fillHeight()
+    if feature != nil {
+        Media("premiumBoarding:page", state: feature).fillWidth().fillHeight().id("page").accessibility(role: "none")
+    }
+}.fillWidth().fillHeight()
+L
+step "Open the page of Telegram Premium about uploads"
+export TG_LOOM_SOURCE_ROOT=/tmp/pages; WARM=12 start a --open premium.boarding; sleep 2; look 09-uploads
+check "the symbols fall" moves "the page" 400 150 380 340 8 0.2
+film 10-uploads 400 130 380 540 3 sleep 3
 step "Go on without the accessibility bus"
-names off; at 1250 790; sleep 3; pic 15-end
+names off; at 1250 790; sleep 3; pic 11-end
