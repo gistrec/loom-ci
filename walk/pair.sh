@@ -37,11 +37,17 @@ sudo chown -R "$(id -u)" "$out"
 MACHINE=$(lscpu | sed -n 's/^Model name: *//p') python3 - <<'P'
 import json, os
 lines = lambda name: [json.loads(line) for line in open(f"out/{name}")]
-result = {"run": int(os.environ["GITHUB_RUN_ID"]), "ci_sha": os.environ["GITHUB_SHA"], "build_run": int(os.environ["BUILD"]), "machine": os.environ["MACHINE"], "threads": os.cpu_count(), "kernel": os.uname().release,
+built = {side: json.load(open(f"out/built-{side}.json")) for side in ("base", "head")}
+result = {"id": os.environ["ID"], "run": int(os.environ["GITHUB_RUN_ID"]), "ci_sha": os.environ["GITHUB_SHA"], "build_run": int(os.environ["BUILD"]), "machine": os.environ["MACHINE"], "threads": os.cpu_count(), "kernel": os.uname().release,
           "work": os.environ["WORK"], "order": ["base 1", "head 1", "head 2", "base 2"],
-          "commits": {side: json.load(open(f"out/built-{side}.json"))["commit"] for side in ("base", "head")}, "still": lines("still.jsonl"), "traces": lines("traces.jsonl")}
+          "commits": {side: one["commit"] for side, one in built.items()}, "repo": {side: one["repo"] for side, one in built.items()}, "build_exit": {side: one["build_exit"] for side, one in built.items()}, "still": lines("still.jsonl"), "traces": lines("traces.jsonl")}
 open("out/rest.json", "w").write(json.dumps(result, indent=1) + "\n")
 print(json.dumps(result, indent=1))
-bad = [f"{t['side']} {t['round']} {t['state']}" for t in result["traces"] if not t["events"]]
-raise SystemExit(f"not measured: {bad}, {len(result['still'])} and {len(result['traces'])} of 12" if bad or len(result["still"]) != 12 or len(result["traces"]) != 12 else 0)
+where = lambda row: f"{row['side']} {row['round']} {row['state']}"
+wrong = [f"{where(t)}: the trace recorded nothing" for t in result["traces"] if not t["events"]]
+wrong += [f"{where(s)}: the app is not running" for s in result["still"] if not s["app_runs"]]
+wrong += [f"{where(s)}: the window is {'' if s['minimised'] else 'not '}minimised" for s in result["still"] if s["minimised"] != s["state"].startswith("minimised")]
+wrong += [f"{len(result[name])} of 12 rows in {name}" for name in ("still", "traces") if len(result[name]) != 12]
+wrong += [f"the {side} did not build" for side in built if built[side]["build_exit"]]
+raise SystemExit("\n".join(wrong))
 P

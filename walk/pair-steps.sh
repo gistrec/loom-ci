@@ -9,9 +9,8 @@ measure() { # measure STATE : 60 seconds of raw numbers, then a trace of 30 seco
   import -window root "$OUT/$SIDE-$ROUND-$1.jpg"; }
 fixtures; display 1280x800
 WARM=60 start $SIDE$ROUND; click 280 225; sleep 5; import -window root "$OUT/$SIDE-$ROUND-chat.jpg"
-w=$(win); xdotool windowsize $w 480 740; sleep 3; other; sleep 10
+w=$(win); export WINDOW=$w; xdotool windowsize $w 480 740; sleep 3; other; sleep 10
 measure open
 xdotool windowminimize $w; sleep 1
-xprop -id $w _NET_WM_STATE | grep -q _NET_WM_STATE_HIDDEN && echo "$SIDE $ROUND: the window is minimised" || echo "$SIDE $ROUND: NOT MINIMISED"
 measure minimised
 measure minimised-later

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """usage: still.py SIDE ROUND STATE SECONDS FILE   raw numbers of the app and its helpers while nobody touches them: processor time, wake-ups, processes"""
-import json, os, sys, time
+import json, os, subprocess, sys, time
 
 
 def look():
@@ -30,6 +30,7 @@ while (left := start + seconds - time.monotonic()) > 0:
     last.update(now)
     counts.append(len(names))
 took = time.monotonic() - start
+states = subprocess.run(["xprop", "-id", os.environ["WINDOW"], "_NET_WM_STATE"], capture_output=True, text=True).stdout
 used, wakes = {"app": 0.0, "helpers": 0.0}, {"app": 0, "helpers": 0}
 app = {pid for pid, name in names.items() if name == "Telegram.bin"}
 for key, (cpu, woken) in last.items():
@@ -38,6 +39,6 @@ for key, (cpu, woken) in last.items():
     used[owner] += cpu - cpu0
     wakes[owner] += woken - woken0
 row = {"side": side, "round": number, "state": state, "seconds": round(took, 2), "cpu_seconds": {k: round(v, 4) for k, v in used.items()}, "wakes": wakes,
-       "processes": {"least": min(counts), "most": max(counts)}, "app_runs": len(app) == 1}
+       "processes": {"least": min(counts), "most": max(counts)}, "app_runs": len(app) == 1, "minimised": "_NET_WM_STATE_HIDDEN" in states}
 open(file, "a").write(json.dumps(row) + "\n")
-print(f"{side} {number} {state}: app {used['app'] / took * 100:.2f} % of a core, {wakes['app'] / took:.1f} wakes/s; helpers {used['helpers']:.3f} s, {wakes['helpers'] / took:.1f} wakes/s; {min(counts)} to {max(counts)} processes")
+print(f"{side} {number} {state}: app {used['app'] / took * 100:.2f} % of a core, {wakes['app'] / took:.1f} wakes/s; helpers {used['helpers']:.3f} s, {wakes['helpers'] / took:.1f} wakes/s; {min(counts)} to {max(counts)} processes, minimised: {row['minimised']}")
