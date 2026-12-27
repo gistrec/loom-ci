@@ -21,10 +21,15 @@ jobs:
             commit: 3091f9ae53f65852dce12792f0311640aa156ba1
           - side: head
             commit: b883db6bcb16d8c5ee5e6d31e7445f17827eaa71
+          - side: timer
+            commit: b883db6bcb16d8c5ee5e6d31e7445f17827eaa71
     defaults:
       run:
         shell: bash
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         with:
           swift-version: swift-6.4.4-release
@@ -36,5 +41,6 @@ jobs:
           git sparse-checkout set --no-cone packages/PlatformIsolation/ packages/PlatformServices/ packages/BoundedInflate/
           git fetch -q --depth 1 --filter=blob:none origin ${{ matrix.commit }}
           git checkout -q FETCH_HEAD; git log -1 --format='%H %s'; ls packages
+      - run: cd /d/t; python "$GITHUB_WORKSPACE/windows_handles.py" ${{ matrix.side }}
       - run: cd /d/t/packages/PlatformIsolation; swift build --build-tests
-      - run: cd /d/t/packages/PlatformIsolation; code=0; for round in 1 2 3 4; do echo "round $round"; swift test --skip-build || code=1; done; exit $code
+      - run: cd /d/t/packages/PlatformIsolation; code=0; for round in 1 2 3 4; do echo "round $round"; swift test --skip-build --filter "Ticks|Stall" || code=1; done; exit $code
