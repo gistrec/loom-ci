@@ -49,5 +49,5 @@ wrong += [f"{where(s)}: the app is not running" for s in result["still"] if not 
 wrong += [f"{where(s)}: the window is {'' if s['minimised'] else 'not '}minimised" for s in result["still"] if s["minimised"] != s["state"].startswith("minimised")]
 wrong += [f"{len(result[name])} of 12 rows in {name}" for name in ("still", "traces") if len(result[name]) != 12]
 wrong += [f"the {side} did not build" for side in built if built[side]["build_exit"]]
-raise SystemExit("\n".join(wrong))
+raise SystemExit("\n".join(wrong) or 0)
 P
