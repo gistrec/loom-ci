@@ -453,11 +453,11 @@ class RustTests(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, words):
                     cp.rust_library(self.rust(script), "head")
 
-    def test_the_linker_takes_all_of_it(self):
+    def test_the_linker_gets_it(self):
         library = self.out / "libloom_bridge.a"
         library.write_bytes(b"one")
         self.assertEqual((cp.rust_link(None), cp.rust_said(None)), ((), None))
-        self.assertEqual(cp.rust_link(library)[1::2], ("--whole-archive", str(library), "--no-whole-archive"))
+        self.assertEqual(cp.rust_link(library), ("-Xlinker", str(library)))
 
 
 if __name__ == "__main__":
