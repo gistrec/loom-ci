@@ -56,7 +56,7 @@ jobs:
         with:
           persist-credentials: false
       - if: runner.os == 'Linux'
-        run: apt-get update -qq && apt-get install -y -qq python3 curl ca-certificates gcc
+        run: apt-get update -qq && apt-get install -y -qq python3 curl ca-certificates gcc fonts-dejavu-core valgrind
       - run: |
           if [ "$(uname)" = Linux ]; then
             host=x86_64-unknown-linux-gnu sum=20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c
@@ -77,6 +77,8 @@ jobs:
       - run: python3 -u rust_module.py check
       - run: python3 -u rust_module.py compare
       - run: python3 -u rust_module.py measure
+      - if: always() && runner.os == 'Linux'
+        run: python3 -u profile.py
       - if: always()
         run: python3 -u rust_module.py report
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
