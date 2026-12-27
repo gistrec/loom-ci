@@ -1,0 +1,9 @@
+shot c1-rows
+shot c2-menu
+shot c3-first
+shot c4-second
+shot c5-next
+shot c6-next
+shot c7-save
+0x01200000  0 41   52   1100 740  492bb858a7ea Telegram
+exit 0
