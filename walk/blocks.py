@@ -25,7 +25,14 @@ def place(path):
 def table(path):
     if path not in tables:
         names = []
-        for options in (["-n", "--defined-only"], ["-nD", "--defined-only"]):
+        if path.endswith("/Telegram.bin") and os.environ.get("NAMES"):
+            names = [(int(parts[0], 16), parts[2]) for parts in (line.split() for line in open(os.environ["NAMES"], errors="replace")) if len(parts) >= 3 and parts[1] in "tTwW"]
+            known = dict((name, address) for address, name in names)
+            shown = [line.split() for line in run("nm", "-D", "--defined-only", place(path)).splitlines()]
+            pairs = [(int(parts[0], 16), known[parts[2]]) for parts in shown if len(parts) >= 3 and parts[1] == "T" and parts[2] in known]
+            if len(pairs) < 100 or any(a != b for a, b in pairs):
+                sys.exit(f"the names are not of this program: {len(pairs)} in common")
+        for options in () if names else (["-n", "--defined-only"], ["-nD", "--defined-only"]):
             for line in run("nm", *options, place(path)).splitlines():
                 parts = line.split()
                 if len(parts) >= 3 and parts[1] in "tTwWiVv":
@@ -70,5 +77,14 @@ for line in run("perf", "script", "-i", "/tmp/blocks.data", "-F", "comm,tid,trac
         seen[(line.split()[0], values.get("fn", 0), values.get("invoke", 0), values.get("swift", 0))] += 1
 subprocess.run(["perf", "probe", "-d", "loomrest*"], capture_output=True)
 print("blocks in", seconds, "s:", sum(seen.values()))
-for (thread, function, invoke, swift), count in seen.most_common(40):
-    print(f"{count / float(seconds):8.1f}/s {thread}  {name(function)} | {name(invoke)} | {name(swift)}")
+work, runs = os.environ.get("WORK"), 0
+for index, ((thread, function, invoke, swift), count) in enumerate(seen.most_common()):
+    if index >= 40 and not work:
+        break
+    title = f"{name(function)} | {name(invoke)} | {name(swift)}"
+    if work and re.search(work, title):
+        runs += count
+    if index < 40:
+        print(f"{count / float(seconds):8.1f}/s {thread}  {title}")
+if work:
+    print("RESULT", sum(seen.values()), runs)

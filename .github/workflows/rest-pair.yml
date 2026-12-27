@@ -1,0 +1,50 @@
+name: rest-pair
+run-name: ${{ inputs.id || 'rest-pair' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        required: true
+      build:
+        description: Run id of real-app that built both sides and kept names.zst
+        required: true
+      work:
+        description: Regular expression over the mangled name of the work that should be gone
+        required: true
+  # A workflow outside the default branch can only be started by hand once it has run. This push does that and runs no job.
+  push:
+    branches: [rest-openhunt]
+    paths: [.github/workflows/rest-pair.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  BUILD: ${{ inputs.build }}
+  WORK: ${{ inputs.work }}
+
+jobs:
+  pair:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          pattern: app-*
+          run-id: ${{ inputs.build }}
+          github-token: ${{ github.token }}
+          path: apps
+      - run: bash walk/pair.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: rest-pair
+          path: out
+          retention-days: 90
