@@ -8,6 +8,7 @@ Every job writes out/<job>.json and starts it as unfinished, so a job that stops
 `errors` are faults of the head. `upstream` are faults that the base already has. Only a run without either passes.
 """
 import contextlib
+import hashlib
 import json
 import os
 import pathlib
@@ -36,7 +37,7 @@ JOBS = ("engine", "native", "lint", "linux", "mac")
 SYSTEMS = ("linux", "windows")  # windows: the package was whole on Linux before, and must stay so. Windows itself is checked elsewhere
 CHECKED = ("regular", "executable")
 TEST_SECONDS = 2400
-BUILD_SECONDS = 5400
+BUILD_SECONDS = 7200
 TIMED_OUT = 124
 COMPLETE = ("passed", "mac")
 WHERE = pathlib.Path(__file__).resolve().parent
@@ -356,8 +357,8 @@ def split_list(text):
     return found
 
 
-# SwiftPM prints this to the same log as the tests, also into the middle of a line of theirs.
-INSERTED = re.compile(r"(?<=[^\n])warning: '--build-system native' has been deprecated and will be removed in a future release; please report an issue at https://github\.com/swiftlang/swift-package-manager/issues if you are unable to adopt the default build system\.\n")
+# SwiftPM prints these to the same log as the tests, also into the middle of a line of theirs.
+INSERTED = re.compile(r"(?<=[^\n])(?:warning: '--build-system native' has been deprecated and will be removed in a future release; please report an issue at https://github\.com/swiftlang/swift-package-manager/issues if you are unable to adopt the default build system\.|error: Process '[^\n]*' exited with unexpected signal code \d+)\n")
 
 
 def plain_log(text):
@@ -411,9 +412,12 @@ def timed(command, log, seconds, **options):
 
 
 def steady(first, second):
-    """What went wrong in both runs of a test target. A test that went wrong once is unsteady and counts as passed."""
-    wrong = {key: sorted(set(first[key]) & {*second["failed"], *second["not_run"]}) for key in ("failed", "not_run")}
-    unsteady = sorted({*first["failed"], *first["not_run"]} - {*wrong["failed"], *wrong["not_run"]})
+    """What went wrong in both runs of a test target. A test that went wrong in one of them is unsteady and counts as passed."""
+    once, twice = ({*result["failed"], *result["not_run"]} for result in (first, second))
+    if once and twice and not once & twice:
+        raise SystemExit(f"check: two runs of the tests went wrong in different places, so nobody knows what they say: {', '.join(sorted(once)[:3])}, then {', '.join(sorted(twice)[:3])}")
+    wrong = {key: sorted(set(first[key]) & twice) for key in ("failed", "not_run")}
+    unsteady = sorted(once ^ twice)
     passed = sorted({*first["passed"], *(name for name in unsteady if name in second["passed"])})
     return {**first, **wrong, "passed": passed, "unsteady": unsteady, "exits": [first["exit"], second["exit"]]}
 
@@ -526,12 +530,52 @@ def mac(part, tree):
     suites = {}
     for label in ("base", "head"):
         prepare_mac(tree, label)
+        part.data.setdefault("rust_library", {})[label] = rust_said(rust_library(tree, label))
         exists = label == "head" or (tree.package / "Package.swift").is_file()
         suites[label] = part.data[label + "_suite"] = run_suite(tree, label, native.build_flags(tree.root)) if exists else {"build_exit": 0, "declared": [], "targets": {}}
         part.write()
     part.data["telegram_ios"] = check.run(["git", "rev-parse", "HEAD"], cwd=tree.root / native.IOS).stdout.strip()
     part.data["swift"] = check.run(["swift", "--version"]).stdout.strip().splitlines()[0]
     mac_verdict(part, suites["base"], suites["head"], tree.values["system"])
+
+
+# --- the library in Rust
+
+
+RUST_SECONDS = 2400
+
+
+def rust_library(tree, label):
+    """The library in Rust of the app, built from nothing out of the side that is checked out, or None when that commit has none. Since 83dd0ecd6 packages link it, and SwiftPM does not build it."""
+    app, built = tree.root / "rust/app", pathlib.Path(f"rust-{label}").resolve()
+    # Git ignores this folder, so the library of the other side would stay in it.
+    for folder in (app / "build", built):
+        shutil.rmtree(folder, ignore_errors=True)
+    if not (app / "build.sh").is_file():
+        return None
+    log = tree.out / f"{label}-rust.log"
+    began = time.time()
+    code = timed(["bash", str(WHERE / "rust-app.sh"), str(pathlib.Path("rust-tools").resolve())], log, RUST_SECONDS, cwd=app, env={**os.environ, "CARGO_TARGET_DIR": str(built)})
+    print(f"check: {label} library in Rust exited {code} after {time.time() - began:.0f} s", flush=True)
+    shutil.rmtree(built, ignore_errors=True)
+    library = app / "build" / ("libloom_bridge.dylib" if sys.platform == "darwin" else "libloom_bridge.a")
+    if code or not library.is_file():
+        said = [line.strip() for line in plain_log(log.read_text(errors="replace")).splitlines() if line.strip()]
+        raise SystemExit(f"check: the library in Rust of the {label} was not built, exit code {code}, so its packages can't be linked: {'; '.join([line for line in said if line.startswith('error')][:5] or said[-3:]) or 'the log is empty'}")
+    return library
+
+
+def rust_link(library):
+    """The flags that link this library into every program and every bundle of tests on Linux.
+
+    With TELEGRAM_ENGINE the manifest of TelegramRust leaves it out, because in the app it is a part of the library of the window. SwiftPM puts these flags behind the objects and the libraries of the program,
+    so the linker takes from the archive what is still missing, and nothing where a manifest already links it. All of it would then be there twice (run 52162793422)."""
+    return ("-Xlinker", str(library)) if library else ()
+
+
+def rust_said(library):
+    """What the result says about it."""
+    return {"sha256": hashlib.sha256(library.read_bytes()).hexdigest(), "bytes": library.stat().st_size} if library else None
 
 
 # --- linux
@@ -573,7 +617,7 @@ let package = Package(name: "LinkProbe", dependencies: [.package(name: "%(packag
 """
 
 
-def link_everything(tree, label, targets, environment):
+def link_everything(tree, label, targets, environment, flags=()):
     """An executable with every library module of the package, because a library alone is never linked."""
     manifest = tree.package / "Package.swift"
     original = manifest.read_text()
@@ -584,7 +628,7 @@ def link_everything(tree, label, targets, environment):
     log = tree.out / f"{label}-link.log"
     try:
         manifest.write_text(original + f"\npackage.products.append(.library(name: \"LoomCIEverything\", targets: {json.dumps(sorted(targets))}))\n")
-        code = timed(["swift", "run", "--package-path", str(folder), "LinkProbe"], log, BUILD_SECONDS, cwd=tree.root, env=environment)
+        code = timed(["swift", "run", "--package-path", str(folder), *flags, "LinkProbe"], log, BUILD_SECONDS, cwd=tree.root, env=environment)
     finally:
         manifest.write_text(original)
     text = log.read_text(errors="replace")
@@ -719,6 +763,8 @@ def linux_side(tree, label, engine_folder, environment):
             "first_errors": [], "machine_faults": []}
     if not side["exists"]:
         return side
+    library = rust_library(tree, label)
+    side["rust_library"], flags = rust_said(library), rust_link(library)
     scratch = pathlib.Path(f"build-{label}").resolve()
     manifests = ["swift", "package", "--package-path", str(tree.package), "--scratch-path", str(scratch)]
     for step, command in (("manifest", ["dump-package"]), ("dependencies", ["show-dependencies", "--format", "json"])):
@@ -734,10 +780,10 @@ def linux_side(tree, label, engine_folder, environment):
         else:
             side["uses_engine"] = str(engine_folder) in done.stdout
     if side["uses_engine"]:
-        library = native_engine(engine_folder)
-        environment = {**environment, "LD_LIBRARY_PATH": ":".join(filter(None, [str(library), environment.get("LD_LIBRARY_PATH")]))}
-    suite = side["suite"] = run_suite(tree, label, environment=environment, repeat=label == "base")
-    linked = side["link"] = link_everything(tree, label, {target["name"] for target in manifest["targets"] if target["type"] == "regular"}, environment)
+        native_library = native_engine(engine_folder)
+        environment = {**environment, "LD_LIBRARY_PATH": ":".join(filter(None, [str(native_library), environment.get("LD_LIBRARY_PATH")]))}
+    suite = side["suite"] = run_suite(tree, label, flags, environment, repeat=label == "base")
+    linked = side["link"] = link_everything(tree, label, {target["name"] for target in manifest["targets"] if target["type"] == "regular"}, environment, flags)
     side["first_errors"] = list(dict.fromkeys([*suite.get("build_errors", []), *linked["errors"]]))[:40]
     for name, broken in (("build", suite["build_exit"]), ("link", linked["errors"])):
         if broken:

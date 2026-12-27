@@ -299,6 +299,13 @@ class LinuxTests(PartCase):
         result = cp.steady(first, second)
         self.assertEqual((result["passed"], result["failed"], result["unsteady"]), (["S.a", "S.b"], [], ["S.a"]))
         self.assertEqual(cp.steady(first, first)["failed"], ["S.a"])
+        # Only the second run shows S.b: it is named too.
+        both = {**first, "passed": [], "failed": ["S.a", "S.b"]}
+        result = cp.steady(first, both)
+        self.assertEqual((result["passed"], result["failed"], result["unsteady"]), (["S.b"], ["S.a"], ["S.b"]))
+        for one, two in ((["S.a"], ["S.b"]), ([cp.check.PROCESS], ["S.b"])):
+            with self.assertRaisesRegex(SystemExit, "in different places"):
+                cp.steady({**first, "failed": one}, {**first, "failed": two})
 
     def test_a_whole_base(self):
         self.assertEqual(self.judge(WHOLE), ("whole", [], ["already_complete"]))

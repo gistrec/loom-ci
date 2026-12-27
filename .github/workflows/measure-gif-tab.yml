@@ -1,22 +1,16 @@
 name: measure-gif-tab
 
-# Release numbers for the GIF tab of the emoji panel, on one commit of telegram-macos and with each of two variants of a change.
+# Release numbers for the GIF tab of the emoji panel, on one commit of telegram-macos and with a change on top of it. Started by hand. A push that repairs the driver starts no run: the jobs that wait for it take it.
 on:
   workflow_dispatch:
-  push:
-    branches: [measure-gif-tab]
-    # A push that only repairs the driver starts no new run: the jobs that wait for it take it.
-    paths: [.github/workflows/measure-gif-tab.yml]
 
 permissions:
   contents: read
 
 env:
   ID: measure-gif-tab
-  BASE_SHA: 9923ed7d14094b6ad8dd75c7ee24d2fbe3d4a33f
-  HEAD_SHA: c83b5bbbd7bced3bfb12da377912a7b75602872f
-  A_SHA: c83b5bbbd7bced3bfb12da377912a7b75602872f
-  B_SHA: 5dcf773a7ad77acb82fd0f3062aa4a23171a71eb
+  BASE_SHA: 465bb5f515a8b144cbd55ff9d3eb3358adfa0cba
+  HEAD_SHA: 2167536bbc85b6f1237b3c3359e33a01098bca75
   PACKAGE: AppWiring
   MAC: "false"
   # Give up on a connection that sends nothing for a minute.
@@ -27,7 +21,7 @@ jobs:
   engine:
     runs-on: ubuntu-24.04
     container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
-    timeout-minutes: 25
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -50,12 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { side: base, commit: c83b5bbbd7bced3bfb12da377912a7b75602872f }
-          - { side: a, commit: c83b5bbbd7bced3bfb12da377912a7b75602872f }
-          - { side: b, commit: 5dcf773a7ad77acb82fd0f3062aa4a23171a71eb }
-    env:
-      HEAD_SHA: ${{ matrix.commit }}
+        side: [base, head]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:

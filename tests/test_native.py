@@ -1,5 +1,6 @@
 import pathlib
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
@@ -32,6 +33,17 @@ class ConfigureTests(unittest.TestCase):
     def test_a_changed_script_stops_the_build(self):
         with self.assertRaises(SystemExit):
             native.configure_script(SCRIPT.replace("declare -a libs", "libs"), "base")
+
+
+class ManifestTests(unittest.TestCase):
+    def test_signal_kit_has_one_address(self):
+        with tempfile.TemporaryDirectory() as box:
+            manifest = pathlib.Path(box, native.IOS, "submodules/ManagedFile/Package.swift")
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text('.package(name: "SSignalKit", path: "../../submodules/telegram-ios/submodules/SSignalKit"),\n')
+            for _ in range(2):
+                native.one_signal_kit(pathlib.Path(box))
+                self.assertEqual(manifest.read_text(), '.package(name: "SSignalKit", path: "../SSignalKit"),\n')
 
 
 class PackTests(unittest.TestCase):

@@ -1,3 +1,5 @@
+import itertools
+import hashlib
 import json
 import os
 import pathlib
@@ -28,12 +30,16 @@ class ValueTests(unittest.TestCase):
 
 class BuildTests(unittest.TestCase):
     def test_only_an_error_in_the_code_is_a_result(self):
-        cs.known_failure({"build_exit": 0}, "")
-        cs.known_failure({"build_exit": 1, "build_errors": [ERROR]}, ERROR)
-        for suite, log in (({"build_exit": 1, "build_errors": []}, ""), ({"build_exit": 1, "build_errors": ["error: fatalError"]}, ""), ({"build_exit": 1, "build_errors": [ERROR]}, ERROR + "\nerror: No space left on device"),
-                           ({"build_exit": cp.TIMED_OUT, "build_errors": [ERROR]}, ERROR)):
-            with self.assertRaises(SystemExit, msg=suite):
-                cs.known_failure(suite, log)
+        cs.known_failure({"build_exit": 0}, "", "base")
+        cs.known_failure({"build_exit": 1, "build_errors": [ERROR]}, ERROR, "base")
+        for suite, log in (({"build_exit": 1, "build_errors": []}, ""), ({"build_exit": 1, "build_errors": ["error: fatalError"]}, ""), ({"build_exit": 1, "build_errors": [ERROR]}, ERROR + "\nerror: No space left on device")):
+            with self.assertRaisesRegex(SystemExit, "no line of the code is to blame", msg=suite):
+                cs.known_failure(suite, log, "base")
+
+    def test_a_build_that_ran_out_of_time_says_so(self):
+        for log, words in ((ERROR + "\n[7/9] Compiling A B.swift\n", r"the build of the head timed out after \d+ s, its log ends with: \[7/9\] Compiling A B.swift$"), ("", "ends with: nothing")):
+            with self.assertRaisesRegex(SystemExit, words):
+                cs.known_failure({"build_exit": cp.TIMED_OUT, "build_errors": [ERROR]}, log, "head")
 
 
 class RunTests(unittest.TestCase):
@@ -99,6 +105,7 @@ class RunTests(unittest.TestCase):
         # From run 51844661094: SwiftPM wrote its warning before the word that says how the test ended.
         warning = "warning: '--build-system native' has been deprecated and will be removed in a future release; please report an issue at https://github.com/swiftlang/swift-package-manager/issues if you are unable to adopt the default build system.\n"
         name, owner = "testCommandsAndLinksShowTheTextThatRunsThem", "StudioStageLayoutTests"
+        died = f"error: Process '/usr/bin/xctest -XCTest T.{owner}/{name},T.B/testB /w/T.xctest' exited with unexpected signal code 11\n"
         case = f"Test Case '-[AssistantStudioTests.{owner} {name}]' "
         listed = {"xctest": {f"{owner}.{name}"}, "swift_testing": 0}
         real = f"{case}started.\n{case}{warning}passed (0.000 seconds).\n"
@@ -108,24 +115,201 @@ class RunTests(unittest.TestCase):
             whole = f"{case}started.\n{case}{word} (0.000 seconds).\n"
             expected = cp.target_result(listed, whole, 1)
             self.assertEqual(expected[word], [f"{owner}.{name}"])
-            for place in range(len(whole) + 1):
-                cut = whole[:place] + warning + whole[place:]
+            for sentence, place in itertools.product((warning, died), range(len(whole) + 1)):
+                cut = whole[:place] + sentence + whole[place:]
                 self.assertEqual(cp.target_result(listed, cut, 1), expected, cut)
                 first.write_text(cut)
                 again.write_text(whole)
                 self.assertEqual(cs.failed_twice({"failed": [f"{owner}.{name}"], "exits": [1, 1]}, first, again), expected["failed"] if word == "failed" else [])
-        for other in ("warning: something else\n", warning.replace("future", "later"), warning.rstrip("\n"), warning[:40] + "\n"):
+        for other in ("warning: something else\n", died.replace("unexpected", "another"), died.rstrip("\n"), warning.replace("future", "later"), warning.rstrip("\n"), warning[:40] + "\n"):
             result = cp.target_result(listed, f"{case}started.\n{case}{other}passed (0.000 seconds).\n", 0)
             self.assertEqual((result["passed"], result["failed"]), ([], [f"{owner}.{name}"]), other)
         lost = cp.target_result(listed, f"{case[:-3]}{warning}passed (0.000 seconds).\n", 0)
         self.assertEqual((lost["passed"], lost["not_run"]), ([], [f"{owner}.{name}"]))
 
+    def test_lost_classes_run_alone_on_every_system(self):
+        for system, given in (("darwin", None), ("linux", {"KEY": "1"})):
+            suite = {"build_exit": 0, "targets": {"T": {"passed": [], "failed": ["A.a"], "skipped": [], "not_run": ["B.b"], "exits": [1, 1]}, "U": {"passed": ["C.c"], "failed": [], "skipped": [], "not_run": []}}}
+            tree, seen, part = types.SimpleNamespace(values=cs.read_values(GOOD), out=self.out), [], cp.Part("mac", cs.read_values(GOOD), self.out)
+            for label in ("base", "head"):
+                for name in ("build", "T", "T-again"):
+                    (self.out / f"{label}-{name}.log").write_text("")
+            with mock.patch.object(cs.sys, "platform", system), mock.patch.object(cp, "run_suite", lambda *_, **__: suite), mock.patch.object(cs, "failed_twice", lambda *_: []), mock.patch.object(cs, "crash_reports", lambda *_: None), \
+                    mock.patch.object(cs.check, "run", lambda *_, **__: types.SimpleNamespace(stdout="Swift")), mock.patch.object(cs, "alone", lambda tree, label, name, result, flags, environment: seen.append((label, name, environment.get("KEY")))):
+                cs.run_sides(part, tree, lambda label: ((), given))
+            self.assertEqual(seen, [(label, "T", "1" if given else None) for label in ("base", "head")])
+
+    def test_crash_reports_go_to_the_side_that_ran(self):
+        folder = self.out / "reports"
+        folder.mkdir()
+        for name in ("xctest-1.ips", "Dock-1.ips"):
+            (folder / name).write_text(name)
+        cs.crash_reports(self.out, "base", folder)
+        cs.crash_reports(self.out, "head", folder)
+        self.assertEqual(sorted(path.name for path in self.out.glob("*.ips")), ["base-crash-xctest-1.ips"])
+        self.assertTrue((folder / "Dock-1.ips").exists())
+
     def test_the_mac_gets_the_grammars_too(self):
         steps = []
         with mock.patch.object(cs.sys, "platform", "darwin"), mock.patch.object(cp, "prepare_mac", lambda tree, label: steps.append(label)), mock.patch.object(cs.native, "update", lambda root, paths: steps.append(paths)), mock.patch.object(cs.native, "build_flags", lambda root: ["-x"]), \
-                mock.patch.object(cs, "run_sides", lambda part, tree, prepare: steps.append(prepare("base"))):
+                mock.patch.object(cs, "xcode_scheme", lambda tree: None), mock.patch.object(cs, "run_sides", lambda part, tree, prepare: steps.append(prepare("base"))):
             cs.mac(cp.Part("mac", cs.read_values(GOOD), self.out), types.SimpleNamespace(root=self.out, clone=lambda: {}))
         self.assertEqual(steps, ["base", ["submodules/libprisma"], (["-x"], None)])
+
+    def test_upstreams_script_is_used_when_both_sides_have_it(self):
+        script = 'exec /bin/bash "$repo_root/scripts/xcodebuild-package-tests.sh" DemoTests "$@"\n'
+        def tree(texts, schemes=("a", "b")):
+            def git(*arguments, check_exit=True):
+                commit = arguments[1][0]
+                return texts.get(commit, "") if arguments[0] == "show" else "blob" if commit in schemes and arguments[2].endswith("/DemoTests.xcscheme") else ""
+            return types.SimpleNamespace(values=cs.read_values(GOOD), git=git)
+        self.assertEqual(cs.xcode_scheme(tree({"a": script, "b": script})), "DemoTests")
+        # The last line of packages/StoriesUI/Tests/run-tests.sh at f6902cd7.
+        copy = """exec xcodebuild test ${plugin_flags[@]+"${plugin_flags[@]}"} -workspace Telegram-Mac.xcworkspace -scheme DemoTests -destination 'platform=macOS,arch=arm64' "OTHER_LDFLAGS=\\$(inherited) ${flags[*]}" "$@"\n"""
+        self.assertEqual(cs.xcode_scheme(tree({"a": copy, "b": script})), "DemoTests")
+        self.assertIsNone(cs.xcode_scheme(tree({side: copy.replace("${flags[*]}", "-lother") for side in "ab"})))
+        for texts, schemes in (({}, "ab"), ({"a": "swift test\n", "b": "swift test\n"}, "ab"), ({"a": script, "b": script}, ""), ({"a": script + "true\n", "b": script + "true\n"}, "ab")):
+            self.assertIsNone(cs.xcode_scheme(tree(texts, schemes)))
+        for texts in ({"a": script}, {"b": script}, {"a": script, "b": script.replace("DemoTests", "OtherTests")}):
+            with self.assertRaisesRegex(SystemExit, "in different ways"):
+                cs.xcode_scheme(tree(texts))
+
+    def xcode(self, *answers, listed=("T/A/one()", "T/A/two()", "U/B/one()"), declared=("T", "U"), changed=()):
+        """The suite of a package with two test targets. Each answer is the exit code and the log of one call of the script."""
+        root, answers, calls, self.all_calls = self.out / "tree", iter(answers), [], []
+        (root / cs.SCHEMES).mkdir(parents=True, exist_ok=True)
+        (root / cs.SCHEMES / "S.xcscheme").write_text("<Scheme><Testables>\n<TestableReference/>\n</Testables></Scheme>")
+        def timed(command, log, seconds, **options):
+            calls.append(command)
+            self.all_calls.append(command)
+            code, text = next(answers)
+            pathlib.Path(log).write_text(text)
+            return code
+        def run(command, **options):
+            self.all_calls.append(command)
+            own = lambda target: target if (root / cs.SCHEMES / f"{target}.xcscheme").exists() else "S"
+            mine = [name for name in listed if own(name.split("/")[0]) == command[command.index("-scheme") + 1]]
+            pathlib.Path(command[-1]).write_text(json.dumps({"errors": [], "values": [{"enabledTests": [{"identifier": name} for name in mine], "disabledTests": []}]}))
+        with mock.patch.object(cp, "timed", timed), mock.patch.object(cs.check, "run", run), mock.patch.object(cp, "dumped", lambda *_: {"targets": [{"type": "test", "name": name} for name in declared] + [{"type": "regular", "name": "K"}]}):
+            suite = cs.xcode_suite(types.SimpleNamespace(root=root, out=self.out, package=root / "packages/Demo", values=cs.read_values(GOOD), git=lambda *arguments: "\0".join([*changed, "packages/Demo/Sources/Demo/A.swift", ""])), "head", "S")
+        self.assertIsNone(next(answers, None))
+        return suite, calls, (root / cs.SCHEMES / "S.xcscheme").read_text()
+
+    @staticmethod
+    def said(*rows, built=True):
+        lines = "".join(f"Test Case '-[{name}]' started.\n" + (f"Test Case '-[{name}]' {word} (0.1 seconds).\n" if word else "boom\nRestarting after unexpected exit, crash, or test timeout\n") for name, word in rows)
+        return f"compiling\n{cs.BUILT if built else '/w/source/packages/Demo/A.swift:3:8: error: no'}\n{lines}"
+
+    def test_a_suite_that_xcode_runs(self):
+        t, u = [("T.A one", "passed"), ("T.A two", "skipped")], [("U.B one", "passed")]
+        suite, calls, scheme = self.xcode((0, self.said(*t)), (0, self.said(*u)))
+        self.assertEqual((suite["build_exit"], suite["runner"], [call[-1] for call in calls]), (0, "xcodebuild", ["-only-testing:T", "-only-testing:U"]))
+        self.assertEqual([suite["targets"][name][key] for name in "TU" for key in ("exit", "passed", "failed", "skipped", "not_run")], [0, ["A.one"], [], ["A.two"], [], 0, ["B.one"], [], [], []])
+        self.assertEqual([scheme.count(f'BlueprintIdentifier = "{name}"') for name in "TUK"], [1, 1, 0])
+        self.assertIn('ReferencedContainer = "container:packages/Demo"', scheme)
+        # One target goes wrong twice, by a failure and by a crash.
+        bad = [("T.A one", "failed"), ("T.A two", "")]
+        suite, calls, _ = self.xcode((65, self.said(*bad)), (0, self.said(*u)), (65, self.said(*bad)))
+        self.assertEqual([call[-1] for call in calls][2:], ["-only-testing:T"])
+        self.assertEqual((suite["targets"]["T"]["failed"], suite["targets"]["T"]["exits"], suite["targets"]["U"]["exit"]), (["A.one", "A.two"], [65, 65], 0))
+        self.assertEqual(cs.failed_twice(suite["targets"]["T"], self.out / "head-T.log", self.out / "head-T-again.log"), ["A.one"])
+        # Once only.
+        suite, _, _ = self.xcode((65, self.said(*bad)), (0, self.said(*u)), (0, self.said(("T.A one", "passed"), ("T.A two", "passed"))))
+        self.assertEqual((suite["targets"]["T"]["failed"], suite["targets"]["T"]["unsteady"]), ([], ["A.one", "A.two"]))
+        # A test that never came is not lost.
+        suite, _, _ = self.xcode((0, self.said(*t)), (65, self.said()), (65, self.said()))
+        self.assertEqual(suite["targets"]["U"]["not_run"], ["B.one"])
+
+    def test_no_crash_gets_lost_when_xcode_goes_on(self):
+        t, u = [("T.A one", "failed"), ("T.A two", "passed")], self.said(("U.B one", "passed"))
+        # The process of U dies after its last test, beside a target with a failure of its own.
+        suite, _, _ = self.xcode((65, self.said(*t)), (65, u), (65, self.said(*t)), (65, u))
+        self.assertEqual((suite["targets"]["T"]["failed"], suite["targets"]["U"]["failed"]), (["A.one"], [cp.check.PROCESS]))
+        # The same inside a target with such a failure.
+        dead = self.said(*t) + cs.RESTART + " in Demo\n"
+        suite, _, _ = self.xcode((65, dead), (0, u), (65, dead))
+        self.assertEqual(suite["targets"]["T"]["failed"], [cp.check.PROCESS, "A.one"])
+        # A test that dies, starts again and passes, at once or after others.
+        for rows in ([("T.A one", ""), ("T.A one", "passed"), ("T.A two", "passed")], [("T.A one", ""), ("T.A two", "passed"), ("T.A one", "passed")]):
+            suite, _, _ = self.xcode((0, self.said(*rows)), (0, u), (0, self.said(*rows)))
+            self.assertEqual((suite["targets"]["T"]["passed"], suite["targets"]["T"]["failed"]), (["A.two"], ["A.one"]))
+
+    def test_two_runs_that_go_wrong_in_different_places(self):
+        good = "".join(f"Test Case '-[T.A {name}]' started.\nTest Case '-[T.A {name}]' passed (0.1 seconds).\n" for name in ("one", "two"))
+        between = f"{cs.BUILT}\n{good}{cs.RESTART}\n"
+        for first in (self.said(("T.A one", "failed"), ("T.A two", "passed")), between):
+            with self.assertRaisesRegex(SystemExit, "in different places.*, then A.two"):
+                self.xcode((65, first), (65, self.said(("T.A one", "passed"), ("T.A two", ""))), listed=("T/A/one()", "T/A/two()"), declared=("T",))
+
+    def test_a_target_with_its_own_scheme_runs_with_it(self):
+        row = '<BuildableReference\n BlueprintIdentifier = "{}"\n BlueprintName = "{}"\n ReferencedContainer = "container:packages/{}">\n</BuildableReference>'
+        place = self.out / "tree" / cs.SCHEMES
+        place.mkdir(parents=True)
+        (place / "U.xcscheme").write_text(f"<Testables>{row.format('U', 'U', 'Demo')}</Testables>")
+        t, u = self.said(("T.A one", "passed"), ("T.A two", "passed")), self.said(("U.B one", "passed"))
+        suite, calls, scheme = self.xcode((0, t), (0, u))
+        self.assertEqual([(call[2], call[-1]) for call in calls], [("S", "-only-testing:T"), ("U", "-only-testing:U")])
+        self.assertEqual([suite["targets"][name]["passed"] for name in "TU"], [["A.one", "A.two"], ["B.one"]])
+        # A scheme is finished with its list and its second run before the next one builds.
+        bad = self.said(("T.A one", "failed"), ("T.A two", "passed"))
+        suite, calls, _ = self.xcode((65, bad), (65, bad), (0, u))
+        self.assertEqual([call[call.index("-scheme") + 1] + " list" if "-enumerate-tests" in call else call[2] for call in self.all_calls], ["S", "S list", "S", "U", "U list"])
+        # The second scheme does not build: nothing of the first one counts.
+        suite, _, _ = self.xcode((0, t), (65, self.said(built=False)))
+        self.assertEqual((suite["build_exit"], suite["targets"]), (65, {}))
+        self.assertEqual([text.count(f'BlueprintIdentifier = "{name}"') for text in (scheme, (place / "U.xcscheme").read_text()) for name in "TU"], [1, 0, 0, 1])
+        # The package's scheme has it, or the scheme with its name is about another package.
+        (place / "S.xcscheme").write_text(row.format("U", "U", "Demo"))
+        self.assertEqual(cs.by_scheme(self.out / "tree", "Demo", "S", ["T", "U"]), {"S": ["T", "U"]})
+        (place / "S.xcscheme").write_text("")
+        (place / "U.xcscheme").write_text(row.format("U", "U", "Other"))
+        self.assertEqual(cs.by_scheme(self.out / "tree", "Demo", "S", ["T", "U"]), {"S": ["T", "U"]})
+
+    def test_a_build_goes_on_after_an_import_that_nobody_declared(self):
+        # From run 52033532848.
+        place, manifest = "packages/TelegramUtils/Tests/UITestSupport/TestWindow.swift", "packages/TelegramUtils/Package.swift"
+        stop = (f"error: Clang dependency scanning failure:  (in target 'UITestSupport' from project 'TelegramUtils')\n/w/source/{place}:2:8: error: Unable to resolve module dependency: 'LoomAppKit' (in target 'UITestSupport' from project 'TelegramUtils')\n"
+                "** TEST BUILD FAILED **\n")
+        good = (0, self.said(("T.A one", "passed"), ("T.A two", "passed")))
+        one = {"listed": ("T/A/one()", "T/A/two()"), "declared": ("T",)}
+        # The pass over the rest stops there too, or gets through, and then says nothing about the tests.
+        for rest in ((65, stop), (0, self.said(("T.A one", "failed"), ("T.A two", "")))):
+            suite, calls, _ = self.xcode((65, stop), rest, good, **one)
+            self.assertEqual((suite["build_exit"], suite["went_on"], suite["targets"]["T"]["passed"], suite["targets"]["T"]["failed"]), (0, [[f"{place}: LoomAppKit"]], ["A.one", "A.two"], []))
+            self.assertEqual(["-IDEBuildingContinueBuildingAfterErrors=YES" in call for call in calls], [False, True, False])
+        self.assertEqual(len(self.xcode((65, stop), (65, stop), (65, stop), (65, stop), good, **one)[0]["went_on"]), 2)
+        self.assertNotIn("went_on", self.xcode(good, **one)[0])
+        with self.assertRaisesRegex(SystemExit, "stopped 3 times .*LoomAppKit"):
+            self.xcode(*[(65, stop)] * 5, **one)
+        # Ours to answer for: a side changes the file or its manifest, or there is another error, or no place at all.
+        order = (manifest, "packages/Demo/Package.swift", "packages/Other/Package.swift", "packages/Loom/Package.resolved", "A.xcodeproj/project.pbxproj", f"{cs.SCHEMES}/S.xcscheme", "submodules/telegram-ios", "scripts/a.sh")
+        for changed, text in (([place], stop), *(([path], stop) for path in order), ([], stop + ERROR + "\n"), ([], stop.splitlines()[0]), ([], "")):
+            suite, calls, _ = self.xcode((65, text), changed=changed, **one)
+            self.assertEqual((suite["build_exit"], suite["targets"], len(calls)), (65, {}, 1))
+        self.assertEqual(self.xcode((cp.TIMED_OUT, stop), **one)[0]["build_exit"], cp.TIMED_OUT)
+        # Another error that shows only when the module is there.
+        self.assertEqual(self.xcode((65, stop), (65, stop), (65, ERROR), **one)[0]["build_exit"], 65)
+
+    def test_a_suite_of_xcode_that_nobody_can_judge(self):
+        t, u = self.said(("T.A one", "passed"), ("T.A two", "passed")), self.said(("U.B one", "passed"))
+        suite, _, _ = self.xcode((cp.TIMED_OUT, t), (0, u), (0, t))
+        self.assertEqual(suite["targets"]["T"]["exits"][0], cp.TIMED_OUT)
+        for answers in (((65, self.said(built=False)),), ((0, t), (65, self.said(built=False)))):
+            suite, calls, _ = self.xcode(*answers)
+            self.assertEqual((suite["build_exit"], suite["build_errors"], suite["targets"], len(calls)), (65, ["/w/source/packages/Demo/A.swift:3:8: error: no"], {}, len(answers)))
+        suite, _, _ = self.xcode((cp.TIMED_OUT, "compiling\n"))
+        self.assertEqual(suite["build_exit"], cp.TIMED_OUT)
+        for listed, declared in ((("T/A/one()",), ("T", "U")), (("T/A/one()", "K/C/one()"), ("T",))):
+            with self.assertRaisesRegex(SystemExit, "Xcode lists"):
+                self.xcode(*[(0, t)] * len(declared), listed=listed, declared=declared)
+        with self.assertRaisesRegex(SystemExit, r"can't be read: T/one\(\)"):
+            self.xcode((0, t), listed=("T/one()",), declared=("T",))
+        suite, _, _ = self.xcode((0, t), listed=("T/Base", "T/A/one()", "T/A/two()"), declared=("T",))
+        self.assertEqual((suite["targets"]["T"]["passed"], suite["targets"]["T"]["not_run"]), (["A.one", "A.two"], []))
+        with self.assertRaisesRegex(SystemExit, "can't be read: broken"):
+            cs.enumerated({"errors": ["broken"], "values": []})
+        with self.assertRaisesRegex(SystemExit, "no list of tests"):
+            cs.every_target("<Scheme/>", "Demo", ["T"])
 
     def test_a_class_that_a_crash_kept_from_running_runs_alone(self):
         case = lambda name, word: f"Test Case '{name}' started at 2026\n" + (f"Test Case '{name}' {word} (0.1 seconds)\n" if word else "")
@@ -155,7 +339,7 @@ class RunTests(unittest.TestCase):
 
         def tree(package="Demo", marks=("1", "1"), text=header):
             blobs = dict(zip((values["base"], values["head"]), marks))
-            return types.SimpleNamespace(values={**values, "package": package}, out=self.out, package=self.out, clone=lambda: {}, checkout=lambda label: None, submodules=lambda without: [], ios=lambda: {},
+            return types.SimpleNamespace(values={**values, "package": package}, out=self.out, root=self.out, package=self.out, clone=lambda: {}, checkout=lambda label: None, submodules=lambda without: [], ios=lambda: {},
                                          git=lambda command, place: text if command == "show" else blobs.get(place.partition(":")[0], "x"))
 
         def run(links, **more):
@@ -189,11 +373,51 @@ class RunTests(unittest.TestCase):
             with self.assertRaises(SystemExit, msg=header):
                 cs.stand_in_text(header)
 
+    def rust(self, script=None):
+        """A checkout whose rust/app/build.sh is this script, and a compiler that only says its name."""
+        root, tools = self.out / "tree", self.out / "bin"
+        (root / "rust/app").mkdir(parents=True, exist_ok=True)
+        (root / "rust/app/build.sh").unlink(missing_ok=True) if script is None else (root / "rust/app/build.sh").write_text(script)
+        tools.mkdir(exist_ok=True)
+        for name, text in (("rustc", "echo rustc 1.96.1"), ("uname", "echo Darwin")):
+            (tools / name).write_text(f"#!/bin/bash\n{text}\n")
+            (tools / name).chmod(0o755)
+        return types.SimpleNamespace(root=root, out=self.out)
+
+    MADE = 'set -e; [ ! -e build ]; [ ! -e "$CARGO_TARGET_DIR" ]; mkdir -p build "$CARGO_TARGET_DIR"; echo %s > build/libloom_bridge.dylib; echo left > "$CARGO_TARGET_DIR/cache"\n'
+
+    def test_each_side_gets_its_own_library_in_rust(self):
+        with mock.patch.object(cs.sys, "platform", "darwin"), mock.patch.dict(cs.os.environ, PATH=f"{self.out / 'bin'}:{cs.os.environ['PATH']}"):
+            said = []
+            for script in (self.MADE % "base", self.MADE % "head", None):
+                library = cp.rust_library(self.rust(script), "base")
+                said.append(library.read_text().strip() if library else None)
+            self.assertEqual(said, ["base", "head", None])
+            # The library of the last side is gone too, or packages of a commit without one would link it.
+            self.assertFalse((self.out / "tree/rust/app/build").exists())
+            for script, words in (("echo 'error: could not compile demo' >&2; exit 3\n", "of the head was not built, exit code 3, .*error: could not compile demo"), ("exit 0\n", "exit code 0, .*rustc 1.96.1"), (self.MADE % "x" + "exit 1\n", "exit code 1")):
+                with self.assertRaisesRegex(SystemExit, words):
+                    cp.rust_library(self.rust(script), "head")
+
+    def test_every_program_links_the_library_in_rust(self):
+        library = self.out / "libloom_bridge.a"
+        library.write_bytes(b"one")
+        self.assertEqual((cp.rust_link(None), cp.rust_said(None)), ((), None))
+        self.assertEqual(cp.rust_link(library), ("-Xlinker", str(library)))
+        self.assertEqual(cp.rust_said(library), {"sha256": hashlib.sha256(b"one").hexdigest(), "bytes": 3})
+        tree = types.SimpleNamespace(values=cs.read_values(GOOD), out=self.out, root=self.out, package=self.out, clone=lambda: {}, checkout=lambda label: None, submodules=lambda without: [], git=lambda *a: "x", ios=lambda: {})
+        part, given = cp.Part("linux", cs.read_values(GOOD), self.out), []
+        with mock.patch.object(cs.sys, "platform", "linux"), mock.patch.object(cp, "unpack_engine", lambda: "engine"), mock.patch.object(cs.check, "run", lambda *a, **k: types.SimpleNamespace(stdout="")), \
+                mock.patch.object(cp, "rust_library", lambda tree, label: library if label == "head" else None), mock.patch.object(cs, "run_sides", lambda part, tree, prepare: given.extend(prepare(label)[0] for label in ("base", "head"))):
+            cs.linux(part, tree)
+        self.assertEqual(given, [(), cp.rust_link(library)])
+        self.assertEqual(part.data["rust_library"], {"base": None, "head": cp.rust_said(library)})
+
     def test_a_submodule_that_does_not_arrive_stops_the_run(self):
         values = cs.read_values({**GOOD, "RED_SHA": "c" * 40})
         built = []
         for absent in (["submodules/tlottie"], []):
-            tree = types.SimpleNamespace(values=values, out=self.out, package=self.out, clone=lambda: {}, checkout=lambda label: None, submodules=lambda without: absent, git=lambda *a: "x", ios=lambda: {})
+            tree = types.SimpleNamespace(values=values, out=self.out, root=self.out, package=self.out, clone=lambda: {}, checkout=lambda label: None, submodules=lambda without: absent, git=lambda *a: "x", ios=lambda: {})
             part = cp.Part("linux", values, self.out)
             with mock.patch.object(cs.sys, "platform", "linux"), mock.patch.object(cp, "unpack_engine", lambda: "engine"), mock.patch.object(cs.check, "run", lambda *a, **k: types.SimpleNamespace(stdout="")), \
                     mock.patch.object(cs, "run_sides", lambda part, tree, prepare: built.append(prepare("red"))):

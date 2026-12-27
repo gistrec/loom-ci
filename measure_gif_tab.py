@@ -40,7 +40,8 @@ def build(label):
     absent = tree.submodules(without=("submodules/tgcalls",))
     if absent:
         raise SystemExit(f"check: submodules can't be fetched: {', '.join(absent)}")
-    known = {"commit": values[side], "telegram_ios": tree.ios(), "stand_in": check_suites.stand_in_for_calls(tree), "native": str(cp.native_engine(folder)), "engine": str(folder)}
+    library = cp.rust_library(tree, side)
+    known = {"commit": values[side], "rust_link": list(cp.rust_link(library.resolve() if library else None)), "rust_library": cp.rust_said(library), "telegram_ios": tree.ios(), "stand_in": check_suites.stand_in_for_calls(tree), "native": str(cp.native_engine(folder)), "engine": str(folder)}
     pathlib.Path("known.json").write_text(json.dumps(known))
     attempt(label, 1)
 
@@ -71,7 +72,7 @@ def attempt(label, number):
     driver = pathlib.Path("drivers/GifTabMeasureTests.swift")
     shutil.copy(driver, tests)
     environment = {**os.environ, "TELEGRAM_ENGINE": known["engine"], "LD_LIBRARY_PATH": ":".join(filter(None, [str(native), os.environ.get("LD_LIBRARY_PATH")]))}
-    place = ["--package-path", str(package), "--scratch-path", str(pathlib.Path("build").resolve()), "-c", "release", "-Xswiftc", "-enable-testing"]
+    place = ["--package-path", str(package), "--scratch-path", str(pathlib.Path("build").resolve()), "-c", "release", "-Xswiftc", "-enable-testing", *known["rust_link"]]
     log = OUT / f"{label}-build-{number}.log"
     began = time.time()
     code = cp.timed(["swift", "build", "--build-tests", *place], log, 19000, cwd=package.parents[1], env=environment)
@@ -132,7 +133,7 @@ def interval(differences):
 def measure():
     for path in pathlib.Path("programs").glob("*.tar.gz"):
         check.run(["tar", "-xzf", str(path), "-C", "programs"])
-    commits = {"base": os.environ["BASE_SHA"], "a": os.environ["A_SHA"], "b": os.environ["B_SHA"]}
+    commits = {"base": os.environ["BASE_SHA"], "head": os.environ["HEAD_SHA"]}
     about = {label: json.loads(pathlib.Path(f"programs/program-{label}/about.json").read_text()) for label in commits}
     if len({about[label]["driver"] for label in commits}) != 1:
         raise SystemExit("check: the sides were built with different drivers")
@@ -148,16 +149,15 @@ def measure():
     maps = [run["made"] for label in runs for run in runs[label]]
     if any(found != maps[0] for found in maps):
         raise SystemExit(f"check: the steps do not make the same GIFs on all sides: {maps}")
-    rows = [f"Base: {commits['base']}", f"A: {commits['a']}", f"B: {commits['b']}", f"Run: https://github.com/{REPOSITORY}/actions/runs/{os.environ['GITHUB_RUN_ID']}", f"Machine: {cpu}, {os.cpu_count()} processors, {platform.platform()}, Release build", "",
+    rows = [f"Base: {commits['base']}", f"Head: {commits['head']}", f"Run: https://github.com/{REPOSITORY}/actions/runs/{os.environ['GITHUB_RUN_ID']}", f"Machine: {cpu}, {os.cpu_count()} processors, {platform.platform()}, Release build", "",
             f"{ROUNDS} rounds, each side runs once in every round, in all orders. Microseconds of CPU time for one step. Difference: median of the paired differences and its 95 % bootstrap interval. A step of scroll or fling moves the list by one row and makes three GIFs."]
-    for variant in ("a", "b"):
-        rows += ["", f"{variant.upper()} against the base", "", "| Step | Time | Before | After | Difference | 95 % interval | Change |", "|---|---|---|---|---|---|---|"]
-        for name in runs["base"][0]["median"]:
-            for field in FIELDS:
-                before, after = ([run["median"][name][field] for run in runs[label]] for label in ("base", variant))
-                differences = [new - old for old, new in zip(before, after)]
-                middle, (low, high) = statistics.median(differences), interval(differences)
-                rows.append(f"| {name} | {field} | {statistics.median(before):.1f} | {statistics.median(after):.1f} | {middle:+.1f} | {low:+.1f} to {high:+.1f} | {middle / statistics.median(before) * 100:+.1f} % |")
+    rows += ["", "| Step | Time | Before | After | Difference | 95 % interval | Change |", "|---|---|---|---|---|---|---|"]
+    for name in runs["base"][0]["median"]:
+        for field in FIELDS:
+            before, after = ([run["median"][name][field] for run in runs[label]] for label in ("base", "head"))
+            differences = [new - old for old, new in zip(before, after)]
+            middle, (low, high) = statistics.median(differences), interval(differences)
+            rows.append(f"| {name} | {field} | {statistics.median(before):.1f} | {statistics.median(after):.1f} | {middle:+.1f} | {low:+.1f} to {high:+.1f} | {middle / statistics.median(before) * 100:+.1f} % |")
     for label in runs:
         rows += ["", f"{label}: samples {runs[label][0]['count']}, steps by the GIFs they made {runs[label][0]['made']}", *dict.fromkeys(line for run in runs[label] for line in run["seen"])]
     text = "\n".join(rows) + "\n"
