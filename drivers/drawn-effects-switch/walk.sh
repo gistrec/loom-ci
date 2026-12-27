@@ -97,10 +97,10 @@ step "Drag the button to its end: Lockdown Mode is off"
 film 07-end $((left - 20)) $((top - 60)) $((wide + 40)) $((high + 100)) 5 drag $((left + 23)) $row $((left + wide + 10)) $row
 sleep 2; look 08-off; check "the dialog is gone" gone "Turn Off*"
 step "Open the page of Telegram Premium"
-WARM=12 start a -- tg://settings/premium; sleep 3; look 10-premium
+WARM=12 start a --open premium.boarding; look 10-premium
 step "Open the page about uploads"
-reach "Unlimited Cloud Storage*" 590 400; sleep 4; look 11-uploads
+go "Telegram Business*|Business*"; sleep 3; look 11-business; key Right; sleep 2; look 12-limits; key Right; sleep 4; look 13-uploads
 check "the symbols fall" moves "the page" 400 60 380 300 8 0.2
-film 12-uploads 40 30 1100 740 3 sleep 3
+film 14-uploads 40 30 1100 740 3 sleep 3
 step "Go on without the accessibility bus"
-names off; at 1250 790; sleep 3; pic 13-end
+names off; at 1250 790; sleep 3; pic 15-end
