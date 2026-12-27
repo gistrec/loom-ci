@@ -78,13 +78,7 @@ jobs:
           echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
       - run: python3 -u rust_module.py fetch
       - run: python3 -u rust_module.py build
-      - run: python3 -u rust_module.py check
-      - if: runner.os == 'Linux' && inputs.mutant != ''
-        run: python3 -u rust_module.py mutant
-      - run: python3 -u rust_module.py compare
-      - run: python3 -u rust_module.py measure
-      - if: always()
-        run: python3 -u rust_module.py report
+      - run: python3 -u today.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
