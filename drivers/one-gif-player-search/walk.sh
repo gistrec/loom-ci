@@ -71,14 +71,17 @@ search() { # search NAME : the row of the search, as a picture four times larger
   set -- "$1" $b; zoom "$1" $(( $2 - 4 )) $(( $3 - 4 )) $(( $4 + 8 )) $(( $5 + 8 ))
   echo "##### right of the search field"; names beside entry Search; echo "#####"
   note "$1: $(names beside entry Search | grep -c 'push button') buttons in the row of the search"; }
+tab() { if [ $skin = desktop ]; then tap "push button" "$1, *"; else tap "radio button" "$1"; fi; } # the skin Desktop calls its tabs "GIFs, 1" and makes them buttons
+open_() { if [ $skin = desktop ]; then el "push button" "GIFs, *"; else el "radio button" GIFs; fi; }
 walk() { # walk SKIN : the GIF tab, its search and the two other tabs
+  skin=$1
   step "$1: open the chat with Alice Cooper and the emoji panel"
   WARM=9 start a; tap "push button" "Lab Channel, *"; tap "push button" "Alice Cooper, *"; sleep 1; pic $1-01-chat
   tap "push button" "$BUTTON"; sleep 2; pic $1-02-panel; echo "##### $1"; names tree; echo "#####"
   step "$1: the search of the emoji tab and of the sticker tab"
-  tap "radio button" Emoji; sleep 1; search $1-03-emoji-search; tap "radio button" Stickers; sleep 2; pic $1-04-stickers; search $1-05-sticker-search
+  tab Emoji; sleep 1; search $1-03-emoji-search; tab Stickers; sleep 2; pic $1-04-stickers; search $1-05-sticker-search
   step "$1: open the GIF tab, both GIFs play"
-  tap "radio button" GIFs; sleep 3; pic $1-06-gifs; plays; search $1-07-gif-search
+  tab GIFs; sleep 3; pic $1-06-gifs; plays; search $1-07-gif-search
   step "$1: click the search: it has the focus, the GIFs go on"
   tap entry Search; sleep 1; pic $1-08-search-focus; plays
   step "$1: type a word: the saved GIFs leave, nothing is found without a connection"
@@ -86,14 +89,14 @@ walk() { # walk SKIN : the GIF tab, its search and the two other tabs
   step "$1: clear the search: the saved GIFs come back and play"
   key BackSpace; key BackSpace; key BackSpace; sleep 2; pic $1-10-search-cleared; plays
   step "$1: type again and close the search with Escape"
-  text "cat"; sleep 2; key Escape; sleep 2; pic $1-11-after-escape; said "the GIF tab is still open" el "radio button" GIFs
-  el "radio button" GIFs >/dev/null || { tap "push button" "$BUTTON"; sleep 1; tap "radio button" GIFs; sleep 2; }; plays
+  text "cat"; sleep 2; key Escape; sleep 2; pic $1-11-after-escape; open_ >/dev/null && note "the panel is still open" || note "Escape closed the whole panel"
+  open_ >/dev/null || { tap "push button" "$BUTTON"; sleep 1; tab GIFs; sleep 2; }; plays
   step "$1: the wheel over the GIFs"
   local b; b=$(el "push button" GIF 1); scroll $(mid $b) 6; sleep 1; pic $1-12-scrolled; scroll $(mid $b) -12; sleep 2; pic $1-13-scrolled-back; plays
   step "$1: hold a GIF: the large preview"
-  film $1-14-preview 40 30 1100 740 5 press $(mid $b) 3; sleep 1.5; plays
+  b=$(el "push button" GIF 1); film $1-14-preview 40 30 1100 740 5 press $(mid $b) 3; sleep 1.5; plays
   step "$1: send a GIF"
-  film $1-15-flight 40 30 1100 740 4 press $(mid $b); sleep 2; pic $1-16-sent
+  b=$(el "push button" GIF 1); film $1-15-flight 40 30 1100 740 4 press $(mid $b); sleep 2; pic $1-16-sent
 }
 
 step "Start the app with the sample account"
