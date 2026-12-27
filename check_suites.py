@@ -177,23 +177,25 @@ def xcode_result(listed, text, code):
 
 
 TRIES = 3
+# What decides the order in which Xcode builds the modules.
+ORDER = re.compile(r"(?:^|/)Package(?:@swift-[\d.]+)?\.(?:swift|resolved)$|\.(?:xcodeproj|xcworkspace)/|\.(?:xcscheme|xcconfig)$|^(?:scripts|submodules)/")
 
 
 def undeclared(tree, build):
-    """The imports at which a build stopped because a manifest does not name their module, when that is its only fault and no side differs there.
+    """The imports at which a build stopped because a manifest does not name their module, when that is its only fault and the change edits neither these files nor what decides the order of the build.
 
     Then it is luck whether the module is compiled in time. Xcode starts again at the same target and stops there again, so it first has to build the rest. packages/TelegramUtils has such an import since 1b08655c."""
     found = {}
     for line in cp.build_errors(build):
-        match = re.search(r"(?:^|/source/)(packages/([^/:]+)/[^:]+):\d+:\d+: error: (?:Unable to resolve module dependency:|no such module) '(\w+)'", line)
+        match = re.search(r"(?:^|/source/)(packages/[^:]+):\d+:\d+: error: (?:Unable to resolve module dependency:|no such module) '(\w+)'", line)
         if match:
-            found[match[1]] = match[3], f"packages/{match[2]}/Package.swift"
+            found[match[1]] = match[2]
         elif not re.match(r"error: Clang dependency scanning failure:", line):
             return []
-    paths = [*found, *(manifest for _, manifest in found.values())]
-    if not found or tree.git("diff", "--name-only", tree.values["base"], tree.values["head"], "--", *paths).strip():
+    changed = tree.git("diff", "--name-only", "--no-renames", "-z", tree.values["base"], tree.values["head"]).split("\0")
+    if any(path in found or ORDER.search(path) for path in changed):
         return []
-    return sorted(f"{path}: {module}" for path, (module, _) in found.items())
+    return sorted(f"{path}: {module}" for path, module in found.items())
 
 
 def xcode_suite(tree, label, scheme):

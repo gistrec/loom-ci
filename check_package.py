@@ -411,9 +411,12 @@ def timed(command, log, seconds, **options):
 
 
 def steady(first, second):
-    """What went wrong in both runs of a test target. A test that went wrong once is unsteady and counts as passed."""
-    wrong = {key: sorted(set(first[key]) & {*second["failed"], *second["not_run"]}) for key in ("failed", "not_run")}
-    unsteady = sorted({*first["failed"], *first["not_run"]} - {*wrong["failed"], *wrong["not_run"]})
+    """What went wrong in both runs of a test target. A test that went wrong in one of them is unsteady and counts as passed."""
+    once, twice = ({*result["failed"], *result["not_run"]} for result in (first, second))
+    if once and twice and not once & twice:
+        raise SystemExit(f"check: two runs of the tests went wrong in different places, so nobody knows what they say: {', '.join(sorted(once)[:3])}, then {', '.join(sorted(twice)[:3])}")
+    wrong = {key: sorted(set(first[key]) & twice) for key in ("failed", "not_run")}
+    unsteady = sorted(once ^ twice)
     passed = sorted({*first["passed"], *(name for name in unsteady if name in second["passed"])})
     return {**first, **wrong, "passed": passed, "unsteady": unsteady, "exits": [first["exit"], second["exit"]]}
 

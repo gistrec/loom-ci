@@ -190,7 +190,7 @@ class RunTests(unittest.TestCase):
             mine = [name for name in listed if own(name.split("/")[0]) == command[command.index("-scheme") + 1]]
             pathlib.Path(command[-1]).write_text(json.dumps({"errors": [], "values": [{"enabledTests": [{"identifier": name} for name in mine], "disabledTests": []}]}))
         with mock.patch.object(cp, "timed", timed), mock.patch.object(cs.check, "run", run), mock.patch.object(cp, "dumped", lambda *_: {"targets": [{"type": "test", "name": name} for name in declared] + [{"type": "regular", "name": "K"}]}):
-            suite = cs.xcode_suite(types.SimpleNamespace(root=root, out=self.out, package=root / "packages/Demo", values=cs.read_values(GOOD), git=lambda *arguments: "\n".join(set(changed) & set(arguments))), "head", "S")
+            suite = cs.xcode_suite(types.SimpleNamespace(root=root, out=self.out, package=root / "packages/Demo", values=cs.read_values(GOOD), git=lambda *arguments: "\0".join([*changed, "packages/Demo/Sources/Demo/A.swift", ""])), "head", "S")
         self.assertIsNone(next(answers, None))
         return suite, calls, (root / cs.SCHEMES / "S.xcscheme").read_text()
 
@@ -233,6 +233,13 @@ class RunTests(unittest.TestCase):
             suite, _, _ = self.xcode((0, self.said(*rows)), (0, u), (0, self.said(*rows)))
             self.assertEqual((suite["targets"]["T"]["passed"], suite["targets"]["T"]["failed"]), (["A.two"], ["A.one"]))
 
+    def test_two_runs_that_go_wrong_in_different_places(self):
+        good = "".join(f"Test Case '-[T.A {name}]' started.\nTest Case '-[T.A {name}]' passed (0.1 seconds).\n" for name in ("one", "two"))
+        between = f"{cs.BUILT}\n{good}{cs.RESTART}\n"
+        for first in (self.said(("T.A one", "failed"), ("T.A two", "passed")), between):
+            with self.assertRaisesRegex(SystemExit, "in different places.*, then A.two"):
+                self.xcode((65, first), (65, self.said(("T.A one", "passed"), ("T.A two", ""))), listed=("T/A/one()", "T/A/two()"), declared=("T",))
+
     def test_a_target_with_its_own_scheme_runs_with_it(self):
         row = '<BuildableReference\n BlueprintIdentifier = "{}"\n BlueprintName = "{}"\n ReferencedContainer = "container:packages/{}">\n</BuildableReference>'
         place = self.out / "tree" / cs.SCHEMES
@@ -274,7 +281,8 @@ class RunTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "stopped 3 times .*LoomAppKit"):
             self.xcode(*[(65, stop)] * 5, **one)
         # Ours to answer for: a side changes the file or its manifest, or there is another error, or no place at all.
-        for changed, text in (([place], stop), ([manifest], stop), ([], stop + ERROR + "\n"), ([], stop.splitlines()[0]), ([], "")):
+        order = (manifest, "packages/Demo/Package.swift", "packages/Other/Package.swift", "packages/Loom/Package.resolved", "A.xcodeproj/project.pbxproj", f"{cs.SCHEMES}/S.xcscheme", "submodules/telegram-ios", "scripts/a.sh")
+        for changed, text in (([place], stop), *(([path], stop) for path in order), ([], stop + ERROR + "\n"), ([], stop.splitlines()[0]), ([], "")):
             suite, calls, _ = self.xcode((65, text), changed=changed, **one)
             self.assertEqual((suite["build_exit"], suite["targets"], len(calls)), (65, {}, 1))
         self.assertEqual(self.xcode((cp.TIMED_OUT, stop), **one)[0]["build_exit"], cp.TIMED_OUT)
