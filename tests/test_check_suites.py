@@ -175,15 +175,17 @@ class RunTests(unittest.TestCase):
 
     def xcode(self, *answers, listed=("T/A/one()", "T/A/two()", "U/B/one()"), declared=("T", "U"), changed=()):
         """The suite of a package with two test targets. Each answer is the exit code and the log of one call of the script."""
-        root, answers, calls = self.out / "tree", iter(answers), []
+        root, answers, calls, self.all_calls = self.out / "tree", iter(answers), [], []
         (root / cs.SCHEMES).mkdir(parents=True, exist_ok=True)
         (root / cs.SCHEMES / "S.xcscheme").write_text("<Scheme><Testables>\n<TestableReference/>\n</Testables></Scheme>")
         def timed(command, log, seconds, **options):
             calls.append(command)
+            self.all_calls.append(command)
             code, text = next(answers)
             pathlib.Path(log).write_text(text)
             return code
         def run(command, **options):
+            self.all_calls.append(command)
             own = lambda target: target if (root / cs.SCHEMES / f"{target}.xcscheme").exists() else "S"
             mine = [name for name in listed if own(name.split("/")[0]) == command[command.index("-scheme") + 1]]
             pathlib.Path(command[-1]).write_text(json.dumps({"errors": [], "values": [{"enabledTests": [{"identifier": name} for name in mine], "disabledTests": []}]}))
@@ -240,6 +242,13 @@ class RunTests(unittest.TestCase):
         suite, calls, scheme = self.xcode((0, t), (0, u))
         self.assertEqual([(call[2], call[-1]) for call in calls], [("S", "-only-testing:T"), ("U", "-only-testing:U")])
         self.assertEqual([suite["targets"][name]["passed"] for name in "TU"], [["A.one", "A.two"], ["B.one"]])
+        # A scheme is finished with its list and its second run before the next one builds.
+        bad = self.said(("T.A one", "failed"), ("T.A two", "passed"))
+        suite, calls, _ = self.xcode((65, bad), (65, bad), (0, u))
+        self.assertEqual([call[call.index("-scheme") + 1] + " list" if "-enumerate-tests" in call else call[2] for call in self.all_calls], ["S", "S list", "S", "U", "U list"])
+        # The second scheme does not build: nothing of the first one counts.
+        suite, _, _ = self.xcode((0, t), (65, self.said(built=False)))
+        self.assertEqual((suite["build_exit"], suite["targets"]), (65, {}))
         self.assertEqual([text.count(f'BlueprintIdentifier = "{name}"') for text in (scheme, (place / "U.xcscheme").read_text()) for name in "TU"], [1, 0, 0, 1])
         # The package's scheme has it, or the scheme with its name is about another package.
         (place / "S.xcscheme").write_text(row.format("U", "U", "Demo"))

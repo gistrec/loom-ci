@@ -205,7 +205,7 @@ def xcode_suite(tree, label, scheme):
     for name, targets in schemes.items():
         path = tree.root / SCHEMES / f"{name}.xcscheme"
         path.write_text(every_target(path.read_text(), package, targets))
-    flags, said = ["-derivedDataPath", str(place), "MACOSX_DEPLOYMENT_TARGET=12.0", "CODE_SIGNING_ALLOWED=NO", "COMPILER_INDEX_STORE_ENABLE=NO", "-skipMacroValidation"], {}
+    flags = ["-derivedDataPath", str(place), "MACOSX_DEPLOYMENT_TARGET=12.0", "CODE_SIGNING_ALLOWED=NO", "COMPILER_INDEX_STORE_ENABLE=NO", "-skipMacroValidation"]
 
     def tests(name, end="", more=()):
         """The exit code of one target, and what the log says before and after its build was done. The first call builds nearly everything."""
@@ -217,37 +217,42 @@ def xcode_suite(tree, label, scheme):
         log.write_text(text)
         return code, build, built, text
 
-    for name in suite["declared"]:
-        for left in reversed(range(TRIES)):
-            code, build, built, text = tests(name)
-            if built:
-                break
-            missing = [] if code == cp.TIMED_OUT else undeclared(tree, build)
-            if not missing:
-                return {**suite, "build_exit": code or 1, "build_errors": cp.build_errors(build)}
-            if not left:
-                raise SystemExit(f"check: the build of the {label} stopped {TRIES} times at a module that the manifest does not name on either side: {'; '.join(missing)}")
-            print(f"check: the build of the {label} goes on after {'; '.join(missing)}, which the manifest does not name on either side", flush=True)
-            suite.setdefault("went_on", []).append(missing)
-            # Past the error, so that the module is there for the next call. Only a call without this setting says anything.
-            tests(name, "-rest", ["-IDEBuildingContinueBuildingAfterErrors=YES"])
-        said[name] = text, code
-    listed = {}
-    for scheme, targets in schemes.items():
-        listing = tree.out / f"{label}-{scheme}-list.json"
+    def one_scheme(scheme, targets):
+        """Tests these targets, or gives the fields of a build that failed. A build with another scheme replaces files that these bundles load, so nothing of them may come after it."""
+        said, listed = {}, tree.out / f"{label}-{scheme}-list.json"
+        for name in targets:
+            for left in reversed(range(TRIES)):
+                code, build, built, text = tests(name)
+                if built:
+                    break
+                missing = [] if code == cp.TIMED_OUT else undeclared(tree, build)
+                if not missing:
+                    return {"build_exit": code or 1, "build_errors": cp.build_errors(build), "targets": {}}
+                if not left:
+                    raise SystemExit(f"check: the build of the {label} stopped {TRIES} times at a module that the manifest does not name on either side: {'; '.join(missing)}")
+                print(f"check: the build of the {label} goes on after {'; '.join(missing)}, which the manifest does not name on either side", flush=True)
+                suite.setdefault("went_on", []).append(missing)
+                # Past the error, so that the module is there for the next call. Only a call without this setting says anything.
+                tests(name, "-rest", ["-IDEBuildingContinueBuildingAfterErrors=YES"])
+            said[name] = text, code
         check.run(["xcodebuild", "test-without-building", "-workspace", "Telegram-Mac.xcworkspace", "-scheme", scheme, "-destination", "platform=macOS,arch=arm64", "-derivedDataPath", str(place), "-disableAutomaticPackageResolution",
-                   "-skipPackagePluginValidation", "-enumerate-tests", "-test-enumeration-style", "flat", "-test-enumeration-format", "json", "-test-enumeration-output-path", str(listing)], cwd=tree.root)
-        found = enumerated(json.loads(listing.read_text()))
-        if set(found) != set(targets):
-            raise SystemExit(f"check: Xcode lists the tests of {sorted(found)} in {scheme}, the manifest has {sorted(targets)}")
-        listed.update(found)
-    for name, (text, code) in said.items():
-        result = xcode_result(listed[name], text, code)
-        if result["failed"] or result["not_run"]:
-            again, _, _, text = tests(name, "-again")
-            result = cp.steady(result, xcode_result(listed[name], text, again))
-        suite["targets"][name] = result
-        print(f"check: {label} {name}: exit {code}, " + ", ".join(f"{len(result[key])} {key}" for key in ("passed", "failed", "skipped", "not_run")), flush=True)
+                   "-skipPackagePluginValidation", "-enumerate-tests", "-test-enumeration-style", "flat", "-test-enumeration-format", "json", "-test-enumeration-output-path", str(listed)], cwd=tree.root)
+        names = enumerated(json.loads(listed.read_text()))
+        if set(names) != set(targets):
+            raise SystemExit(f"check: Xcode lists the tests of {sorted(names)} in {scheme}, the manifest has {sorted(targets)}")
+        for name, (text, code) in said.items():
+            result = xcode_result(names[name], text, code)
+            if result["failed"] or result["not_run"]:
+                again, _, _, text = tests(name, "-again")
+                result = cp.steady(result, xcode_result(names[name], text, again))
+            suite["targets"][name] = result
+            print(f"check: {label} {name}: exit {code}, " + ", ".join(f"{len(result[key])} {key}" for key in ("passed", "failed", "skipped", "not_run")), flush=True)
+        return {}
+
+    for name, targets in schemes.items():
+        failed = one_scheme(name, targets)
+        if failed:
+            return {**suite, **failed}
     return suite
 
 
