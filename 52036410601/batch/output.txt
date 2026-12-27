@@ -1,0 +1,13 @@
+shot h1-photo
+shot h2-song
+shot h3
+no dialog after 200 s
+dialog after 202
+shot h4-dialog
+shot h4-saved
+0x01200000  0 41   52   1100 740  8f69160db97c Telegram
+/tmp/tg-8ExfD2/B45DB87F-3BE1-422D-9334-CFBC9D90D1D4.mp4
+/tmp/tg-8ExfD2/A76AF4BB-9D4A-4298-9008-E2C03F4CFEE0.mp4
+/tmp/three*: No such file or directory
+shot h5-escape
+exit 0
