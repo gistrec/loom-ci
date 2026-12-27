@@ -1,0 +1,235 @@
+[base] commit 465bb5f515a8b144cbd55ff9d3eb3358adfa0cba, build exit 0
+[base]   the window is there: yes
+[base] Start the app with the sample account: ok
+[base]   picture default-01-chat
+[base]   picture default-02-panel
+[base] default: open the chat with Alice Cooper and the emoji panel: ok
+[base]   picture default-03-emoji-search, four times larger
+[base]   default-03-emoji-search: 0 buttons in the row of the search
+[base]   picture default-04-stickers
+[base]   picture default-05-sticker-search, four times larger
+[base]   default-05-sticker-search: 0 buttons in the row of the search
+[base] default: the search of the emoji tab and of the sticker tab: ok
+[base]   picture default-06-gifs
+[base]   GIF 1: 6 different pictures of the area 736,304 114x98
+[base]   GIF 1 plays: yes
+[base]   GIF 2: 6 different pictures of the area 852,304 114x98
+[base]   GIF 2 plays: yes
+[base]   picture default-07-gif-search, four times larger
+[base]   default-07-gif-search: 0 buttons in the row of the search
+[base] default: open the GIF tab, both GIFs play: ok
+[base]   picture default-08-search-focus
+[base]   GIF 1: 6 different pictures of the area 736,304 114x98
+[base]   GIF 1 plays: yes
+[base]   GIF 2: 6 different pictures of the area 852,304 114x98
+[base]   GIF 2 plays: yes
+[base] default: click the search: it has the focus, the GIFs go on: ok
+[base]   picture default-09-search-cat
+[base]   GIFs in the tree: 0
+[base] default: type a word: the saved GIFs leave, nothing is found without a connection: ok
+[base]   picture default-10-search-cleared
+[base]   GIF 1: 6 different pictures of the area 736,304 114x98
+[base]   GIF 1 plays: yes
+[base]   GIF 2: 6 different pictures of the area 852,304 114x98
+[base]   GIF 2 plays: yes
+[base] default: clear the search: the saved GIFs come back and play: ok
+[base]   picture default-11-after-escape
+[base]   the panel is still open
+[base]   GIF 1: 5 different pictures of the area 736,304 114x98
+[base]   GIF 1 plays: yes
+[base]   GIF 2: 6 different pictures of the area 852,304 114x98
+[base]   GIF 2 plays: yes
+[base] default: type again and close the search with Escape: ok
+[base]   picture default-12-scrolled
+[base]   picture default-13-scrolled-back
+[base]   GIF 1: 6 different pictures of the area 736,304 114x98
+[base]   GIF 1 plays: yes
+[base]   GIF 2: 6 different pictures of the area 852,304 114x98
+[base]   GIF 2 plays: yes
+[base] default: the wheel over the GIFs: ok
+[base]   picture default-14-preview: 5 seconds, ten pictures a second
+[base]   GIF 1: 6 different pictures of the area 736,304 114x98
+[base]   GIF 1 plays: yes
+[base]   GIF 2: 6 different pictures of the area 852,304 114x98
+[base]   GIF 2 plays: yes
+[base] default: hold a GIF: the large preview: ok
+[base]   picture default-15-flight: 4 seconds, ten pictures a second
+[base]   picture default-16-sent
+[base] default: send a GIF: ok
+[base]   picture skin-chosen
+[base] Choose the skin Desktop: ok
+[base]   picture desktop-01-chat
+[base]   picture desktop-02-panel
+[base] desktop: open the chat with Alice Cooper and the emoji panel: ok
+[base]   picture desktop-03-emoji-search, four times larger
+[base]   desktop-03-emoji-search: 0 buttons in the row of the search
+[base]   picture desktop-04-stickers
+[base]   picture desktop-05-sticker-search, four times larger
+[base]   desktop-05-sticker-search: 0 buttons in the row of the search
+[base] desktop: the search of the emoji tab and of the sticker tab: ok
+[base]   picture desktop-06-gifs
+[base]   GIF 1: 6 different pictures of the area 786,301 112x98
+[base]   GIF 1 plays: yes
+[base]   GIF 2: 6 different pictures of the area 900,301 112x98
+[base]   GIF 2 plays: yes
+[base]   picture desktop-07-gif-search, four times larger
+[base]   desktop-07-gif-search: 0 buttons in the row of the search
+[base] desktop: open the GIF tab, both GIFs play: ok
+[base]   picture desktop-08-search-focus
+[base]   GIF 1: 6 different pictures of the area 786,301 112x98
+[base]   GIF 1 plays: yes
+[base]   GIF 2: 6 different pictures of the area 900,301 112x98
+[base]   GIF 2 plays: yes
+[base] desktop: click the search: it has the focus, the GIFs go on: ok
+[base]   picture desktop-09-search-cat
+[base]   GIFs in the tree: 0
+[base] desktop: type a word: the saved GIFs leave, nothing is found without a connection: ok
+[base]   picture desktop-10-search-cleared
+[base]   GIF 1: 6 different pictures of the area 786,301 112x98
+[base]   GIF 1 plays: yes
+[base]   GIF 2: 6 different pictures of the area 900,301 112x98
+[base]   GIF 2 plays: yes
+[base] desktop: clear the search: the saved GIFs come back and play: ok
+[base]   picture desktop-11-after-escape
+[base]   the panel is still open
+[base]   GIF 1: 6 different pictures of the area 786,301 112x98
+[base]   GIF 1 plays: yes
+[base]   GIF 2: 6 different pictures of the area 900,301 112x98
+[base]   GIF 2 plays: yes
+[base] desktop: type again and close the search with Escape: ok
+[base]   picture desktop-12-scrolled
+[base]   picture desktop-13-scrolled-back
+[base]   GIF 1: 6 different pictures of the area 786,301 112x98
+[base]   GIF 1 plays: yes
+[base]   GIF 2: 6 different pictures of the area 900,301 112x98
+[base]   GIF 2 plays: yes
+[base] desktop: the wheel over the GIFs: ok
+[base]   picture desktop-14-preview: 5 seconds, ten pictures a second
+[base]   GIF 1: 6 different pictures of the area 786,301 112x98
+[base]   GIF 1 plays: yes
+[base]   GIF 2: 6 different pictures of the area 900,301 112x98
+[base]   GIF 2 plays: yes
+[base] desktop: hold a GIF: the large preview: ok
+[base]   picture desktop-15-flight: 4 seconds, ten pictures a second
+[base]   picture desktop-16-sent
+[base] desktop: send a GIF: ok
+[base]   picture end
+[base] The end: ok
+
+[head] commit 2167536bbc85b6f1237b3c3359e33a01098bca75, build exit 0
+[head]   the window is there: yes
+[head] Start the app with the sample account: ok
+[head]   picture default-01-chat
+[head]   picture default-02-panel
+[head] default: open the chat with Alice Cooper and the emoji panel: ok
+[head]   picture default-03-emoji-search, four times larger
+[head]   default-03-emoji-search: 0 buttons in the row of the search
+[head]   picture default-04-stickers
+[head]   picture default-05-sticker-search, four times larger
+[head]   default-05-sticker-search: 0 buttons in the row of the search
+[head] default: the search of the emoji tab and of the sticker tab: ok
+[head]   picture default-06-gifs
+[head]   GIF 1: 6 different pictures of the area 736,304 114x98
+[head]   GIF 1 plays: yes
+[head]   GIF 2: 6 different pictures of the area 852,304 114x98
+[head]   GIF 2 plays: yes
+[head]   picture default-07-gif-search, four times larger
+[head]   default-07-gif-search: 0 buttons in the row of the search
+[head] default: open the GIF tab, both GIFs play: ok
+[head]   picture default-08-search-focus
+[head]   GIF 1: 6 different pictures of the area 736,304 114x98
+[head]   GIF 1 plays: yes
+[head]   GIF 2: 6 different pictures of the area 852,304 114x98
+[head]   GIF 2 plays: yes
+[head] default: click the search: it has the focus, the GIFs go on: ok
+[head]   picture default-09-search-cat
+[head]   GIFs in the tree: 0
+[head] default: type a word: the saved GIFs leave, nothing is found without a connection: ok
+[head]   picture default-10-search-cleared
+[head]   GIF 1: 6 different pictures of the area 736,304 114x98
+[head]   GIF 1 plays: yes
+[head]   GIF 2: 6 different pictures of the area 852,304 114x98
+[head]   GIF 2 plays: yes
+[head] default: clear the search: the saved GIFs come back and play: ok
+[head]   picture default-11-after-escape
+[head]   the panel is still open
+[head]   GIF 1: 6 different pictures of the area 736,304 114x98
+[head]   GIF 1 plays: yes
+[head]   GIF 2: 6 different pictures of the area 852,304 114x98
+[head]   GIF 2 plays: yes
+[head] default: type again and close the search with Escape: ok
+[head]   picture default-12-scrolled
+[head]   picture default-13-scrolled-back
+[head]   GIF 1: 6 different pictures of the area 736,304 114x98
+[head]   GIF 1 plays: yes
+[head]   GIF 2: 6 different pictures of the area 852,304 114x98
+[head]   GIF 2 plays: yes
+[head] default: the wheel over the GIFs: ok
+[head]   picture default-14-preview: 5 seconds, ten pictures a second
+[head]   GIF 1: 6 different pictures of the area 736,304 114x98
+[head]   GIF 1 plays: yes
+[head]   GIF 2: 6 different pictures of the area 852,304 114x98
+[head]   GIF 2 plays: yes
+[head] default: hold a GIF: the large preview: ok
+[head]   picture default-15-flight: 4 seconds, ten pictures a second
+[head]   picture default-16-sent
+[head] default: send a GIF: ok
+[head]   picture skin-chosen
+[head] Choose the skin Desktop: ok
+[head]   picture desktop-01-chat
+[head]   picture desktop-02-panel
+[head] desktop: open the chat with Alice Cooper and the emoji panel: ok
+[head]   picture desktop-03-emoji-search, four times larger
+[head]   desktop-03-emoji-search: 0 buttons in the row of the search
+[head]   picture desktop-04-stickers
+[head]   picture desktop-05-sticker-search, four times larger
+[head]   desktop-05-sticker-search: 0 buttons in the row of the search
+[head] desktop: the search of the emoji tab and of the sticker tab: ok
+[head]   picture desktop-06-gifs
+[head]   GIF 1: 6 different pictures of the area 786,301 112x98
+[head]   GIF 1 plays: yes
+[head]   GIF 2: 6 different pictures of the area 900,301 112x98
+[head]   GIF 2 plays: yes
+[head]   picture desktop-07-gif-search, four times larger
+[head]   desktop-07-gif-search: 0 buttons in the row of the search
+[head] desktop: open the GIF tab, both GIFs play: ok
+[head]   picture desktop-08-search-focus
+[head]   GIF 1: 6 different pictures of the area 786,301 112x98
+[head]   GIF 1 plays: yes
+[head]   GIF 2: 6 different pictures of the area 900,301 112x98
+[head]   GIF 2 plays: yes
+[head] desktop: click the search: it has the focus, the GIFs go on: ok
+[head]   picture desktop-09-search-cat
+[head]   GIFs in the tree: 0
+[head] desktop: type a word: the saved GIFs leave, nothing is found without a connection: ok
+[head]   picture desktop-10-search-cleared
+[head]   GIF 1: 6 different pictures of the area 786,301 112x98
+[head]   GIF 1 plays: yes
+[head]   GIF 2: 6 different pictures of the area 900,301 112x98
+[head]   GIF 2 plays: yes
+[head] desktop: clear the search: the saved GIFs come back and play: ok
+[head]   picture desktop-11-after-escape
+[head]   the panel is still open
+[head]   GIF 1: 6 different pictures of the area 786,301 112x98
+[head]   GIF 1 plays: yes
+[head]   GIF 2: 6 different pictures of the area 900,301 112x98
+[head]   GIF 2 plays: yes
+[head] desktop: type again and close the search with Escape: ok
+[head]   picture desktop-12-scrolled
+[head]   picture desktop-13-scrolled-back
+[head]   GIF 1: 6 different pictures of the area 786,301 112x98
+[head]   GIF 1 plays: yes
+[head]   GIF 2: 6 different pictures of the area 900,301 112x98
+[head]   GIF 2 plays: yes
+[head] desktop: the wheel over the GIFs: ok
+[head]   picture desktop-14-preview: 5 seconds, ten pictures a second
+[head]   GIF 1: 6 different pictures of the area 786,301 112x98
+[head]   GIF 1 plays: yes
+[head]   GIF 2: 6 different pictures of the area 900,301 112x98
+[head]   GIF 2 plays: yes
+[head] desktop: hold a GIF: the large preview: ok
+[head]   picture desktop-15-flight: 4 seconds, ten pictures a second
+[head]   picture desktop-16-sent
+[head] desktop: send a GIF: ok
+[head]   picture end
+[head] The end: ok
