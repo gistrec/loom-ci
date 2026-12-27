@@ -316,7 +316,7 @@ def linux(part, tree):
         raise SystemExit("check: this job needs Linux")
     if tree.values["package"] == CALLS:
         raise SystemExit("check: the tests of the calls need the real call engine, which nothing builds here")
-    part.data.update(tree.clone(), absent={}, uses_engine={}, links_calls={}, call_engine_stand_in=None)
+    part.data.update(tree.clone(), absent={}, uses_engine={}, links_calls={}, call_engine_stand_in=None, rust_library={})
     folder = cp.unpack_engine()
     environment = {**os.environ, "TELEGRAM_ENGINE": str(folder)}
 
@@ -328,14 +328,17 @@ def linux(part, tree):
             raise SystemExit(f"check: submodules can't be fetched, so an error in the build says nothing: {', '.join(absent)}")
         if label == sides(tree.values)[0] or tree.git("rev-parse", f"{tree.values['base']}:{native.IOS}") != tree.git("rev-parse", f"HEAD:{native.IOS}"):
             part.data["telegram_ios"] = tree.ios()
+        library = cp.rust_library(tree, label)
+        part.data["rust_library"][label] = cp.rust_said(library)
+        flags = cp.rust_link(library)
         found = check.run(["swift", "package", "--package-path", str(tree.package), "--scratch-path", str(pathlib.Path(f"build-{label}").resolve()), "show-dependencies", "--format", "json"], env=environment).stdout
         part.data["uses_engine"][label] = str(folder) in found
         part.data["links_calls"][label] = f"/packages/{CALLS}\"" in found
         if part.data["links_calls"][label] and not part.data["call_engine_stand_in"]:
             part.data["call_engine_stand_in"] = stand_in_for_calls(tree)
         if not part.data["uses_engine"][label]:
-            return (), environment
-        return (), {**environment, "LD_LIBRARY_PATH": ":".join(filter(None, [str(cp.native_engine(folder)), environment.get("LD_LIBRARY_PATH")]))}
+            return flags, environment
+        return flags, {**environment, "LD_LIBRARY_PATH": ":".join(filter(None, [str(cp.native_engine(folder)), environment.get("LD_LIBRARY_PATH")]))}
 
     run_sides(part, tree, prepare)
 
@@ -343,10 +346,11 @@ def linux(part, tree):
 def mac(part, tree):
     if sys.platform != "darwin":
         raise SystemExit("check: this job needs a Mac")
-    part.data.update(tree.clone())
+    part.data.update(tree.clone(), rust_library={})
 
     def prepare(label):
         cp.prepare_mac(tree, label)
+        part.data["rust_library"][label] = cp.rust_said(cp.rust_library(tree, label))
         # The tests of TelegramXPC read its grammars. It is not in native.py, which has only what the libraries and the build need.
         native.update(tree.root, ["submodules/libprisma"])
         return native.build_flags(tree.root), None
@@ -355,6 +359,7 @@ def mac(part, tree):
 
     def prepare_xcode(label):
         cp.prepare_mac(tree, label)
+        part.data["rust_library"][label] = cp.rust_said(cp.rust_library(tree, label))
         # Xcode resolves every package of the workspace, not only what this one needs.
         native.update(tree.root, [path for path in tree.git("config", "-f", ".gitmodules", "--get-regexp", r"\.path$").split()[1::2] if path != native.IOS])
         native.run(["bash", "scripts/xcode27.sh", "apply"], tree.root)

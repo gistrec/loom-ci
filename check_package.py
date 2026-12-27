@@ -8,6 +8,7 @@ Every job writes out/<job>.json and starts it as unfinished, so a job that stops
 `errors` are faults of the head. `upstream` are faults that the base already has. Only a run without either passes.
 """
 import contextlib
+import hashlib
 import json
 import os
 import pathlib
@@ -529,12 +530,51 @@ def mac(part, tree):
     suites = {}
     for label in ("base", "head"):
         prepare_mac(tree, label)
+        part.data.setdefault("rust_library", {})[label] = rust_said(rust_library(tree, label))
         exists = label == "head" or (tree.package / "Package.swift").is_file()
         suites[label] = part.data[label + "_suite"] = run_suite(tree, label, native.build_flags(tree.root)) if exists else {"build_exit": 0, "declared": [], "targets": {}}
         part.write()
     part.data["telegram_ios"] = check.run(["git", "rev-parse", "HEAD"], cwd=tree.root / native.IOS).stdout.strip()
     part.data["swift"] = check.run(["swift", "--version"]).stdout.strip().splitlines()[0]
     mac_verdict(part, suites["base"], suites["head"], tree.values["system"])
+
+
+# --- the library in Rust
+
+
+RUST_SECONDS = 2400
+
+
+def rust_library(tree, label):
+    """The library in Rust of the app, built from nothing out of the side that is checked out, or None when that commit has none. Since 83dd0ecd6 packages link it, and SwiftPM does not build it."""
+    app, built = tree.root / "rust/app", pathlib.Path(f"rust-{label}").resolve()
+    # Git ignores this folder, so the library of the other side would stay in it.
+    for folder in (app / "build", built):
+        shutil.rmtree(folder, ignore_errors=True)
+    if not (app / "build.sh").is_file():
+        return None
+    log = tree.out / f"{label}-rust.log"
+    began = time.time()
+    code = timed(["bash", str(WHERE / "rust-app.sh"), str(pathlib.Path("rust-tools").resolve())], log, RUST_SECONDS, cwd=app, env={**os.environ, "CARGO_TARGET_DIR": str(built)})
+    print(f"check: {label} library in Rust exited {code} after {time.time() - began:.0f} s", flush=True)
+    shutil.rmtree(built, ignore_errors=True)
+    library = app / "build" / ("libloom_bridge.dylib" if sys.platform == "darwin" else "libloom_bridge.a")
+    if code or not library.is_file():
+        said = [line.strip() for line in plain_log(log.read_text(errors="replace")).splitlines() if line.strip()]
+        raise SystemExit(f"check: the library in Rust of the {label} was not built, exit code {code}, so its packages can't be linked: {'; '.join([line for line in said if line.startswith('error')][:5] or said[-3:]) or 'the log is empty'}")
+    return library
+
+
+def rust_link(library):
+    """The flags that link this library into every program and every bundle of tests on Linux.
+
+    With TELEGRAM_ENGINE the manifest of TelegramRust leaves it out, because in the app it is a part of the library of the window. The linker reads an archive only once and in its place, so it has to take all of it."""
+    return ("-Xlinker", "--whole-archive", "-Xlinker", str(library), "-Xlinker", "--no-whole-archive") if library else ()
+
+
+def rust_said(library):
+    """What the result says about it."""
+    return {"sha256": hashlib.sha256(library.read_bytes()).hexdigest(), "bytes": library.stat().st_size} if library else None
 
 
 # --- linux
@@ -576,7 +616,7 @@ let package = Package(name: "LinkProbe", dependencies: [.package(name: "%(packag
 """
 
 
-def link_everything(tree, label, targets, environment):
+def link_everything(tree, label, targets, environment, flags=()):
     """An executable with every library module of the package, because a library alone is never linked."""
     manifest = tree.package / "Package.swift"
     original = manifest.read_text()
@@ -587,7 +627,7 @@ def link_everything(tree, label, targets, environment):
     log = tree.out / f"{label}-link.log"
     try:
         manifest.write_text(original + f"\npackage.products.append(.library(name: \"LoomCIEverything\", targets: {json.dumps(sorted(targets))}))\n")
-        code = timed(["swift", "run", "--package-path", str(folder), "LinkProbe"], log, BUILD_SECONDS, cwd=tree.root, env=environment)
+        code = timed(["swift", "run", "--package-path", str(folder), *flags, "LinkProbe"], log, BUILD_SECONDS, cwd=tree.root, env=environment)
     finally:
         manifest.write_text(original)
     text = log.read_text(errors="replace")
@@ -722,6 +762,8 @@ def linux_side(tree, label, engine_folder, environment):
             "first_errors": [], "machine_faults": []}
     if not side["exists"]:
         return side
+    library = rust_library(tree, label)
+    side["rust_library"], flags = rust_said(library), rust_link(library)
     scratch = pathlib.Path(f"build-{label}").resolve()
     manifests = ["swift", "package", "--package-path", str(tree.package), "--scratch-path", str(scratch)]
     for step, command in (("manifest", ["dump-package"]), ("dependencies", ["show-dependencies", "--format", "json"])):
@@ -737,10 +779,10 @@ def linux_side(tree, label, engine_folder, environment):
         else:
             side["uses_engine"] = str(engine_folder) in done.stdout
     if side["uses_engine"]:
-        library = native_engine(engine_folder)
-        environment = {**environment, "LD_LIBRARY_PATH": ":".join(filter(None, [str(library), environment.get("LD_LIBRARY_PATH")]))}
-    suite = side["suite"] = run_suite(tree, label, environment=environment, repeat=label == "base")
-    linked = side["link"] = link_everything(tree, label, {target["name"] for target in manifest["targets"] if target["type"] == "regular"}, environment)
+        native_library = native_engine(engine_folder)
+        environment = {**environment, "LD_LIBRARY_PATH": ":".join(filter(None, [str(native_library), environment.get("LD_LIBRARY_PATH")]))}
+    suite = side["suite"] = run_suite(tree, label, flags, environment, repeat=label == "base")
+    linked = side["link"] = link_everything(tree, label, {target["name"] for target in manifest["targets"] if target["type"] == "regular"}, environment, flags)
     side["first_errors"] = list(dict.fromkeys([*suite.get("build_errors", []), *linked["errors"]]))[:40]
     for name, broken in (("build", suite["build_exit"]), ("link", linked["errors"])):
         if broken:

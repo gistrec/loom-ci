@@ -1,4 +1,5 @@
 import itertools
+import hashlib
 import json
 import os
 import pathlib
@@ -338,7 +339,7 @@ class RunTests(unittest.TestCase):
 
         def tree(package="Demo", marks=("1", "1"), text=header):
             blobs = dict(zip((values["base"], values["head"]), marks))
-            return types.SimpleNamespace(values={**values, "package": package}, out=self.out, package=self.out, clone=lambda: {}, checkout=lambda label: None, submodules=lambda without: [], ios=lambda: {},
+            return types.SimpleNamespace(values={**values, "package": package}, out=self.out, root=self.out, package=self.out, clone=lambda: {}, checkout=lambda label: None, submodules=lambda without: [], ios=lambda: {},
                                          git=lambda command, place: text if command == "show" else blobs.get(place.partition(":")[0], "x"))
 
         def run(links, **more):
@@ -372,11 +373,51 @@ class RunTests(unittest.TestCase):
             with self.assertRaises(SystemExit, msg=header):
                 cs.stand_in_text(header)
 
+    def rust(self, script=None):
+        """A checkout whose rust/app/build.sh is this script, and a compiler that only says its name."""
+        root, tools = self.out / "tree", self.out / "bin"
+        (root / "rust/app").mkdir(parents=True, exist_ok=True)
+        (root / "rust/app/build.sh").unlink(missing_ok=True) if script is None else (root / "rust/app/build.sh").write_text(script)
+        tools.mkdir(exist_ok=True)
+        for name, text in (("rustc", "echo rustc 1.96.1"), ("uname", "echo Darwin")):
+            (tools / name).write_text(f"#!/bin/bash\n{text}\n")
+            (tools / name).chmod(0o755)
+        return types.SimpleNamespace(root=root, out=self.out)
+
+    MADE = 'set -e; [ ! -e build ]; [ ! -e "$CARGO_TARGET_DIR" ]; mkdir -p build "$CARGO_TARGET_DIR"; echo %s > build/libloom_bridge.dylib; echo left > "$CARGO_TARGET_DIR/cache"\n'
+
+    def test_each_side_gets_its_own_library_in_rust(self):
+        with mock.patch.object(cs.sys, "platform", "darwin"), mock.patch.dict(cs.os.environ, PATH=f"{self.out / 'bin'}:{cs.os.environ['PATH']}"):
+            said = []
+            for script in (self.MADE % "base", self.MADE % "head", None):
+                library = cp.rust_library(self.rust(script), "base")
+                said.append(library.read_text().strip() if library else None)
+            self.assertEqual(said, ["base", "head", None])
+            # The library of the last side is gone too, or packages of a commit without one would link it.
+            self.assertFalse((self.out / "tree/rust/app/build").exists())
+            for script, words in (("echo 'error: could not compile demo' >&2; exit 3\n", "of the head was not built, exit code 3, .*error: could not compile demo"), ("exit 0\n", "exit code 0, .*rustc 1.96.1"), (self.MADE % "x" + "exit 1\n", "exit code 1")):
+                with self.assertRaisesRegex(SystemExit, words):
+                    cp.rust_library(self.rust(script), "head")
+
+    def test_every_program_links_the_library_in_rust(self):
+        library = self.out / "libloom_bridge.a"
+        library.write_bytes(b"one")
+        self.assertEqual((cp.rust_link(None), cp.rust_said(None)), ((), None))
+        self.assertEqual(cp.rust_link(library)[1::2], ("--whole-archive", str(library), "--no-whole-archive"))
+        self.assertEqual(cp.rust_said(library), {"sha256": hashlib.sha256(b"one").hexdigest(), "bytes": 3})
+        tree = types.SimpleNamespace(values=cs.read_values(GOOD), out=self.out, root=self.out, package=self.out, clone=lambda: {}, checkout=lambda label: None, submodules=lambda without: [], git=lambda *a: "x", ios=lambda: {})
+        part, given = cp.Part("linux", cs.read_values(GOOD), self.out), []
+        with mock.patch.object(cs.sys, "platform", "linux"), mock.patch.object(cp, "unpack_engine", lambda: "engine"), mock.patch.object(cs.check, "run", lambda *a, **k: types.SimpleNamespace(stdout="")), \
+                mock.patch.object(cp, "rust_library", lambda tree, label: library if label == "head" else None), mock.patch.object(cs, "run_sides", lambda part, tree, prepare: given.extend(prepare(label)[0] for label in ("base", "head"))):
+            cs.linux(part, tree)
+        self.assertEqual(given, [(), cp.rust_link(library)])
+        self.assertEqual(part.data["rust_library"], {"base": None, "head": cp.rust_said(library)})
+
     def test_a_submodule_that_does_not_arrive_stops_the_run(self):
         values = cs.read_values({**GOOD, "RED_SHA": "c" * 40})
         built = []
         for absent in (["submodules/tlottie"], []):
-            tree = types.SimpleNamespace(values=values, out=self.out, package=self.out, clone=lambda: {}, checkout=lambda label: None, submodules=lambda without: absent, git=lambda *a: "x", ios=lambda: {})
+            tree = types.SimpleNamespace(values=values, out=self.out, root=self.out, package=self.out, clone=lambda: {}, checkout=lambda label: None, submodules=lambda without: absent, git=lambda *a: "x", ios=lambda: {})
             part = cp.Part("linux", values, self.out)
             with mock.patch.object(cs.sys, "platform", "linux"), mock.patch.object(cp, "unpack_engine", lambda: "engine"), mock.patch.object(cs.check, "run", lambda *a, **k: types.SimpleNamespace(stdout="")), \
                     mock.patch.object(cs, "run_sides", lambda part, tree, prepare: built.append(prepare("red"))):
