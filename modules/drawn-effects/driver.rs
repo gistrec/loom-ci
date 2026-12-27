@@ -59,7 +59,7 @@ impl Module for Driver {
         match prepared {
             Prepared::Refused => Ok(None),
             Prepared::Rain { numbers, bytes, used, turn } => {
-                let mut draw = |rain: &mut Rain| {
+                let draw = |rain: &mut Rain| {
                     (0..numbers[6]).map(|_| {
                         let frame = numbers[5] + turn.replace(turn.get() + 1);
                         rain.draw(numbers[3] as usize, numbers[4] as usize, frame as f32 * 0.025).map(|image| ([0; 2], image))
