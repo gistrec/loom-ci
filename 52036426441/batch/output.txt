@@ -1,0 +1,12 @@
+shot i1
+shot i2
+shot i3
+shot i4
+no dialog after 400 s
+dialog after 404
+shot i5-dialog
+shot i5-saved
+0x01200000  0 41   52   1100 740  e823ac57d676 Telegram
+/tmp/tg-jrBNd6/DE94080C-82D8-4F93-9CFE-B1E22F25E47A.mp4
+/tmp/two*: No such file or directory
+exit 0
