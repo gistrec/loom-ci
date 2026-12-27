@@ -37,4 +37,4 @@ jobs:
           git fetch -q --depth 1 --filter=blob:none origin ${{ matrix.commit }}
           git checkout -q FETCH_HEAD; git log -1 --format='%H %s'; ls packages
       - run: cd /d/t/packages/PlatformIsolation; swift build --build-tests
-      - run: cd /d/t/packages/PlatformIsolation; swift test --skip-build
+      - run: cd /d/t/packages/PlatformIsolation; code=0; for round in 1 2 3 4; do echo "round $round"; swift test --skip-build || code=1; done; exit $code
