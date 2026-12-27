@@ -1,0 +1,24 @@
+name: rain-stages
+on:
+  push:
+    branches: [rain-stages]
+permissions:
+  contents: read
+env:
+  CRATE_SHA: 82105087a5f2c91a2502ebcedb9a999333344376
+jobs:
+  stages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: |
+          git init -q source && cd source
+          git sparse-checkout set --no-cone /rust/drawn-effects/
+          git fetch -q --depth 1 --filter=blob:none https://github.com/gistrec/telegram-macos.git "$CRATE_SHA"
+          git remote add origin https://github.com/gistrec/telegram-macos.git
+          git config remote.origin.promisor true && git config remote.origin.partialclonefilter blob:none
+          git checkout -q FETCH_HEAD
+          cp -R rust/drawn-effects ../work && cd .. && python3 stages/patch.py
+          cp stages/stages.rs work/examples/stages.rs
+          grep -m1 'model name' /proc/cpuinfo; rustc --version
+          cd work && cargo run --release --example stages
