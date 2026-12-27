@@ -173,6 +173,37 @@ class LinkTests(Case):
             windows.ios_commit()
 
 
+class RustTests(Case):
+    def setUp(self):
+        super().setUp()
+        self.work = self.log.parent
+        for name, value in (("ROOT", self.work / "t"), ("W", self.work), ("OUT", self.work), ("TESTS", ["-t"]), ("FLAGS", ["-f"]), ("RUST", {})):
+            patcher = patch.object(windows, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def script(self, text):
+        (self.work / "t/rust/app").mkdir(parents=True, exist_ok=True)
+        (self.work / "t/rust/app/build.sh").write_bytes(text.replace("\n", "\r\n").encode())
+
+    def test_every_program_gets_the_library_in_rust(self):
+        windows.rust_library()
+        self.assertEqual((windows.TESTS, windows.FLAGS, windows.RUST), (["-t"], ["-f"], {}))
+        self.script('set -e\nmkdir -p build "$CARGO_TARGET_DIR"\nprintf one > build/loom_bridge.lib\n')
+        windows.rust_library()
+        library = (self.work / "t/rust/app/build/loom_bridge.lib").resolve().as_posix()
+        self.assertEqual(windows.TESTS, ["-t", *(flag for name in (library, "ntdll.lib", "userenv.lib", "ws2_32.lib", "dbghelp.lib") for flag in ("-Xlinker", name))])
+        self.assertEqual((windows.FLAGS[1:], windows.RUST["bytes"]), (windows.TESTS[1:], 3))
+        self.assertFalse((self.work / "r").exists())
+
+    def test_a_library_in_rust_that_does_not_build_ends_the_run(self):
+        for text, words in (("echo 'error: could not compile demo' >&2\nexit 3\n", "exit code 3, .*error: could not compile demo"), ("exit 0\n", "exit code 0, .*the log is empty")):
+            self.script(text)
+            with self.assertRaisesRegex(SystemExit, words):
+                windows.rust_library()
+        self.assertEqual((windows.TESTS, windows.RUST), (["-t"], {}))
+
+
 class FailedTwiceTests(Case):
     FIRST = "Test Case 'A.testX' failed (0.1 seconds)\nTest Case 'A.testY' failed (0.1 seconds)\nTest Case 'A.testZ' passed (0.1 seconds)\nExecuted 3 tests"
 

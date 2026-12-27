@@ -8,6 +8,7 @@ run       builds and tests PACKAGES, writes out/<package>.json and logs
 summary   turns the results of all shards into one table; with STRICT=true exits 1 unless every package in PACKAGES
           builds whole, compiles all its tests and passes at least one with none failed or crashed
 """
+import hashlib
 import json
 import os
 import pathlib
@@ -197,6 +198,32 @@ def engine():
     shutil.rmtree(folder / "cache", ignore_errors=True)
     for name in ("deps", "build", ".fingerprint", "incremental"):
         shutil.rmtree(folder / "native/target/release" / name, ignore_errors=True)
+
+
+RUST = {}  # the library in Rust of this commit
+
+
+def rust_library():
+    """Build the library in Rust of the app, which packages link since 83dd0ecd6 and SwiftPM does not build. An older commit has none.
+
+    With TELEGRAM_ENGINE the manifest of TelegramRust leaves it out, because in the app it is a part of the library of the window. So every program gets it here."""
+    app, built = ROOT / "rust/app", W / "r"
+    if not (app / "build.sh").is_file():
+        return
+    # Git may have checked the script out with CRLF, and bash can't read that.
+    script = app / "build.sh"
+    script.write_bytes(script.read_bytes().replace(b"\r\n", b"\n"))
+    log = OUT / "rust.log"
+    code, text = execute([shutil.which("bash") or "bash", "build.sh"], log, 2400, cwd=app, env={**os.environ, "CARGO_TARGET_DIR": built.resolve().as_posix()})
+    shutil.rmtree(built, ignore_errors=True)
+    library = app / "build/loom_bridge.lib"
+    if code or not library.is_file():
+        said = [line.strip() for line in text.splitlines() if line.strip()]
+        raise SystemExit(f"check_windows: the library in Rust was not built, exit code {code}, so the packages can't be linked: {'; '.join([line for line in said if line.startswith('error')][:5] or said[-3:]) or 'the log is empty'}")
+    RUST.update(sha256=hashlib.sha256(library.read_bytes()).hexdigest(), bytes=library.stat().st_size)
+    flags = [flag for name in (library.resolve().as_posix(), "ntdll.lib", "userenv.lib", "ws2_32.lib", "dbghelp.lib") for flag in ("-Xlinker", name)]
+    TESTS.extend(flags)
+    FLAGS.extend(flags)
 
 
 def note(command, code, text, limit):
@@ -465,7 +492,7 @@ def check(package):
     FAULTS.clear()
     began, log = time.time(), OUT / f"{package}.log"
     recorded = json.loads((ROOT / "tools/lint-linux.baseline.json").read_text(encoding="utf-8"))["modules"].get(package, [])
-    result = {"package": package, "commit": os.environ.get("COMMIT"), "ios": os.environ.get("IOS"), "recorded": recorded, "manifest": True, "whole": False, "tests_compile": False, "errors": [], "failed_targets": {}, "faults": FAULTS}
+    result = {"package": package, "commit": os.environ.get("COMMIT"), "ios": os.environ.get("IOS"), "recorded": recorded, "manifest": True, "whole": False, "tests_compile": False, "errors": [], "failed_targets": {}, "faults": FAULTS, "rust_library": RUST or None}
     FAULTS.extend(broken_links(package))
     if FAULTS:
         log.write_text("\n".join(FAULTS), encoding="utf-8")
@@ -525,6 +552,7 @@ def check_all():
     OUT.mkdir(exist_ok=True)
     ios_folders()
     print(output(["swift", "--version"]), flush=True)
+    rust_library()
     broken = []
     for package in os.environ["PACKAGES"].split():
         print(f"::group::{package}", flush=True)
