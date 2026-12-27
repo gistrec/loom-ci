@@ -197,7 +197,6 @@ enum Driver: Module {
 
     static func random(_ random: inout Random) -> Input {
         var document = Document()
-        document.stores = random.below(4) > 0
         for _ in 0 ... random.below(3) {
             let characters = Array(distinct(letters)).filter { _ in random.below(5) > 0 }
             var font = TestFont(characters: distinct(" a" + String(characters)))
@@ -238,11 +237,7 @@ enum Driver: Module {
         }
         for (name, text, characters) in [("copy", "Ab я", "Abя "), ("lines", "aab\nb a", "ab "), ("empty", "", "a"), ("normal form", "\u{212B}e\u{301}", "\u{C5}\u{E9}"), ("missing", "a漢", "a"), ("hidden", "a\u{200B}", "a"),
                                          ("tabs", "a\tb\t\tc", "abc"), ("ideographs", String(repeating: "漢字", count: 90), "漢字"), ("breaks", "a\r\nb\u{2028}c\u{2029}d\u{85}e\u{B}f\u{C}g", "abcdefg")] {
-            var value = document(text, characters)
-            for stores in [true, false] {
-                value.stores = stores
-                put(.ordinary, value.input(name))
-            }
+            put(.ordinary, document(text, characters).input(name))
         }
         for text in ["a שלום", "مرحبا", "नमस्ते", "สวัสดี", "ab\u{202E}cd", "ab\u{202B}cd", "ab\u{2067}cd", "\u{10900}", "\u{58F}", "\u{590}", "\u{8FF}", "\u{1100}", "\u{FB1C}", "\u{FE70}", "\u{FEFF}", "\u{12000}"] { put(.extreme, document(text, "a").input("shaping")) }
         let long = String(repeating: "word ", count: 600)
