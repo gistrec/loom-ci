@@ -51,6 +51,8 @@ open(file, "a").write(json.dumps({"name": name, "round": int(number), "ok": ok, 
 print(f"rest {name} {number}: {n['cpu']:.2f} s of processor in {n['wall']:.1f} s, {n['processes']} processes")
 for name, number in n["counted"].items():
     print(f"    {name}: {n['parts'][name]:.2f} s, {number} processes counted")
+if n["cpu"] - sum(n["parts"].values()) > 0.05 + 0.02 * sum(n["counted"].values()):
+    print(f"    without a name, by processes that lived between two looks: {n['cpu'] - sum(n['parts'].values()):.2f} s")
 for one in n["unread"]:
     print(f"    COULD NOT BE READ: {one}")
 P
