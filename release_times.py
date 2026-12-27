@@ -10,6 +10,7 @@ WHO = r'''
 #ifdef _WIN32
 #include <dbghelp.h>
 #include <stdio.h>
+#include <wchar.h>
 #include <winternl.h>
 #pragma comment(lib, "dbghelp.lib")
 void isolated_probe_who(void) {
@@ -101,7 +102,7 @@ def prepare(folder, who):
         probes = root / "Sources/IsolatedServiceProbes"
         with open(probes / "IsolatedServiceProbes.c", "a", encoding="utf-8", newline="") as file: file.write(WHO)
         with open(probes / "include/IsolatedServiceProbes.h", "a", encoding="utf-8", newline="") as file: file.write("#ifdef _WIN32\nvoid isolated_probe_who(void);\n#endif\n")
-    tests.write_text(re.sub(re.escape(start) + ".*?\n(?=        XCTAssertLessThanOrEqual)", lambda _: start + loop + after, text, count=1, flags=re.S), encoding="utf-8", newline="")
+    tests.write_bytes(re.sub(re.escape(start) + ".*?\n(?=        XCTAssertLessThanOrEqual)", lambda _: start + loop + after, text, count=1, flags=re.S).encode("utf-8"))
 
 
 def test(side, name):
