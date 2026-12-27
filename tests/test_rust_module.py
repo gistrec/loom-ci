@@ -2,6 +2,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import rust_module
@@ -62,13 +63,41 @@ class AnswerTests(unittest.TestCase):
         self.assertEqual([old == new for old, new in zip(lines, rust_module.recorded_lines(names, rows))], [True, True, True, False])
 
 
+class CrateTests(unittest.TestCase):
+    OUTPUT = ("     Running unittests src/lib.rs (target/release/deps/a-1)\n\ntest band::tests::one ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured\n"
+              "     Running tests/color/main.rs (target/release/deps/color-1)\ntest looks::two ... FAILED\ntest slow ... ignored, takes long\n"
+              "test result: FAILED. 0 passed; 1 failed; 1 ignored; 0 measured\n     Running tests/swift.rs (target/release/deps/swift-1)\n"
+              "test stops - should panic ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured\n")
+
+    def test_names_have_their_file(self):
+        self.assertEqual(rust_module.tests_of(self.OUTPUT), ({"passed": ["lib::band::tests::one", "swift::stops"], "failed": ["color::looks::two"], "ignored": ["color::slow"]}, True))
+
+    def test_a_lost_name_is_noticed(self):
+        self.assertFalse(rust_module.tests_of(self.OUTPUT.replace("test looks::two ... FAILED\n", ""))[1])
+
+    def test_crates_that_depend_on_a_changed_one_are_checked(self):
+        rust = pathlib.Path("/r/rust")
+        names = {"own": [], "shared": [], "user": ["shared"], "far": ["user"], "other": []}
+        metadata = {"packages": [{"id": name, "name": f"telegram-{name}", "source": None, "manifest_path": f"/r/rust/{name}/Cargo.toml"} for name in names],
+                    "resolve": {"nodes": [{"id": name, "dependencies": uses} for name, uses in names.items()]}}
+        found = rust_module.touched_crates(["rust/Cargo.lock", "rust/shared/src/lib.rs", "rust/gone/src/lib.rs"], metadata, rust, "own")
+        self.assertEqual(found, {name: f"telegram-{name}" for name in ("far", "own", "shared", "user")})
+
+
 class VerdictTests(unittest.TestCase):
+    def test_a_mutant_that_no_test_sees_fails(self):
+        values = {"CRATE_SHA": "", "MUTANT_SHA": "a" * 40}
+        with unittest.mock.patch.object(rust_module, "LINUX", True):
+            count = lambda broken: len(rust_module.problems_of(values, None, None, None, broken))
+            seen = count({"built": True, "failed": ["swift::a"]})
+            self.assertEqual([count(None), count({"built": False, "failed": []}), count({"built": True, "failed": []})], [seen + 1] * 3)
+
     def test_a_run_without_evidence_fails(self):
         values = {"CRATE_SHA": "a" * 40}
         self.assertEqual(len(rust_module.problems_of(values, None, None, None)), 3)
         kinds = {kind: {"inputs": 3, "accepted": 0} for kind in rust_module.KINDS}
         answers = {"recorded": {"repeats": False, "swift": {"kinds": kinds}, "rust": {"release": {"different": 1}}}}
-        self.assertEqual(len(rust_module.problems_of(values, {"problems": [], "steps": [{"name": "x", "passed": False}]}, answers, {"rows": []})), 6)
+        self.assertEqual(len(rust_module.problems_of(values, {"crates": {"a": {"problems": [], "steps": [{"name": "x", "passed": False}]}}}, answers, {"rows": []})), 6)
 
 
 if __name__ == "__main__":
