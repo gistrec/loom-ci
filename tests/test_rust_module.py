@@ -75,6 +75,15 @@ class CrateTests(unittest.TestCase):
     def test_a_lost_name_is_noticed(self):
         self.assertFalse(rust_module.tests_of(self.OUTPUT.replace("test looks::two ... FAILED\n", ""))[1])
 
+    def test_only_a_fault_of_the_base_is_old(self):
+        test = ["cargo", "test"]
+        self.assertTrue(rust_module.is_old(test, self.OUTPUT, self.OUTPUT))
+        self.assertFalse(rust_module.is_old(test, self.OUTPUT.replace("FAILED", "ok").replace("0 passed; 1 failed", "1 passed; 0 failed"), self.OUTPUT))
+        self.assertFalse(rust_module.is_old(test, self.OUTPUT, "error: could not compile\n"))
+        clippy = ["cargo", "clippy"]
+        self.assertTrue(rust_module.is_old(clippy, "error: a\nerror: b\n", "error: a\n"))
+        self.assertFalse(rust_module.is_old(clippy, "error: a\n", "error: a\nerror: a\n"))
+
     def test_crates_that_depend_on_a_changed_one_are_checked(self):
         rust = pathlib.Path("/r/rust")
         names = {"own": [], "shared": [], "user": ["shared"], "far": ["user"], "other": []}

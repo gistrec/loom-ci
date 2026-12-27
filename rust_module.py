@@ -3,6 +3,7 @@
 Steps: fetch, build, check, mutant, compare, measure, report. Each writes out/<step>.json, and only `report` fails on what the others found.
 `systems` compares the recorded answers of Linux and the Mac.
 """
+import collections
 import json
 import os
 import pathlib
@@ -120,6 +121,14 @@ def fetch_tree(sha, folder, paths):
         raise SystemExit(f"rust-module: {sha} did not resolve to itself")
 
 
+def fetch_read_files(folder):
+    """The tests of some crates read files from elsewhere in the repository, for example fonts. They name them by their whole path."""
+    known = set(run(["git", "ls-tree", "-r", "--name-only", "HEAD"], cwd=folder).splitlines())
+    named = {text for path in (folder / "rust").rglob("*.rs") for text in re.findall(r'"([^"\\\n]+/[^"\\\n]+)"', path.read_text())}
+    if found := sorted(path for path in named & known if not path.startswith("rust/")):
+        run(["git", "sparse-checkout", "add", *[f"/{path}" for path in found]], cwd=folder)
+
+
 def changed_paths(folder, sha):
     """What differs between a commit and the checkout. It compares the trees, so no file is fetched."""
     remote = run(["git", "remote"], cwd=folder).split()[-1]
@@ -168,10 +177,12 @@ def fetch():
     save("inputs", {"base": values["BASE_SHA"], "module": values["MODULE"], "crate": values["CRATE_SHA"], "mutant": values["MUTANT_SHA"], "random": int(values["RANDOM_INPUTS"]),
                     "seed": int(values["SEED"]), "pairs": int(values["PAIRS"]), "run": os.environ.get("GITHUB_RUN_ID", ""), "loom_ci": os.environ.get("GITHUB_SHA", "")})
     paths = paths_of(module)
-    fetch_tree(values["BASE_SHA"], WORK / "base", paths)
+    fetch_tree(values["BASE_SHA"], WORK / "base", [*paths, *(["rust"] if values["CRATE_SHA"] else [])])
     result = {"swift_lines": write_package(folder, module, WORK / "base", WORK / "swift")}
     if values["CRATE_SHA"]:
         fetch_tree(values["CRATE_SHA"], WORK / "crate", ["rust", *paths])
+        fetch_read_files(WORK / "base")
+        fetch_read_files(WORK / "crate")
         manifest = WORK / "crate" / "rust" / module["crate"] / "Cargo.toml"
         name = re.search(r'^name = "([\w-]+)"', manifest.read_text(), re.M).group(1)
         rust = WORK / "rust"
@@ -297,6 +308,18 @@ def attempt_tests(name, command, cwd, copy=None):
     return {"name": name, "passed": done.returncode == 0 and is_whole, "text": text, "tests": tests}
 
 
+def is_old(command, theirs, ours):
+    """Whether everything that a command finds wrong is wrong at the base too."""
+    if "test" in command:
+        (before, is_whole), (now, is_whole_now) = tests_of(theirs), tests_of(ours)
+        return is_whole and is_whole_now and bool(now["failed"]) and set(now["failed"]) <= set(before["failed"])
+    if "clippy" in command:
+        found = lambda output: collections.Counter(line for line in output.splitlines() if line.startswith("error") and "could not compile" not in line)
+        return bool(found(ours)) and not found(ours) - found(theirs)
+    # The files of the crate are the same, so the format is too.
+    return True
+
+
 def check():
     values = inputs()
     folder, module = module_of(values)
@@ -305,14 +328,28 @@ def check():
     tree = WORK / "crate"
     rust, crate, changed = tree / "rust", tree / "rust" / module["crate"], saved("fetch")["changed"]
     metadata = json.loads(run(["cargo", "metadata", "--format-version", "1", "--locked", "--offline"], cwd=rust, errors=False))
-    crates = {}
+    crates, own = {}, {path.split("/")[1] for path in changed if re.match(r"rust/[^/]+/", path)} | {module["crate"]}
     for name, package in touched_crates(changed, metadata, rust, module["crate"]).items():
-        crates[name] = {"problems": broken_rules(rust / name, metadata), "steps": [
-            attempt("cargo fmt --check", ["cargo", "fmt", "-p", package, "--check"], rust),
-            attempt("cargo clippy --all-targets -- -D warnings", ["cargo", "clippy", "-p", package, "--all-targets", "--", "-D", "warnings"], rust),
-            attempt_tests("cargo test --release", ["cargo", "test", "--release", "-p", package], rust, OUT / "tests.txt" if name == module["crate"] else None),
-            attempt_tests("cargo test (debug, with overflow checks)", ["cargo", "test", "-p", package], rust),
-        ]}
+        commands = {
+            "cargo fmt --check": ["cargo", "fmt", "-p", package, "--check"],
+            "cargo clippy --all-targets -- -D warnings": ["cargo", "clippy", "-p", package, "--all-targets", "--", "-D", "warnings"],
+            "cargo test --release": ["cargo", "test", "--release", "-p", package],
+            "cargo test (debug, with overflow checks)": ["cargo", "test", "-p", package],
+        }
+        steps = []
+        for title, command in commands.items():
+            if "test" in command:
+                copy = OUT / "tests.txt" if name == module["crate"] and "--release" in command else None
+                step = attempt_tests(title, command, rust, copy)
+            else:
+                step = attempt(title, command, rust)
+            # A crate that only depends on a changed one may have been broken before.
+            if not step["passed"] and name not in own:
+                whole = [*command, "--no-fail-fast"] if "test" in command else command
+                theirs, ours = (ran(f"{title}, {side}", whole, WORK / side / "rust") for side in ("base", "crate"))
+                step["fails_at_base"] = theirs.returncode != 0 and is_old(command, theirs.stdout, ours.stdout)
+            steps.append(step)
+        crates[name] = {"changed": name in own, "problems": broken_rules(rust / name, metadata), "steps": steps}
     steps = crates[module["crate"]]["steps"]
     recorder = folder / "recorder"
     if recorder.is_dir():
@@ -333,6 +370,7 @@ def mutant():
         return
     crate, name, tree = module_of(values)[1]["crate"], saved("fetch")["package"], WORK / "mutant"
     fetch_tree(values["MUTANT_SHA"], tree, ["rust"])
+    fetch_read_files(tree)
     # The commit object itself, because a shallow checkout hides the parents.
     parents = re.findall(r"^parent ([0-9a-f]{40})$", run(["git", "cat-file", "commit", "HEAD"], cwd=tree).split("\n\n")[0], re.M)
     if parents != [values["CRATE_SHA"]]:
@@ -582,7 +620,7 @@ def problems_of(values, checked, answers, measured, broken=None):
             problems.append("the rules for the crate were not checked")
         else:
             for name, crate in checked["crates"].items():
-                problems += [f"{name}: {problem}" for problem in crate["problems"]] + [f"{name}: failed: {step['name']}" for step in crate["steps"] if not step["passed"]]
+                problems += [f"{name}: {problem}" for problem in crate["problems"]] + [f"{name}: failed: {step['name']}" for step in crate["steps"] if not step["passed"] and not step.get("fails_at_base")]
     if values.get("MUTANT_SHA") and LINUX:
         if broken is None:
             problems.append("the mutant was not tested")
@@ -640,7 +678,7 @@ def report():
         text += ["", "## Crate", "", f"{lines['src']:,} lines in src, {lines['tests']:,} in tests, {lines['examples']:,} in examples.", ""]
         for name, crate in checked["crates"].items():
             text += [f"### {name}", "", f"- {'yes' if not crate['problems'] else 'NO'}: `#![forbid(unsafe_code)]`, no unsafe, no comments, no outside packages, no build script"]
-            text += [f"- {'yes' if step['passed'] else 'NO'}: {step['name']}" + (f" ({step['text']})" if "text" in step else "") for step in crate["steps"]] + [""]
+            text += [f"- {'yes' if step['passed'] else 'no, and the base fails in the same way' if step.get('fails_at_base') else 'NO'}: {step['name']}" + (f" ({step['text']})" if "text" in step else "") for step in crate["steps"]] + [""]
     if broken:
         text += ["## Mutant", "", f"`{broken['commit']}`: {'builds' if broken['built'] else 'does not build'}, {len(broken['passed'])} tests pass, {len(broken['failed'])} fail."]
         text += [f"- {name}" for name in broken["failed"][:SHOWN]]
