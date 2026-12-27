@@ -1,0 +1,11 @@
+[try]   the window is there: yes
+[try] Start the app with the sample account: ok
+[try]   picture 01-chat
+[try]   the file dialog opens: yes
+[try]   the file dialog is closed: yes
+[try]   picture 02-send
+[try]   picture 03-cut
+[try]   picture 04-shorter
+[try]   picture 05-sent
+[try]   the chat list has a new first row: yes
+[try] Cut a video in a chat and send it: ok
