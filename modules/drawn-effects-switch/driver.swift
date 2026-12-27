@@ -189,10 +189,7 @@ enum Driver: Module {
                 guard let track = LockdownPainter.track(states, caption: caption, uniforms: uniforms) else { return nil }
                 images.append((track, .zero))
             }
-            if part != 2, let grains = LockdownPainter.grains(grains, uniforms: dust) {
-                let scale = CGFloat(dust.1.z)
-                images.append((grains.image, CGRect(x: grains.frame.minX * scale, y: grains.frame.minY * scale, width: 0, height: 0)))
-            }
+            if part != 2, let grains = LockdownPainter.grains(grains, uniforms: dust) { images.append((grains.image, grains.frame)) }
             return images.isEmpty ? nil : images
         }
     }
@@ -200,7 +197,8 @@ enum Driver: Module {
     static func digest(_ output: [(LoomPixelImage, CGRect)], _ digest: inout Digest) {
         digest.add(output.count)
         for (image, frame) in output {
-            for value in [Int(frame.minX.rounded()), Int(frame.minY.rounded()), image.width, image.height] { digest.add(value) }
+            for value in [frame.origin.x, frame.origin.y, frame.size.width, frame.size.height] { digest.add(Double(value).bitPattern) }
+            for value in [image.width, image.height, image.bytesPerRow] { digest.add(value) }
             digest.add(image.pixels)
         }
     }
