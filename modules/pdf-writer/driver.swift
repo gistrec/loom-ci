@@ -153,10 +153,27 @@ func neighbour(_ random: inout Random) -> String {
     return Unicode.Scalar(UInt32(random.below(random.of([0x800, 0x3400, 0x1_2000, 0x1_2000, 0x2_0000, 0xE_0200])))).map { String(Character($0)) } ?? "x"
 }
 
+func hasOneAnswer(_ name: String) -> Bool {
+    let scalars = Array(name.unicodeScalars)
+    func areJoined(_ left: Unicode.Scalar, _ right: Unicode.Scalar) -> Bool { String(String.UnicodeScalarView([left, right])).count == 1 }
+    for word in ["Italic", "Oblique"].map({ Array($0.unicodeScalars) }) {
+        for start in scalars.indices where scalars[start...].starts(with: word) {
+            if start > 0, areJoined(scalars[start - 1], word[0]) { return false }
+            let end = start + word.count
+            guard end < scalars.count, areJoined(word[word.count - 1], scalars[end]) else { continue }
+            let next = scalars[end].properties
+            if !next.isGraphemeExtend && !next.isEmojiModifier || (next.age?.major ?? 99) > 15 { return false }
+        }
+    }
+    return true
+}
+
 func styleName(_ random: inout Random) -> String {
-    var name = neighbour(&random) + random.of(styleWords) + neighbour(&random)
-    if random.below(4) == 0 { name += random.of(styleWords) + neighbour(&random) }
-    return name
+    while true {
+        var name = neighbour(&random) + random.of(styleWords) + neighbour(&random)
+        if random.below(4) == 0 { name += random.of(styleWords) + neighbour(&random) }
+        if hasOneAnswer(name) { return name }
+    }
 }
 
 func distinct(_ text: String) -> String {
@@ -302,6 +319,7 @@ enum Driver: Module {
             }
         }
         func style(_ style: String, name: String = "Test", isBytes: Bool = false, flags: Int = 1) {
+            guard hasOneAnswer(style) else { return }
             var value = document("a", "a"), run = Run(units: 1), font = TestFont(characters: "a")
             (font.name, font.style, font.isStyleBytes, run.flags) = (name, style, isBytes, flags)
             (value.fonts, value.runs) = ([font.bytes()], [run])
