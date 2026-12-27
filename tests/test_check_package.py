@@ -419,5 +419,46 @@ class InputTests(unittest.TestCase):
             self.assertEqual((left["finished"], left["errors"][0]["code"]), (False, "stopped"))
 
 
+class RustTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.out = pathlib.Path(folder.name).resolve()
+        self.addCleanup(cp.os.chdir, cp.os.getcwd())
+        cp.os.chdir(self.out)
+
+    def rust(self, script=None):
+        """A checkout whose rust/app/build.sh is this script, and a compiler that only says its name."""
+        root, tools = self.out / "tree", self.out / "bin"
+        (root / "rust/app").mkdir(parents=True, exist_ok=True)
+        (root / "rust/app/build.sh").unlink(missing_ok=True) if script is None else (root / "rust/app/build.sh").write_text(script)
+        tools.mkdir(exist_ok=True)
+        for name, text in (("rustc", "echo rustc 1.96.1"), ("uname", "echo Darwin")):
+            (tools / name).write_text(f"#!/bin/bash\n{text}\n")
+            (tools / name).chmod(0o755)
+        return types.SimpleNamespace(root=root, out=self.out)
+
+    MADE = 'set -e; [ ! -e build ]; [ ! -e "$CARGO_TARGET_DIR" ]; mkdir -p build "$CARGO_TARGET_DIR"; echo %s > build/libloom_bridge.dylib; echo left > "$CARGO_TARGET_DIR/cache"\n'
+
+    def test_each_side_gets_its_own_library_in_rust(self):
+        with mock.patch.object(cp.sys, "platform", "darwin"), mock.patch.dict(cp.os.environ, PATH=f"{self.out / 'bin'}:{cp.os.environ['PATH']}"):
+            said = []
+            for script in (self.MADE % "base", self.MADE % "head", None):
+                library = cp.rust_library(self.rust(script), "base")
+                said.append(library.read_text().strip() if library else None)
+            self.assertEqual(said, ["base", "head", None])
+            # The library of the last side is gone too, or packages of a commit without one would link it.
+            self.assertFalse((self.out / "tree/rust/app/build").exists())
+            for script, words in (("echo 'error: could not compile demo' >&2; exit 3\n", "of the head was not built, exit code 3, .*error: could not compile demo"), ("exit 0\n", "exit code 0, .*rustc 1.96.1"), (self.MADE % "x" + "exit 1\n", "exit code 1")):
+                with self.assertRaisesRegex(SystemExit, words):
+                    cp.rust_library(self.rust(script), "head")
+
+    def test_the_linker_takes_all_of_it(self):
+        library = self.out / "libloom_bridge.a"
+        library.write_bytes(b"one")
+        self.assertEqual((cp.rust_link(None), cp.rust_said(None)), ((), None))
+        self.assertEqual(cp.rust_link(library)[1::2], ("--whole-archive", str(library), "--no-whole-archive"))
+
+
 if __name__ == "__main__":
     unittest.main()
