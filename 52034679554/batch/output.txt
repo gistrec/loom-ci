@@ -1,0 +1,10 @@
+shot b1-music
+0x01200000  0 41   52   1100 740  4c4ed8c9ece3 Telegram
+0x01a0091e  0 43   44   1096 773  4c4ed8c9ece3 
+shot b2-after-song
+shot b3-music-again
+shot b4-save
+shot b5-save-later
+0x01200000  0 41   52   1100 740  4c4ed8c9ece3 Telegram
+/tmp/tg-Ot9l7q/0FF00B56-9445-4E48-B680-AA3B1E7A358C.mp4
+exit 0
