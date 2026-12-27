@@ -282,7 +282,7 @@ class RunTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "stopped 3 times .*LoomAppKit"):
             self.xcode(*[(65, stop)] * 5, **one)
         # Ours to answer for: a side changes the file or its manifest, or there is another error, or no place at all.
-        order = (manifest, "packages/Demo/Package.swift", "packages/Other/Package.swift", "packages/Loom/Package.resolved", "A.xcodeproj/project.pbxproj", f"{cs.SCHEMES}/S.xcscheme", "submodules/telegram-ios", "scripts/a.sh")
+        order = (manifest, "packages/Demo/Package.swift", "packages/Other/Package.swift", "packages/Loom/Package.resolved", "packages/Loom", "third-party/twidget", "A.xcodeproj/project.pbxproj", f"{cs.SCHEMES}/S.xcscheme", "submodules/telegram-ios", "scripts/a.sh")
         for changed, text in (([place], stop), *(([path], stop) for path in order), ([], stop + ERROR + "\n"), ([], stop.splitlines()[0]), ([], "")):
             suite, calls, _ = self.xcode((65, text), changed=changed, **one)
             self.assertEqual((suite["build_exit"], suite["targets"], len(calls)), (65, {}, 1))
