@@ -1,0 +1,61 @@
+name: rust-app-checks
+# The tests, the format and the lints of rust/app and one crate, on a base and a head of telegram-macos.
+on:
+  push:
+    branches: [rust-app-checks]
+permissions:
+  contents: read
+env:
+  BASE: 976e675367214dbda7af3dcc255b0d96b43fa0d9
+  HEAD: 19eb38aa6613281d3d1b8049fc33e5b6437f12c3
+  CRATE: telegram-drawn-effects
+  TESTS: drawn_effects
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Fetch
+        run: |
+          set -euo pipefail
+          git init -q app && cd app
+          for sha in "$BASE" "$HEAD"; do git fetch -q --depth 1 https://github.com/gistrec/telegram-macos.git "$sha" || git fetch -q --depth 1 https://github.com/TelegramMessenger/telegram-macos.git "$sha"; done
+          git checkout -q --detach "$HEAD"
+          git -c submodule.packages/Loom.url=https://github.com/TelegramMessenger/Loom.git submodule update -q --init --depth 1 packages/Loom
+          git diff --stat "$BASE" "$HEAD"
+      - name: Format of the changed files
+        if: always()
+        run: |
+          cd app/rust && rustup toolchain install
+          failed=0
+          for file in $(git diff --name-only --diff-filter=d "$BASE" "$HEAD" -- '*.rs' | grep -v 'app/src/lib.rs'); do (cd "$(dirname "../$file")" && rustfmt --edition 2024 --check "$(basename "$file")") || failed=1; done
+          exit $failed
+      - name: Tests of the crate
+        if: always()
+        run: cd app/rust && cargo test --locked --release -p "$CRATE"
+      - name: Tests of rust/app for this file
+        if: always()
+        run: cd app/rust && cargo test --locked --release -p telegram-rust "$TESTS"
+      - name: Clippy
+        if: always()
+        run: cd app/rust && cargo clippy --locked -p "$CRATE" -p telegram-rust --all-targets --no-deps -- -D warnings
+      - name: The rules for dependencies, base and head
+        if: always()
+        run: |
+          cd app; mkdir ../out
+          git checkout -q "$BASE"; python3 tools/lint-deps > ../out/lint-base.txt 2>&1; echo "base $?" | tee ../out/exits.txt
+          git checkout -q "$HEAD"; python3 tools/lint-deps > ../out/lint-head.txt 2>&1; echo "head $?" | tee -a ../out/exits.txt
+          diff ../out/lint-base.txt ../out/lint-head.txt || true; tail -5 ../out/lint-head.txt
+        shell: bash {0}
+      - name: The pictures lie next to the program
+        if: always()
+        run: |
+          cd app/packages/TelegramHost
+          python3 -m unittest -v test_build.ResourceListTests
+          git checkout -q "$BASE" -- build.py
+          if python3 -m unittest test_build.ResourceListTests; then echo "the test passes with the old build.py"; exit 1; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: out
+          path: out/
