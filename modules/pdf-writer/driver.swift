@@ -319,5 +319,14 @@ enum Driver: Module {
         (marked.fonts, marked.others, marked.stores) = ([fonts[0]], 1, false)
         marked.text = prose(100_000, &random, [latin, marks + latin])
         put(marked.input("100,000 letters, plain, some with marks"))
+        var missing = Document()
+        (missing.fonts, missing.others, missing.stores) = ([fonts[0]], 1, false)
+        missing.text = prose(20_000, &random, [latin, latin, latin, cyrillic])
+        missing.runs = (0 ..< missing.text.utf16.count).map { index in
+            var run = Run(units: 1)
+            run.font = 1000 + index
+            return run
+        }
+        put(missing.input("20,000 letters, each in a missing font of its own"))
     }
 }
