@@ -237,8 +237,10 @@ class RunTests(unittest.TestCase):
         for listed, declared in ((("T/A/one()",), ("T", "U")), (("T/A/one()", "K/C/one()"), ("T",))):
             with self.assertRaisesRegex(SystemExit, "Xcode lists"):
                 self.xcode(*[(0, t)] * len(declared), listed=listed, declared=declared)
-        with self.assertRaisesRegex(SystemExit, "can't be read: T/one"):
+        with self.assertRaisesRegex(SystemExit, r"can't be read: T/one\(\)"):
             self.xcode((0, t), listed=("T/one()",), declared=("T",))
+        suite, _, _ = self.xcode((0, t), listed=("T/Base", "T/A/one()", "T/A/two()"), declared=("T",))
+        self.assertEqual((suite["targets"]["T"]["passed"], suite["targets"]["T"]["not_run"]), (["A.one", "A.two"], []))
         with self.assertRaisesRegex(SystemExit, "can't be read: broken"):
             cs.enumerated({"errors": ["broken"], "values": []})
         with self.assertRaisesRegex(SystemExit, "no list of tests"):

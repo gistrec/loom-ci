@@ -130,6 +130,8 @@ def every_target(text, package, targets):
 def enumerated(data):
     """{target: its tests} from `xcodebuild -enumerate-tests`."""
     found, names = {}, [row["identifier"] for value in data["values"] for row in value["enabledTests"]]
+    # A class without tests of its own, like the base class of others, stands there as `target/class`.
+    names = [name for name in names if not re.fullmatch(r"\w+/\w+", name)]
     odd = [*data["errors"], *(name for name in names if name.count("/") != 2)]
     if odd:
         raise SystemExit(f"check: Xcode's list of the tests can't be read: {str(odd[0])[:300]}")
