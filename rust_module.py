@@ -263,7 +263,7 @@ def check():
     package = ["--locked", "--offline", "-p", name]
     steps = [
         attempt("cargo fmt --check", ["cargo", "fmt", "-p", name, "--check"], rust),
-        attempt("cargo clippy --all-targets -- -D warnings", ["cargo", "clippy", *package, "--no-deps", "--all-targets", "--", "-D", "warnings"], rust),
+        attempt("cargo clippy --all-targets -- -D warnings", ["cargo", "clippy", *package, "--all-targets", "--", "-D", "warnings"], rust),
         attempt("cargo test --release", ["cargo", "test", "--release", *package], rust),
         attempt("cargo test (debug, with overflow checks)", ["cargo", "test", *package], rust),
     ]
