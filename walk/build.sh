@@ -1,6 +1,8 @@
 #!/bin/bash
 # usage: build.sh base|head   builds one side in ./source and puts the packed app and built.json into ./built/<side>
 set -uo pipefail
+mapfile -t build_flags < <(python3 walk/store.py flags build.py)
+mapfile -t package_flags < <(python3 walk/store.py flags package.py)
 side=$1; work=$PWD; out=$work/built/$side; mkdir -p "$out"
 [ "$side" = base ] && commit=$BASE || commit=$HEAD
 parts=(packages/Loom submodules/libprisma submodules/tlottie submodules/tinyasr submodules/nova submodules/tgcalls submodules/tg_owt third-party/twidget third-party/widget-sandbox tools/agent-harness)
@@ -8,9 +10,9 @@ engine=$work/source/packages/TelegramHost/.build/engine
 
 place() (
   set -euxo pipefail
+  git config --global --add safe.directory '*'
+  git config --global url.https://github.com/.insteadOf git@github.com:
   if [ ! -d source ]; then
-    git config --global --add safe.directory '*'
-    git config --global url.https://github.com/.insteadOf git@github.com:
     git clone --quiet --filter=blob:none --no-checkout --single-branch --branch loom "https://github.com/$REPO.git" source
     git -C source remote add fork https://github.com/gistrec/telegram-macos.git
   fi
@@ -40,8 +42,10 @@ place() (
 make() (
   set -euxo pipefail
   cd source
-  python3 -u -B packages/TelegramHost/build.py --engine "$engine"
-  TELEGRAM_ENGINE=$engine python3 -u -B tools/package-app/package.py --configuration debug --tree packages/TelegramHost "$out/Telegram"
+  python3 -u -B packages/TelegramHost/build.py --engine "$engine" "${build_flags[@]}"
+  # Without TELEGRAM_ENGINE: with it, packages/TelegramRust leaves out the library that a helper has to link. package.py finds the engine in the tree.
+  python3 -u -B tools/package-app/package.py "${package_flags[@]}" "$out/Telegram"
+  nm -n --defined-only packages/TelegramHost/.build/debug/Telegram | zstd -q -o "$out/names.zst"
   rm -rf "$out/Telegram" "$out/Telegram-symbols"
 )
 
@@ -50,9 +54,16 @@ make() (
 code=${PIPESTATUS[0]}
 df -h .
 IOS=$(git -C source/submodules/telegram-ios rev-parse HEAD) COMMIT=$(git -C source rev-parse HEAD) CODE=$code SIDE=$side python3 - "$out/built.json" <<'P'
-import json, os, sys
+import hashlib, json, os, sys
+from pathlib import Path
 e = os.environ
-json.dump({"side": e["SIDE"], "repo": e["REPO"], "commit": e["COMMIT"], "telegram_ios": e["IOS"], "build_exit": int(e["CODE"]), "run": int(e["GITHUB_RUN_ID"]), "ci_sha": e["CI_SHA"]}, open(sys.argv[1], "w"), indent=1)
+built = {"side": e["SIDE"], "repo": e["REPO"], "commit": e["COMMIT"], "telegram_ios": e["IOS"], "build_exit": int(e["CODE"]), "run": int(e["GITHUB_RUN_ID"]), "ci_sha": e["CI_SHA"]}
+if e["SIDE"] == "head":
+    # The manifest is that of the base in whose tree the head was built. A base that did not build has none.
+    text = Path("store/manifest.json").read_bytes() if Path("store/manifest.json").is_file() else b""
+    manifest = json.loads(text or b"{}")
+    built |= {"base_run": manifest.get("run"), "base_artifact": manifest.get("artifact"), "base_manifest_sha256": hashlib.sha256(text).hexdigest() if text else None}
+json.dump(built, open(sys.argv[1], "w"), indent=1)
 P
 [ "$code" = 0 ] || echo "::warning::the $side did not build"
 exit 0
