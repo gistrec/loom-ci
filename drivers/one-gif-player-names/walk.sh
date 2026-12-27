@@ -61,14 +61,14 @@ P
 names() { python3 /tmp/names.py "$@"; }
 el() { names el "$@" 2>>/tmp/names.log; }              # el ROLE NAME [N] : x y width height
 mid() { echo $(( $1 + $3 / 2 )) $(( $2 + $4 / 2 )); }  # mid x y width height : its middle
-tap() { local b; if b=$(el "$@"); then click $(mid $b); else note "THERE IS NO $1 \"$2\""; STEP_OK=false; return 1; fi; } # tap ROLE NAME [N]
+tap() { local b; if b=$(el "$@"); then click $(mid $b); else check "there is $1 $2" false; return 1; fi; } # tap ROLE NAME [N]
 said() { if "${@:2}"; then note "$1: yes"; else note "$1: no"; fi; } # writes down what is so, without judging
 BUTTON="Emoji|Stickers|GIFs"
 
 # The two saved GIFs of the made-up account play animation.mp4: a moving test picture with a magenta border, 400 x 400.
-spot() { local b; if b=$(el "${@:2}"); then printf -v "$1" %s "$(mid $b)"; else printf -v "$1" %s "1250 790"; note "THERE IS NO $2 \"$3\""; STEP_OK=false; fi; } # spot VARIABLE ROLE NAME [N] : keeps the middle of the element
+spot() { local b; if b=$(el "${@:2}"); then printf -v "$1" %s "$(mid $b)"; else printf -v "$1" %s "1250 790"; check "there is $2 $3" false; fi; } # spot VARIABLE ROLE NAME [N] : keeps the middle of the element
 button() { spot BTN "push button" "$BUTTON"; } # the button of the panel in the message field
-cells() { A=$(el "push button" GIF 1); B=$(el "push button" GIF 2); [ -n "$A" ] && [ -n "$B" ] || { note "THE TWO GIFS WERE NOT FOUND"; STEP_OK=false; A="0 0 1 1"; B=$A; }; }
+cells() { A=$(el "push button" GIF 1); B=$(el "push button" GIF 2); [ -n "$A" ] && [ -n "$B" ] || { check "both GIFs are found" false; A="0 0 1 1"; B=$A; }; }
 # Quick steps click places that were found by name just before, in a window of the same size.
 panel() { click $BTN; sleep ${1:-1.5}; }
 gifs() { click $TG; sleep ${1:-3}; }

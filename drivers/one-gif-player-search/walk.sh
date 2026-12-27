@@ -61,13 +61,13 @@ P
 names() { python3 /tmp/names.py "$@"; }
 el() { names el "$@" 2>>/tmp/names.log; }              # el ROLE NAME [N] : x y width height
 mid() { echo $(( $1 + $3 / 2 )) $(( $2 + $4 / 2 )); }  # mid x y width height : its middle
-tap() { local b; if b=$(el "$@"); then click $(mid $b); else note "THERE IS NO $1 \"$2\""; STEP_OK=false; return 1; fi; } # tap ROLE NAME [N]
+tap() { local b; if b=$(el "$@"); then click $(mid $b); else check "there is $1 $2" false; return 1; fi; } # tap ROLE NAME [N]
 said() { if "${@:2}"; then note "$1: yes"; else note "$1: no"; fi; } # writes down what is so, without judging
 BUTTON="Emoji|Stickers|GIFs"
 
-plays() { local n b; for n in 1 2; do b=$(el "push button" GIF $n) && check "GIF $n plays" moves "GIF $n" $b || { note "THERE IS NO GIF $n"; STEP_OK=false; }; done; }
+plays() { local n b; for n in 1 2; do b=$(el "push button" GIF $n) && check "GIF $n plays" moves "GIF $n" $b || { check "GIF $n is found" false; }; done; }
 search() { # search NAME : the row of the search, as a picture four times larger and as names
-  local b; b=$(el entry Search) || { note "no search field"; STEP_OK=false; return; }
+  local b; b=$(el entry Search) || { check "the search field is found" false; return; }
   set -- "$1" $b; zoom "$1" $(( $2 - 4 )) $(( $3 - 4 )) $(( $4 + 8 )) $(( $5 + 8 ))
   echo "##### right of the search field"; names beside entry Search; echo "#####"
   note "$1: $(names beside entry Search | grep -c 'push button') buttons in the row of the search"; }
