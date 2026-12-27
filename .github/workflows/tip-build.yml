@@ -1,0 +1,41 @@
+name: tip-build
+run-name: tip-build fc90d3bf
+# Builds one commit of loom as its README says, in four ways. It starts with a push to this branch only.
+on:
+  push:
+    branches: [tip-build]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [readme, exported, exported-calls, exported-all]
+    name: ${{ matrix.variant }}
+    runs-on: ubuntu-24.04
+    container:
+      image: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+      volumes:
+        - /usr/local/lib/android:/host/android
+        - /usr/share/dotnet:/host/dotnet
+        - /opt/hostedtoolcache:/host/tools
+    timeout-minutes: 240
+    env:
+      VARIANT: ${{ matrix.variant }}
+      COMMIT: fc90d3bf6419c9ec44017085a5774bc9e9a36230
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: bash walk/tools.sh
+      - run: mkdir -p out && bash tip/build.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: tip-${{ matrix.variant }}
+          path: out
+          retention-days: 30
