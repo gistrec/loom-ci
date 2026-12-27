@@ -1,0 +1,38 @@
+name: export-share
+
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        required: true
+  push:
+    branches: [export-share]
+
+permissions:
+  contents: read
+
+env:
+  BASE_SHA: ${{ inputs.base || '3091f9ae53f65852dce12792f0311640aa156ba1' }}
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: apt-get update -qq && apt-get install -y -qq python3 curl unzip zstd xz-utils ca-certificates patch gcc g++ make nasm pkg-config libasound2-dev zlib1g-dev
+      - run: git config --global --add safe.directory '*'
+      - run: python3 -u export_share.py engine
+      - run: |
+          mkdir -p artifact
+          mv out/engine.tar.gz artifact/
+          rm -rf source
+      - run: python3 -u export_share.py measure
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: export-share
+          path: out/
