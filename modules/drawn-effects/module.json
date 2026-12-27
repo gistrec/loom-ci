@@ -1,0 +1,22 @@
+{
+  "crate": "drawn-effects",
+  "targets": [
+    {
+      "name": "Measure",
+      "files": [
+        "packages/LockdownMode/Sources/LockdownDialogs/ConfirmationParticles.swift",
+        {
+          "path": "packages/SharedCore/Sources/LoomSignalBridge/Portable/MatrixRain.swift",
+          "before": "import Foundation",
+          "keep": [["^final class MatrixRain", null]]
+        },
+        {
+          "path": "packages/SharedCore/Sources/LoomSignalBridge/Portable/LockdownPainter.swift",
+          "before": "import Foundation",
+          "after": "}",
+          "keep": [["^final class LockdownPainter", "^    func mask"]]
+        }
+      ]
+    }
+  ]
+}
