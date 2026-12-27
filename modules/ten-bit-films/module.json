@@ -1,0 +1,15 @@
+{
+  "crate": "frame-pixels",
+  "targets": [
+    {
+      "name": "Measure",
+      "files": [
+        {
+          "path": "packages/MediaDecodeXPC/Sources/MediaDecodeServer/Portable/PortableMediaDecodeService.swift",
+          "before": "enum PortableMediaDecoder {",
+          "keep": [["^    static func eightBits", null]]
+        }
+      ]
+    }
+  ]
+}
