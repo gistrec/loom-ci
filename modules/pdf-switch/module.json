@@ -137,7 +137,7 @@
           "path": "packages/DocumentXPC/Sources/DocumentIcons/PortableSVG.swift",
           "after": {
             "old": "extension PortableFonts { static let ofPDF = fonts }",
-            "new": "extension PortableFonts { static let ofPDF = files }"
+            "new": "extension PortableFonts { static let ofPDF: (SvgFontStyle) -> [Data] = { files(for: $0) } }"
           }
         }
       ]
