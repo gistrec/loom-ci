@@ -1,0 +1,71 @@
+name: rust-app-tests
+run-name: ${{ inputs.id || 'rust-app-tests' }}
+# All tests of rust/app on one or more commits of telegram-macos, each with the Loom it names.
+# "commit" tests it as it is. "commit+refused" changes one line of Loom so that a refused answer says it is done: tests that expect a refusal must fail then.
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        required: true
+      variants:
+        description: JSON list of commits, each with or without "+refused"
+        required: true
+      systems:
+        description: JSON list of runners
+        default: '["ubuntu-24.04"]'
+  # A workflow outside the default branch can only be started by hand once it has run. This push does that and runs no job.
+  push:
+    branches: [rust-app-tests]
+    paths: [.github/workflows/rust-app-tests.yml]
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ${{ fromJSON(inputs.variants) }}
+        system: ${{ fromJSON(inputs.systems) }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 60
+    env:
+      VARIANT: ${{ matrix.variant }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Fetch
+        run: |
+          set -euo pipefail
+          sha=${VARIANT%+refused}
+          [[ $sha =~ ^[0-9a-f]{40}$ ]]
+          git init -q app && cd app
+          git fetch -q --depth 1 https://github.com/TelegramMessenger/telegram-macos.git "$sha" || git fetch -q --depth 1 https://github.com/gistrec/telegram-macos.git "$sha"
+          git checkout -q --detach "$sha"
+          git -c submodule.packages/Loom.url=https://github.com/TelegramMessenger/Loom.git submodule update -q --init --depth 1 packages/Loom
+          git rev-parse HEAD; git -C packages/Loom rev-parse HEAD
+          if [[ $VARIANT == *+refused ]]; then
+            file=packages/Loom/rust/bridge/src/lib.rs
+            perl -pi -e 's/^(const REFUSED_ANSWER: LoomBridgeAnswer = LoomBridgeAnswer::empty\()REFUSED\);/$1DONE);/' "$file"
+            git -C packages/Loom diff | cat
+            [ "$(git -C packages/Loom diff --numstat)" = "$(printf '1\t1\trust/bridge/src/lib.rs')" ]
+          fi
+          mkdir ../out
+      - name: Tests, release
+        run: set -o pipefail; cd app/rust && rustup toolchain install >/dev/null 2>&1; cargo test --locked --release -p telegram-rust --no-fail-fast 2>&1 | tee ../../out/release.txt
+      - name: Tests, debug
+        if: ${{ !cancelled() }}
+        run: set -o pipefail; cd app/rust && cargo test --locked -p telegram-rust --no-fail-fast 2>&1 | tee ../../out/debug.txt
+      - name: Format and lints of rust/app
+        if: ${{ !cancelled() }}
+        run: |
+          cd app/rust; rustup component add rustfmt clippy >/dev/null 2>&1
+          cargo fmt -p telegram-rust --check > ../../out/format.txt 2>&1; echo "format $?"
+          cargo clippy --locked -p telegram-rust --all-targets --no-deps > ../../out/clippy.txt 2>&1; echo "clippy $?"; tail -5 ../../out/clippy.txt
+          true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: tests-${{ matrix.system }}-${{ matrix.variant }}
+          path: out/
