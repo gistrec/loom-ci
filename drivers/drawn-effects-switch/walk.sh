@@ -71,29 +71,38 @@ go() { # go ROLE NAME : presses that element. Without it the walk ends here
 gone() { el "toggle button" "Lockdown Mode" >/dev/null && ! names el slider "$1" 2>/dev/null; } # the page is readable and has no such slider
 look() { pic "$1"; echo "##### $1"; names tree; echo "#####"; }
 
+button() { zoom "$1" $((left - 10)) $((top - 28)) $((wide + 20)) $((high + 56)); }
+walk_through() { # walk_through NUMBER WHO : the whole way with the pages that WHO draws, the pictures are called NUMBER...
+  step "Open the page of Lockdown Mode and turn it on, pages by $2"
+  WARM=12 start a --open settings.lockdown
+  go "toggle button" "Lockdown Mode"; sleep 2; go "push button" "Turn On Lockdown Mode"; sleep 2; look $1-1-on
+  step "Ask to turn it off, the button at rest, pages by $2"
+  go "toggle button" "Lockdown Mode"; sleep 3; look $1-2-dialog
+  local b; b=$(el slider "Turn Off*") || { check "there is the slider Turn Off" false; look 99-missing; close; exit 1; }
+  # Everything below follows from the place of the slider: its knob is as wide as the slider is high, and at rest it stands at the left end.
+  set -- $1 "$2" $b; left=$3; top=$4; wide=$5; high=$6; row=$((top + high / 2)); knob=$((left + high / 2)); travel=$((wide - high)); note "the slider Turn Off is at $left,$top $wide x $high"
+  button $1-3-rest
+  check "the caption shimmers" moves "the caption" $((left + 100)) $top $((wide - 140)) $high
+  step "Drag the button to the middle and hold it, pages by $2"
+  at $knob $row; xdotool mousedown 1; sleep 0.3
+  for i in 1 2 3 4 5 6 7 8; do at $((knob + travel * i / 16)) $row; done
+  sleep 0.4; button $1-4-half
+  # The pages that Rust draws hide the track and the grains during a drag, with the base too. So there it is only written down.
+  if [ "$2" = Swift ]; then check "grains fly" moves "above the button" $left $((top - 24)) $wide 22
+  else note "above the button: $(states $left $((top - 24)) $wide 22) different pictures"; fi
+  step "Let go in the middle, the button goes back, pages by $2"
+  film $1-5-let-go $((left - 10)) $((top - 28)) $((wide + 20)) $((high + 56)) 3 xdotool mouseup 1
+  sleep 1; button $1-6-back
+  step "Drag the button to its end, Lockdown Mode is off, pages by $2"
+  film $1-7-end $((left - 20)) $((top - 60)) $((wide + 40)) $((high + 100)) 5 drag $knob $row $((left + wide)) $row
+  sleep 2; look $1-8-off; check "the dialog is gone" gone "Turn Off*"
+}
+
 step "Start the app with the sample account"
 WARM=28 begin a
 names on
-step "Open the page of Lockdown Mode and turn it on"
-WARM=12 start a --open settings.lockdown
-go "toggle button" "Lockdown Mode"; sleep 2; go "push button" "Turn On Lockdown Mode"; sleep 2; look 01-on
-step "Ask to turn it off: the button at rest"
-go "toggle button" "Lockdown Mode"; sleep 3; look 02-dialog
-b=$(el slider "Turn Off*") || { check "there is the slider Turn Off" false; close; exit 1; }
-# Everything below follows from the place of the slider: its knob is as wide as the slider is high, and at rest it stands at the left end.
-set -- $b; left=$1; top=$2; wide=$3; high=$4; row=$((top + high / 2)); knob=$((left + high / 2)); travel=$((wide - high)); note "the slider Turn Off is at $left,$top $wide x $high"
-button() { zoom "$1" $((left - 10)) $((top - 28)) $((wide + 20)) $((high + 56)); }
-button 03-rest
-check "the caption shimmers" moves "the caption" $((left + 100)) $top $((wide - 140)) $high
-step "Drag the button to the middle and hold it"
-at $knob $row; xdotool mousedown 1; sleep 0.3
-for i in 1 2 3 4 5 6 7 8; do at $((knob + travel * i / 16)) $row; done
-sleep 0.4; button 04-half; check "grains fly" moves "above the button" $left $((top - 24)) $wide 22
-step "Let go in the middle: the button grows back"
-film 05-let-go $((left - 10)) $((top - 28)) $((wide + 20)) $((high + 56)) 3 xdotool mouseup 1
-sleep 1; button 06-back
-step "Drag the button to its end: Lockdown Mode is off"
-film 07-end $((left - 20)) $((top - 60)) $((wide + 40)) $((high + 100)) 5 drag $knob $row $((left + wide)) $row
-sleep 2; look 08-off; check "the dialog is gone" gone "Turn Off*"
+walk_through 1 Rust # as the app starts for everybody
+export TG_RUST_UI_PAGES=0
+walk_through 2 Swift
 step "Go on without the accessibility bus"
-names off; at 1250 790; sleep 3; pic 09-end
+names off; at 1250 790; sleep 3; pic 3-end
