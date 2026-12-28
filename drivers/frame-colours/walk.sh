@@ -8,7 +8,7 @@ give() { check "the file dialog opens" dialog; dialog 1 || return 0; sleep 1.5; 
 button() { tap "push button" "$1"; }
 line() { tap "menu item" "$1"; }
 there() { el "$@" >/dev/null; }
-story() { names on; WARM=9 start a; alice; button Compose; line "New Story"; check "the story editor is open" there "push button" "Choose Media"; }
+story() { names on; WARM=9 start a; alice; button Compose; line "New Story"; check "the story editor is open" there "push button" "Choose Media"; sleep 3; } # it slides in, and a click meanwhile opens no menu
 add() { button "Choose Media"; line "Choose Files…"; give $1; sleep 6; check "the video is there" there slider "Trimmed Range, *"; }
 preview() { local b; b=$(el image "Story preview") || return 1; set -- $b; echo $(($1 + $3 / 10)) $(($2 + $4 * 45 / 100)) $(($3 * 8 / 10)) $(($4 / 10)); } # the middle of the film
 plays() { local b; b=$(preview) && moves "the film" $b 40 1; } # for 40 seconds, because this build may need some until the film starts
