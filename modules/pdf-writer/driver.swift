@@ -179,7 +179,7 @@ func composite(_ random: inout Random) -> String {
     for _ in 0 ... random.below(3) {
         let mark: Int
         switch random.below(5) {
-        case 0: mark = 0x11A7 + random.below(5)
+        case 0: mark = 0x11A8 + random.below(5)
         case 1: mark = 0x1161 + random.below(3)
         case 2: mark = random.of([0x345, 0x3099, 0x309A, 0x20D0, 0x1AB0, 0x1DC0, 0x200D, 0xFE0F])
         default: mark = 0x300 + random.below(0x70)
