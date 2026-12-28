@@ -248,18 +248,20 @@ P
     TG_OFFLINE_SEED_STRESS_THEME=classic TG_OFFLINE_SEED_ONLINE=1 TG_RUST_ONLY=1 SWIFT_DETERMINISTIC_HASHING=1
   mkdir -p /tmp/roots; SAMPLE=$SEED WARM=1 start $profile --open chat.screen --peer $PEER --day
   local i; for i in $(seq 60); do [ -s /tmp/roots/$profile/stress-peer ] && break; sleep 1; done
-  check "the stress chat is open" [ -s /tmp/roots/$profile/stress-peer ]; sleep ${REST:-10}; place; }
+  # The mark comes before the window shows the chat, with many updates long before.
+  for i in $(seq 150); do [ "$(xdotool getwindowname "$(win)" 2>/dev/null)" = "Stress Lab" ] && break; sleep 1; done; note "the window shows the chat after $i s more"
+  check "the stress chat is open" [ "$(xdotool getwindowname "$(win)")" = "Stress Lab" ]; sleep ${REST:-10}; place; }
 # The pane of the messages, from the boxes of two elements that have names. It stays the same in every start.
 pane() {
   names on; sleep 1; local a b
-  b=$(WAIT=30 el entry "Write a message...") && a=$(el "push button" "Send media") || { names tree; names off; check "the field of the chat is found" false; return 1; }
+  b=$(WAIT=30 el entry "Message*") && a=$(el "push button" "Send media") || { names tree; names off; check "the field of the chat is found" false; return 1; }
   names tree; names off; set -- $a $b
   LEFT=$(($1 - 10)); TOP=150; WIDE=$(( (1136 - LEFT) / 2 * 2 )); HIGH=$(( ($6 - 16 - TOP) / 2 * 2 )); AT="$((LEFT + WIDE / 2)) $((TOP + HIGH / 2))"
   note "the pane is $LEFT,$TOP $WIDE x $HIGH"; }
 turn() { local i; for i in $(seq $2); do xdotool click $1; sleep $3; done; } # turn BUTTON TIMES PAUSE : the wheel, 4 is up
 wheel() { at $AT; sleep 0.5; turn 4 25 0.12; sleep 1.2; turn 4 50 0.03; sleep 1.5; turn 5 25 0.05; sleep 0.6; turn 4 25 0.05; sleep 1.2; turn 5 40 0.03; sleep 1.5; }
 seek() { # seek NAME : films the pane while the wheel turns, and names what looks wrong
-  local n=$1 out k=0 kind number rest
+  local n=$1 out k=0 kind number rest; [ -n "${AT:-}" ] || { check "the pane is known" false; return 1; }
   ffmpeg -loglevel error -y -f x11grab -draw_mouse 0 -framerate $FPS -video_size ${WIDE}x$HIGH -i "$DISPLAY+$LEFT,$TOP" -t ${SECONDS_:-18} -c:v libx264 -qp 0 -preset ultrafast /tmp/$n.mkv </dev/null & local pid=$!
   sleep 0.5; wheel; wait $pid; alive || note "THE APP IS GONE"
   out=$(python3 /tmp/look.py /tmp/$n.mkv $WIDE $HIGH $FPS); note "$n: $(tail -1 <<< "$out")"
