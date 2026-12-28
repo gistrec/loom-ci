@@ -72,6 +72,8 @@ jobs:
           echo "RUSTUP_HOME=$RUSTUP_HOME" >> "$GITHUB_ENV"
           echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
       - run: python3 -u rust_switch.py fetch
+      - run: cargo fmt --check || true
+        working-directory: work/crate/rust/app
       - run: python3 -u rust_switch.py build
       - run: python3 -u rust_switch.py compare
       - run: python3 -u rust_switch.py measure
