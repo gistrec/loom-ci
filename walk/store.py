@@ -5,16 +5,17 @@ store.py take   finds a stored base that matches in every field and unpacks it, 
 store.py pack   packs the base that was just built into ./store/pack
 store.py close  writes ./store/manifest.json, after the upload has given the artifact its id and digest
 store.py flags build.py|package.py   prints the arguments of one program, one per line
-store.py ios    prints the commit of telegram-ios that both sides are built with, and the time up to which it fits"""
+store.py ios    prints the commit of telegram-ios that take chose for both sides"""
 import hashlib, json, os, re, shutil, subprocess, sys, tarfile, urllib.error, urllib.request, zipfile
 from pathlib import Path
 
 FLAGS = {"build.py": ["--configuration", "debug"], "package.py": ["--configuration", "debug", "--tree", "packages/TelegramHost"]}
 WORKFLOW = ".github/workflows/real-app.yml"
 RECIPE = [WORKFLOW, "walk/build.sh", "walk/inputs.sh", "walk/store.py", "walk/tools.sh"]
-# The commit of telegram-ios for both sides, and when the next one was pushed (2026-12-28T07:25:39Z). With that one, 3c1574a8, stage.py of loom turns
-# a closure called read into posix_read and nothing compiles. A base whose tools/engine is newer than that may need newer sources: then build.sh stops.
-IOS = ("a29c777861eef41587890c1e6ff81c40e7fad825", 1798442739)
+# The commits of telegram-ios, each with the commit of loom that a base has to contain for it. The first that fits builds both sides.
+# In 3c1574a8 a closure is called read. stage.py of loom turned it into posix_read until 3624d8a95, so a base without that needs the commit before.
+IOS = (("3c1574a8b61b3bdbf023c4633292e8b2f4daa09a", "3624d8a95f36b2bee831c0256adec2c214195a0b"),
+       ("a29c777861eef41587890c1e6ff81c40e7fad825", None))
 ENGINE = Path("source/packages/TelegramHost/.build/engine")
 STORE, PACK, BUILT = Path("store"), Path("store/pack"), Path("built/base")
 # What a manifest has besides the fields that are recomputed here. Every one has to be there and not null.
@@ -78,13 +79,19 @@ def download(artifact, target):
     return "sha256:" + found.hexdigest()
 
 
+def ios():
+    def contains(commit):
+        return api(f"{env['REPO']}/compare/{commit}...{env['BASE']}?per_page=1")["status"] in ("ahead", "identical")
+    return next(commit for commit, needed in IOS if needed is None or contains(needed))
+
+
 def expected():
     """Everything about a base that is known before it is built."""
     packages = sorted(text("dpkg-query", "-W", "-f", "${Package} ${Version} ${Architecture}\n").splitlines())
     image = json.loads(Path("/host/image/imagedata.json").read_text())
     return {
         "repo": env["REPO"], "base": env["BASE"], "tree": api(f"{env['REPO']}/commits/{env['BASE']}")["commit"]["tree"]["sha"], "system": env["SYSTEM"],
-        "telegram_ios": IOS[0],
+        "telegram_ios": ios(),
         "recipe": {path: text("git", "hash-object", path).strip() for path in RECIPE}, "flags": FLAGS,
         "container": re.search(r"^ *image: (\S+@sha256:[0-9a-f]{64})$", Path(WORKFLOW).read_text(), re.M)[1],
         "runner_image": " ".join(line for one in image for line in one["detail"].splitlines()),
@@ -228,7 +235,7 @@ def close():
 
 if __name__ == "__main__":
     if sys.argv[1] == "ios":
-        print(*IOS)
+        print(json.loads((STORE / "expected.json").read_text())["telegram_ios"])
     elif sys.argv[1] == "flags":
         print(*FLAGS[sys.argv[2]], sep="\n")
     else:

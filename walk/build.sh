@@ -25,16 +25,20 @@ place() (
     git submodule update --init --recursive --force --depth 1 -- "$part"
   done
   # The pin of telegram-ios is not public. Its public copy is the branch loom-macos-pin, one commit for both sides.
-  # The commit is fixed in store.py.
+  # store.py names the commit, it depends on the base.
   ios=submodules/telegram-ios
-  read -r ios_commit until < <(python3 "$work/walk/store.py" ios)
+  ios_commit=$(cd "$work" && python3 walk/store.py ios)
   if [ ! -d $ios/.git ]; then
     git clone --quiet --filter=blob:none --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git $ios
     git -C $ios checkout --quiet --detach "$ios_commit"
     git -C $ios submodule update --init --depth 1 -- third-party/mtproto-engine third-party/td/td
   fi
+  # Also in an unpacked base the checkout has to be this commit.
+  [ "$(git -C $ios rev-parse HEAD)" = "$ios_commit" ] || { echo "::error::telegram-ios is not at $ios_commit"; exit 1; }
+  # A base whose tools/engine is newer than the next commit of telegram-ios may need that one.
   engine_time=$(git log -1 --format=%ct "$BASE" -- tools/engine $ios)
-  [ "$engine_time" -lt "$until" ] || { echo "::error::tools/engine of the base is newer than the fixed telegram-ios $ios_commit: put a newer commit into walk/store.py"; exit 1; }
+  next_time=$(git -C $ios log --format=%ct "$ios_commit..origin/loom-macos-pin" | tail -1)
+  [ -z "$next_time" ] || [ "$engine_time" -lt "$next_time" ] || { echo "::error::tools/engine of the base is newer than the commit after telegram-ios $ios_commit: put a newer one into walk/store.py"; exit 1; }
   if [ -z "$old" ] || ! git diff --quiet "$old" "$commit" -- tools/engine submodules packages/Loom packages/PlatformServices packages/WalletEngine core-xprojects; then
     rm -rf "$engine"
     (cd packages/Loom/Devkit/gpui && rustup toolchain install)

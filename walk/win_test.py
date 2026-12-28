@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tries win of lib.sh, and what uses it, with made-up windows: xprop, xdotool and pgrep are faked. Runs before every walk."""
+"""Tries win of lib.sh, what uses it, and the clicks by name, with made-up windows: xprop, xdotool, pgrep and names.py are faked. Runs before every walk."""
 import os, shlex, subprocess, sys, tempfile
 from pathlib import Path
 
@@ -25,6 +25,7 @@ pgrep() {{ [ -n "{pids}" ] && [ "$*" = "-o -x Telegram.bin" ] && echo {pids}; }}
 xprop() {{ case "$*" in {chr(10).join(cases)} *) echo "xprop $*" >&2; return 1;; esac; }}
 xdotool() {{ if [ "$1" = getactivewindow ]; then echo {active}; else echo "xdotool $*"; fi; }}
 sleep() {{ :; }}
+python3() {{ shift; case "$*" in state) echo ${{STATE:-on}};; "el push button Lab Channel, *") echo 130 120 300 70;; "el push button Alice Cooper, *") echo 130 260 300 71;; el*) return 1;; *) echo "names $*";; esac; }}
 OPENED="{opened}"
 {command}"""
     with tempfile.TemporaryDirectory() as folder:
@@ -32,7 +33,7 @@ OPENED="{opened}"
         log = Path(folder, "walk.txt")
         told = log.read_text() if log.is_file() else ""
     # The reason stands in the log of the walk too, and never where a caller reads the id.
-    good = (done.returncode, done.stdout.strip()) == (code, out) and (says in done.stderr and says in told if says else not done.stderr + told)
+    good = (done.returncode, done.stdout.strip()) == (code, out) and (says in done.stdout + done.stderr and says in told if says else not done.stderr + told)
     print("ok    " if good else "WRONG ", title, done.returncode, repr(done.stdout), repr(done.stderr), flush=True)
     if not good:
         faults.append(title)
@@ -76,4 +77,13 @@ attempt("it has the focus", "focused", [foreign, chat], 0, "", active=second)
 attempt("another has the focus", "focused", [foreign, chat], 1, "", active=first)
 attempt("another has the focus, asked the other way", "unfocused", [foreign, chat], 0, "", active=first)
 attempt("without a window there is no answer about the focus", "unfocused", [foreign], 1, "", "0 main windows", active=first)
+click = lambda place: f"xdotool mousemove {place}\nxdotool mousedown 1\nxdotool mouseup 1"
+both = f"{click('280 155')}\n{click('280 295')}"
+attempt("Alice's chat by its name", "alice", [chat], 0, both)
+attempt("accessibility is on only meanwhile", "STATE=off; alice", [chat], 0, f"names on\n{both}\nnames off")
+attempt("a chat that is not there", "STATE=off; grp", [chat], 1, "names on\n  there is the chat Lab Group: NO\nnames off", "there is the chat Lab Group: NO")
+attempt("no chat without a window", "alice", [], 1, "chats can be opened: NO", "0 main windows")
+attempt("a click by role and text", 'tap "push button" "Lab Channel, *"', [chat], 0, click("280 155"))
+attempt("a role and text that is not there", 'tap "menu item" "New Story"', [chat], 1, 'there is menu item "New Story": NO', 'there is menu item "New Story": NO')
+attempt("accessibility needs no window", "names off", [], 0, "names off")
 sys.exit(bool(faults))
