@@ -1,4 +1,4 @@
-import pathlib, sys, tempfile, unittest
+import pathlib, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import host_tests
@@ -59,6 +59,34 @@ class HostTests(unittest.TestCase):
             self.assertIsNone(result, text)
             self.assertIn(says, reason)
         self.assertEqual(self.run_text(case + "time.sleep(60)", 2), (None, "ran out of time after 2 seconds"))
+
+    def test_only_a_test_of_the_build_program_fails_with_the_old_one(self):
+        old = "class T(unittest.TestCase):\n    def test_old(self): self.fail()\n"
+        new = "    def test_program(self): self.assertEqual(build.names, ['new'])\n    def test_other(self): self.assertTrue(pathlib.Path('other.txt').is_file())\n"
+        start = "import pathlib, unittest\nimport build\n"
+        with tempfile.TemporaryDirectory() as folder:
+            source = pathlib.Path(folder, "source")
+            place = source / host_tests.HOST
+            place.mkdir(parents=True)
+            host_tests.git("init", "--quiet", root=source)
+            commits = []
+            for names, text in (("['old']", start + old), ("['new']", start + old + new)):
+                (place / "build.py").write_text(f"names = {names}\n")
+                (place / "test_build.py").write_text(text)
+                if commits:
+                    (source / "other.txt").write_text("new")
+                host_tests.git("add", ".", root=source)
+                subprocess.run(["git", "-C", source, "-c", "user.name=a", "-c", "user.email=a@b.c", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "one"], check=True)
+                commits.append(host_tests.git("rev-parse", "HEAD", root=source))
+            sides = {}
+            for side in ("base", "red", "head"):
+                result, reason = host_tests.run_file(host_tests.checkout(source, side, *commits), host_tests.TESTS, pathlib.Path(folder, f"{side}.log"), 30)
+                self.assertIsNone(reason)
+                sides[side] = {host_tests.TESTS: result}
+        tests = {side: files[host_tests.TESTS]["tests"] for side, files in sides.items()}
+        self.assertEqual(tests["red"], {"T.test_old": "failed", "T.test_other": "passed", "T.test_program": "failed"})
+        self.assertEqual(tests["head"], {"T.test_old": "failed", "T.test_other": "passed", "T.test_program": "passed"})
+        self.assertEqual(host_tests.shown(sides), ["T.test_program"])
 
 
 if __name__ == "__main__":

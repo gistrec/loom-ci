@@ -3,8 +3,8 @@
 
 Reads REPO, HEAD_SHA, UPSTREAM and BASE_SHA from the environment. Three sides, each in a checkout of its own:
 base  the base as it is
-red   the base with test_build.py of the head: a test of the change has to fail here
 head  the head as it is
+red   the head with only build.py put back to the base: a test of the change to build.py has to fail here
 Every test file runs in a process of its own. Writes out/result.json and a log for every file and side.
 Failed tests don't fail the job, whoever reads the result judges them. It fails when a file could not be loaded, died or ran out of time.
 `host_tests.py run ROOT FILE TARGET` is one such process: it writes the outcome of every test to TARGET."""
@@ -12,7 +12,7 @@ import json, os, pathlib, re, subprocess, sys, unittest
 
 REPO, UPSTREAM, BRANCH = "gistrec/telegram-macos", "TelegramMessenger/telegram-macos", "loom"
 HOST, PACKAGE = "packages/TelegramHost", "tools/package-app/test_package.py"
-CHANGED = f"{HOST}/test_build.py"
+PROGRAM, TESTS = f"{HOST}/build.py", f"{HOST}/test_build.py"
 SECONDS = 1200
 # Many of these tests read files of the submodules, or ask whether they are there. Without them they fail on every side and would hide what a change breaks.
 SUBMODULES = ("packages/Loom", "submodules/libprisma", "submodules/tlottie", "submodules/tinyasr")
@@ -125,17 +125,29 @@ def clone(root, base, head):
             raise SystemExit("host-tests: " + text)
 
 
+def checkout(source, side, base, head):
+    """A checkout of its own for one side."""
+    root = source.parent / f"side-{side}"
+    git("worktree", "add", "--quiet", "--detach", str(root), base if side == "base" else head, root=source)
+    if side == "red":
+        git("checkout", "--quiet", base, "--", PROGRAM, root=root)
+    return root
+
+
+def shown(sides):
+    """The tests of build.py that only the change to it lets pass. One that failed on the base already is left out."""
+    base, red, head = (sides[side].get(TESTS, {"tests": {}})["tests"] for side in ("base", "red", "head"))
+    return [name for name, outcome in head.items() if outcome == "passed" and red.get(name) == "failed" and base.get(name) != "failed"]
+
+
 def main():
     base, head, out = os.environ["BASE_SHA"], os.environ["HEAD_SHA"], pathlib.Path("out").resolve()
     out.mkdir(exist_ok=True)
     source = pathlib.Path("source").resolve()
     clone(source, base, head)
     sides, errors = {}, []
-    for side, commit in (("base", base), ("red", base), ("head", head)):
-        root = source.parent / f"side-{side}"
-        git("worktree", "add", "--quiet", "--detach", str(root), commit, root=source)
-        if side == "red":
-            git("checkout", "--quiet", head, "--", CHANGED, root=root)
+    for side in ("base", "red", "head"):
+        root = checkout(source, side, base, head)
         git("-c", "url.https://github.com/.insteadOf=git@github.com:", "submodule", "update", "--quiet", "--init", "--depth", "1", "--", *SUBMODULES, root=root)
         sides[side] = {}
         for file in [*sorted(f"{HOST}/{path.name}" for path in (root / HOST).glob("test_*.py")), PACKAGE]:
@@ -147,8 +159,7 @@ def main():
             else:
                 errors.append(f"{side}, {file}: {reason}")
                 print("::error::" + errors[-1].splitlines()[0], flush=True)
-    caught = [name for name, outcome in sides["red"].get(CHANGED, {"tests": {}})["tests"].items() if outcome == "failed" and sides["base"].get(CHANGED, {"tests": {}})["tests"].get(name) != "failed"]
-    print("fails only without the change:", *caught)
+    print("fails only with the old build.py:", *shown(sides))
     result = {"id": os.environ["ID"], "run": int(os.environ["GITHUB_RUN_ID"]), "ci_sha": os.environ["GITHUB_SHA"], "repo": REPO, "head": head, "upstream": UPSTREAM, "base": base,
               "finished": not errors, "errors": errors, "sides": sides}
     (out / "result.json").write_text(json.dumps(result, indent=1) + "\n")
