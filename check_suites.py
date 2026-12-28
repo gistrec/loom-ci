@@ -89,6 +89,8 @@ def alone(tree, label, name, result, flags, environment):
         found = cp.steady(*runs, [log.read_text(errors="replace") for log in logs]) if len(runs) == 2 else runs[0]
         if check.PROCESS in found["failed"]:
             continue  # every test ended and the process still failed, so nobody knows whose fault it is
+        if "apart" in found:
+            result["apart"] = True
         for key in ("passed", "failed", "skipped"):
             result[key] = sorted({*result[key], *(listed["xctest"] & set(found[key]))})
         result["unsteady"] = sorted({*result.get("unsteady", ()), *(listed["xctest"] & set(found.get("unsteady", ())))})

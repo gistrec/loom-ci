@@ -425,14 +425,16 @@ def only_failures(result, text):
 def steady(first, second, texts=("", "")):
     """What went wrong in both runs of a test target. A test that went wrong in one of them is unsteady and counts as passed here: check_unsteady.py measures how often it fails on either side.
 
-    When the runs share nothing, both have to be failures alone. After a crash nobody knows what the tests behind it would say."""
+    When the runs share nothing, both have to be failures alone. After a crash nobody knows what the tests behind it would say.
+    Even then such a result is marked as `apart`: only somebody who measures the unsteady tests may use it."""
     once, twice = ({*result["failed"], *result["not_run"]} for result in (first, second))
     if once and twice and not once & twice and not all(map(only_failures, (first, second), texts)):
         raise SystemExit(f"check: two runs of the tests went wrong in different places, so nobody knows what they say: {', '.join(sorted(once)[:3])}, then {', '.join(sorted(twice)[:3])}")
     wrong = {key: sorted(set(first[key]) & twice) for key in ("failed", "not_run")}
     unsteady = sorted(once ^ twice)
     passed = sorted({*first["passed"], *(name for name in unsteady if name in second["passed"])})
-    return {**first, **wrong, "passed": passed, "unsteady": unsteady, "exits": [first["exit"], second["exit"]]}
+    apart = {"apart": True} if once and twice and not once & twice else {}
+    return {**first, **wrong, "passed": passed, "unsteady": unsteady, "exits": [first["exit"], second["exit"]], **apart}
 
 
 def build_suite(tree, label, build_flags=(), environment=None):

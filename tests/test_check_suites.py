@@ -247,6 +247,9 @@ class RunTests(unittest.TestCase):
         # Two plain failures are two unsteady tests, and nothing is lost.
         suite, _, _ = self.xcode((65, self.said(("T.A one", "failed"), ("T.A two", "passed"))), (65, self.said(("T.A one", "passed"), ("T.A two", "failed"))), **one)
         self.assertEqual([suite["targets"]["T"][key] for key in ("passed", "failed", "not_run", "unsteady", "exits")], [["A.one", "A.two"], [], [], ["A.one", "A.two"], [65, 65]])
+        self.assertTrue(suite["targets"]["T"]["apart"])
+        suite, _, _ = self.xcode((65, self.said(("T.A one", "failed"), ("T.A two", "passed"))), (0, self.said(("T.A one", "passed"), ("T.A two", "passed"))), **one)
+        self.assertNotIn("apart", suite["targets"]["T"])
 
     def test_a_target_with_its_own_scheme_runs_with_it(self):
         row = '<BuildableReference\n BlueprintIdentifier = "{}"\n BlueprintName = "{}"\n ReferencedContainer = "container:packages/{}">\n</BuildableReference>'
