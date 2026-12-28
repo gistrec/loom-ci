@@ -83,7 +83,7 @@ jobs:
           echo "RUSTUP_HOME=$RUSTUP_HOME" >> "$GITHUB_ENV"
           echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
       - run: python3 -u rust_module.py fetch
-      - run: python3 -u end_to_end.py run
+      - run: python3 -u crash.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
