@@ -1,4 +1,4 @@
-"""PortablePDF as it is on loom against an adapter as the app will have it, which does the work of the caller itself and has the crate write the file.
+"""PortablePDF as it is on loom against PortablePDF of the switch, which has the crate write the file.
 
 The counted comparison gives both sides the composed letters and the slant of a font. Here nothing is given: the left side is the Swift of the base with its
 own Rust library, and the right side calls Foundation. `run` needs fetch of rust_module.py before it, `systems` compares Linux and the Mac.
@@ -7,7 +7,6 @@ import collections
 import json
 import os
 import pathlib
-import re
 import shutil
 import statistics
 import subprocess
@@ -16,7 +15,6 @@ import sys
 import rust_module as module
 
 HERE, WORK, OUT = module.HERE, module.WORK, module.OUT
-PARTS = HERE / "modules" / "pdf-writer" / "end-to-end"
 SERVICES = "packages/PlatformServices/Sources/PlatformServices"
 PAIRS = 7
 
@@ -50,8 +48,8 @@ def driver(writer):
 
 def package(name, tree, writer):
     """A program around the untouched Swift of the base. `tree` has the Rust library that it links."""
-    module.run(["git", "sparse-checkout", "add", "/packages/TelegramRust", "/core-xprojects/keep-c-functions.sh", f"/{SERVICES}/OpenTypeFont.swift"], cwd=tree)
-    if writer == "RustPDF":
+    module.run(["git", "sparse-checkout", "add", "/packages/TelegramRust", "/core-xprojects/keep-c-functions.sh", f"/{SERVICES}/OpenTypeFont.swift", f"/{SERVICES}/PortablePDF.swift"], cwd=tree)
+    if name == "right":
         switch(tree)
     module.run(["bash", "rust/app/build.sh"], cwd=tree, shown=True)
     folder = WORK / name
@@ -62,9 +60,11 @@ def package(name, tree, writer):
     for source, copy in whole_files(folder):
         shutil.copyfile(source, copy)
     (measure / "driver.swift").write_text(driver(writer))
-    if writer == "RustPDF":
-        style = between((WORK / "base" / SERVICES / "PortablePDF.swift").read_text(), "private struct PortablePDFStyle {", "private struct PortablePDFFallback")
-        (measure / "Adapter.swift").write_text((PARTS / "Adapter.swift").read_text() + style)
+    if name == "right":
+        for old in ("0-PortablePDF.swift", "1-PortablePDFTypeface.swift", "2-PortablePDFFile.swift"):
+            (measure / old).unlink()
+        for new in ("PortablePDF.swift", "OpenTypeFont.swift"):
+            shutil.copyfile(tree / SERVICES / new, measure / new)
     library = tree / "rust/app/build"
     (folder / "Package.swift").write_text(f'''// swift-tools-version:6.0
 import PackageDescription
@@ -92,23 +92,28 @@ def whole_files(folder):
 
 
 def switch(tree):
-    """Adds the border of the crate to the library of the app, in this checkout only."""
-    app = tree / "rust" / "app"
+    """Until png-writer shares its compression, the port of PlatformDeflate from the measuring program stands in for it, in this checkout only."""
     port = (HERE / "modules" / "pdf-writer" / "driver.rs").read_text()
-    (app / "src" / "pdf_writer.rs").write_text((PARTS / "bridge.rs").read_text() + port[port.index("mod deflate {"):])
-    library = app / "src" / "lib.rs"
-    library.write_text(library.read_text() + "\nmod pdf_writer;\n")
-    manifest = app / "Cargo.toml"
-    text = manifest.read_text()
-    for name, path in (("telegram-pdf-writer", "pdf-writer"), ("telegram-characters", "characters")):
-        if not re.search(rf"^{name} =", text, re.M):
-            text = replaced(text, "[dependencies]\n", f'[dependencies]\n{name} = {{ path = "../{path}" }}\n')
-    manifest.write_text(text)
-    header = tree / "packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h"
-    text = header.read_text()
-    place = text.rindex("#endif")
-    header.write_text(text[:place] + "".join(f"TELEGRAM_RUST_ANSWER({name});\n" for name in ("telegram_pdf_letters", "telegram_pdf_font_open", "telegram_pdf_write")) + text[place:])
-    module.run(["cargo", "metadata", "--offline", "--format-version", "1"], cwd=app, errors=False)
+    library = tree / "rust" / "png-writer" / "src" / "lib.rs"
+    text = library.read_text()
+    if "fn zlib" not in text:
+        library.write_text(text + "\npub fn zlib(bytes: &[u8]) -> Vec<u8> {\n    shared::zlib(bytes)\n}\n\n" + port[port.index("mod deflate {"):].replace("mod deflate {", "mod shared {", 1))
+
+
+def checks():
+    """The crate and the border of the switch: format, clippy and tests. All of them run, then a failure ends the job."""
+    tree, failed = WORK / "crate" / "rust", []
+    switch(WORK / "crate")
+    steps = [(tree / "pdf-writer", ["cargo", "fmt", "--check"]), (tree / "pdf-writer", ["cargo", "clippy", "--offline", "--locked", "--all-targets", "--", "-D", "warnings"]),
+             (tree / "pdf-writer", ["cargo", "test", "--offline", "--locked"]), (tree / "app", ["rustfmt", "--edition", "2024", "--check", "src/pdf_writer.rs"]),
+             (tree / "app", ["cargo", "check", "--offline", "--locked"])]
+    for folder, command in steps:
+        done = subprocess.run(command, cwd=folder, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        print(f"== {folder.name}: {' '.join(command)}: exit {done.returncode}\n{done.stdout[-12_000:]}", flush=True)
+        if done.returncode:
+            failed.append(" ".join(command))
+    if failed:
+        raise SystemExit(f"checks: {failed}")
 
 
 def untouched(folder):
@@ -183,7 +188,7 @@ def measure(left, right):
     module.run([left, "large", large])
     cores = {max(os.sched_getaffinity(0))} if module.LINUX else None
     programs, rows, are_same = {"left": left, "right": right}, [], True
-    lines = ["| Input | Swift on loom | With the crate, everything around it included | Faster | One call adds, Swift | With the crate |", "|---|---:|---:|---:|---:|---:|"]
+    lines = ["| Input | Swift on loom | The switch | Faster | One call adds, Swift | With the crate |", "|---|---:|---:|---:|---:|---:|"]
     for path in sorted(large.iterdir()):
         name = module.names_of(path)[0].split("/", 1)[1]
         samples, answers = {side: [] for side in programs}, {}
@@ -207,7 +212,7 @@ def measure(left, right):
 def run():
     values = module.inputs()
     OUT.mkdir(exist_ok=True)
-    left, right = package("left", WORK / "base", "PortablePDF"), package("right", WORK / "crate", "RustPDF")
+    left, right = package("left", WORK / "base", "PortablePDF"), package("right", WORK / "crate", "PortablePDF")
     files = untouched(WORK / "left")
     compared, same_files = compare(left, right, values)
     measured, same_large = measure(left, right)
@@ -238,4 +243,4 @@ def systems():
 
 
 if __name__ == "__main__":
-    {"run": run, "systems": systems}[sys.argv[1]]()
+    {"checks": checks, "run": run, "systems": systems}[sys.argv[1]]()
