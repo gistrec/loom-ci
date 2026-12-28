@@ -14,16 +14,17 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import check_package as cp
 import check_suites as cs
 
-GOOD = {"BASE_SHA": "a" * 40, "HEAD_SHA": "b" * 40, "RED_SHA": "", "MUTANT_SHA": "", "PACKAGE": "Demo", "MAC": "false"}
+GOOD = {"BASE_SHA": "a" * 40, "HEAD_SHA": "b" * 40, "RED_SHA": "", "MUTANT_SHA": "", "PACKAGE": "Demo", "MAC": "false", "LINUX": "true"}
 ERROR = "/x/source/packages/Demo/Tests/A.swift:3:8: error: cannot find 'fade' in scope"
 
 
 class ValueTests(unittest.TestCase):
     def test_the_inputs(self):
-        for changes, expected in (({}, ["base", "head"]), ({"MAC": "true"}, ["base", "head"]), ({"RED_SHA": "c" * 40}, ["head", "red"]), ({"MUTANT_SHA": "d" * 40}, ["head", "mutant"]), ({"RED_SHA": "c" * 40, "MUTANT_SHA": "d" * 40}, ["head", "red", "mutant"])):
+        for changes, expected in (({}, ["base", "head"]), ({"MAC": "true"}, ["base", "head"]), ({"MAC": "true", "LINUX": "false"}, ["base", "head"]), ({"RED_SHA": "c" * 40}, ["head", "red"]), ({"MUTANT_SHA": "d" * 40}, ["head", "mutant"]), ({"RED_SHA": "c" * 40, "MUTANT_SHA": "d" * 40}, ["head", "red", "mutant"])):
             self.assertEqual(cs.sides(cs.read_values({**GOOD, **changes})), expected)
         for changes in ({"BASE_SHA": ""}, {"HEAD_SHA": "b" * 39}, {"HEAD_SHA": "a" * 40}, {"RED_SHA": "main"}, {"RED_SHA": "b" * 40}, {"RED_SHA": "c" * 40, "MUTANT_SHA": "c" * 40}, {"PACKAGE": "../x"}, {"PACKAGE": ""}, {"MAC": ""}, {"MAC": "true", "RED_SHA": "c" * 40},
-                        {"MAC": "true", "MUTANT_SHA": "c" * 40}):
+                        {"MAC": "true", "MUTANT_SHA": "c" * 40}, {"LINUX": ""}, {"LINUX": "no"}, {"LINUX": "false"}, {"LINUX": "false", "RED_SHA": "c" * 40}, {"LINUX": "false", "MUTANT_SHA": "c" * 40},
+                        {"LINUX": "false", "MAC": "true", "RED_SHA": "c" * 40}, {"LINUX": "false", "MAC": "true", "MUTANT_SHA": "c" * 40}):
             with self.assertRaises(SystemExit, msg=changes):
                 cs.read_values({**GOOD, **changes})
 

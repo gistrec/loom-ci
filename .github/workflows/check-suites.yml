@@ -25,6 +25,10 @@ on:
         description: Also run the base and the head on the Mac, not together with red or mutant
         type: boolean
         default: false
+      linux:
+        description: Run on Linux. Without it only the Mac runs, for a package that exists only there
+        type: boolean
+        default: true
   # A workflow outside the default branch can only be started by hand once it has run. This push does that and runs no job.
   push:
     branches: [check-suites]
@@ -42,10 +46,23 @@ env:
   MUTANT_SHA: ${{ inputs.mutant }}
   PACKAGE: ${{ inputs.package }}
   MAC: ${{ inputs.mac }}
+  LINUX: ${{ inputs.linux }}
 
 jobs:
-  engine:
+  # Without this a refused combination that starts no other job would end green.
+  inputs:
     if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 -c "import os, check_suites; check_suites.read_values(os.environ)"
+
+  engine:
+    needs: inputs
+    if: inputs.linux
     runs-on: ubuntu-24.04
     container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
     timeout-minutes: 60
@@ -71,7 +88,8 @@ jobs:
             out/*.log
 
   native:
-    if: github.event_name == 'workflow_dispatch' && inputs.mac
+    needs: inputs
+    if: inputs.mac
     runs-on: xcode-27
     timeout-minutes: 240
     outputs:

@@ -40,6 +40,7 @@ gh workflow run check.yml -R gistrec/loom-ci -f id=NAME -f repo=gistrec/telegram
 ```sh
 gh workflow run check-suites.yml -R gistrec/loom-ci --ref check-suites -f id=NAME -f base=SHA -f head=SHA -f package=ChatDrawnRows -f red=SHA -f mutant=SHA
 gh workflow run check-suites.yml -R gistrec/loom-ci --ref check-suites -f id=NAME -f base=SHA -f head=SHA -f package=AssistantStudio -f mac=true
+gh workflow run check-suites.yml -R gistrec/loom-ci --ref check-suites -f id=NAME -f base=SHA -f head=SHA -f package=PlatformMac -f mac=true -f linux=false
 ```
 
 - With `red` or `mutant` the tests run on the head and on these commits, on Linux. Both must have the head as their only parent.

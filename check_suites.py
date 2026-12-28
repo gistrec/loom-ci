@@ -2,7 +2,7 @@
 """Run the whole test suite of one telegram-macos package on chosen commits, with the engine and the native libraries that it needs.
 
 One command per job: `engine`, `native`, `linux`, `mac`. `libraries` unpacks the native libraries for `mac`.
-Reads BASE_SHA, HEAD_SHA, RED_SHA, MUTANT_SHA, PACKAGE and MAC from the environment.
+Reads BASE_SHA, HEAD_SHA, RED_SHA, MUTANT_SHA, PACKAGE, MAC and LINUX from the environment.
 
 With RED_SHA or MUTANT_SHA the tests run on the head and on those commits, which must lie on top of it. Without them they run on the base and the head.
 This script judges nothing: a failed test or a file that does not compile is a result, and the job is green. It is red when it does not know what happened.
@@ -22,14 +22,16 @@ import native
 
 
 def read_values(environment):
-    values = {key: environment.get(name, "") for key, name in (("base", "BASE_SHA"), ("head", "HEAD_SHA"), ("red", "RED_SHA"), ("mutant", "MUTANT_SHA"), ("package", "PACKAGE"), ("mac", "MAC"))}
+    values = {key: environment.get(name, "") for key, name in (("base", "BASE_SHA"), ("head", "HEAD_SHA"), ("red", "RED_SHA"), ("mutant", "MUTANT_SHA"), ("package", "PACKAGE"), ("mac", "MAC"), ("linux", "LINUX"))}
     commits = [values[key] for key in ("base", "head", "red", "mutant") if values[key] or key in ("base", "head")]
     if not all(check.SHA.fullmatch(commit) for commit in commits) or len(set(commits)) != len(commits):
         raise SystemExit("check: base, head, red and mutant must be different full commit hashes")
-    if not re.fullmatch(r"\w+", values["package"]) or values["mac"] not in ("true", "false"):
-        raise SystemExit("check: bad package or mac")
+    if not re.fullmatch(r"\w+", values["package"]) or not {values["mac"], values["linux"]} <= {"true", "false"}:
+        raise SystemExit("check: bad package, mac or linux")
     if values["mac"] == "true" and (values["red"] or values["mutant"]):
         raise SystemExit("check: the Mac runs only the base and the head")
+    if values["linux"] == "false" and values["mac"] == "false":
+        raise SystemExit("check: without Linux and the Mac nothing would run")
     return values
 
 
