@@ -63,7 +63,7 @@ def program_of(side):
 
 def digest_of(path):
     with open(path, "rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
+        return hashlib.sha256(file.read()).hexdigest()
 
 
 def write_side(folder, module, side):
@@ -72,7 +72,8 @@ def write_side(folder, module, side):
     with open(package / "Package.swift", "a") as manifest:
         manifest.write(
             f'package.dependencies.append(.package(name: "TelegramRust", path: {json.dumps(str(tree / BRIDGE))}))\n'
-            'for target in package.targets { target.dependencies.append(.product(name: "TelegramRust", package: "TelegramRust")) }\n')
+            'for target in package.targets { target.dependencies.append(.product(name: "TelegramRust", package: "TelegramRust")) }\n'
+            + ("" if common.LINUX else f'for target in package.targets {{ target.linkerSettings = [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", {json.dumps(str(tree / "rust/app/build"))}])] }}\n'))
 
 
 def fetch():
@@ -109,7 +110,7 @@ def calls_of(side):
     print(f"{side}: {len(objects)} of {len(found)} object files\n" + "\n".join(map(str, found[:SHOWN])), flush=True)
     if not objects:
         raise SystemExit(f"rust-switch: no object files of the {side} side")
-    return set(re.findall(r"\bU (telegram_\w+)", run(["nm", "-u", *objects])))
+    return set(re.findall(r"(?:\bU |^_)(telegram_\w+)", run(["nm", "-u", *objects]), re.M))
 
 
 def build():
@@ -118,7 +119,7 @@ def build():
         app = tree / "rust" / "app"
         compiler = run(["rustc", "--version"], cwd=app).splitlines()[-1]
         run(["bash", "build.sh"], cwd=app, shown=True)
-        library = app / "build" / "libloom_bridge.a"
+        library = app / "build" / ("libloom_bridge.a" if common.LINUX else "libloom_bridge.dylib")
         print(run(["swift", "build", "-c", "release", "--product", "Measure"], cwd=WORK / side)[-3000:], flush=True)
         calls[side] = calls_of(side)
         sides[side] = {"rust": compiler, "library": {"bytes": library.stat().st_size, "sha256": digest_of(library)}, "program": program_of(side).stat().st_size, "calls": sorted(calls[side])}

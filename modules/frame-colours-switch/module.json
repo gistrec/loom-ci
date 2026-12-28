@@ -1,0 +1,32 @@
+{
+  "crate": "media-mix",
+  "targets": [
+    {
+      "name": "Measure",
+      "files": [
+        "packages/PlatformServices/Sources/PlatformServices/PlatformVideoFrame.swift",
+        {
+          "path": "packages/PlatformServices/Sources/PlatformServices/MediaFramePixels.swift",
+          "before": {
+            "old": "import Foundation",
+            "new": "import Foundation\nimport TelegramRust"
+          },
+          "keep": [
+            [
+              "^struct MediaColorWeights",
+              "^    public var upright"
+            ],
+            [
+              "^    public func pixels",
+              "^    public init\\?\\(_ image"
+            ],
+            [
+              "^    public init\\?\\(width: Int, height: Int, look: Look = Look\\(\\), pixels",
+              null
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}
