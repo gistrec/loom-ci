@@ -101,19 +101,29 @@ P
 bash /tmp/make.sh; ls -l /tmp/send/*.pdf
 offer() { printf 'file://%s\r\n' "$1" | xclip -selection clipboard -t text/uri-list -i >/dev/null 2>&1; sleep 0.3; } # offer FILE : the clipboard holds the file, as a file manager copies it
 
+
+# seen NAME x y width height : the checksum and the number of colors of what an element shows, as soon as it stands still
+seen() { local last= now i; for i in $(seq 20); do import -window root -crop "$4x$5+$2+$3" +repage /tmp/seen.png; now=$(convert /tmp/seen.png rgb:- | md5sum | cut -c1-12); [ "$now" = "$last" ] && break; last=$now; sleep 0.4; done
+  COLORS=$(identify -format %k /tmp/seen.png); note "$1: $now, $COLORS colors"; }
+drawn() { [ "$COLORS" -gt 40 ]; }
+
 step "Start the app with the sample account"
 WARM=28 begin a
 names on; sleep 2
 step "Open the chat with Alice Cooper"
-stop; WARM=9 start a; tree start; tap "push button" "Lab Channel, *"; tap "push button" "Alice Cooper, *"; sleep 1; pic 01-chat; tree chat
+stop; WARM=9 start a; tap "push button" "Alice Cooper, *"; sleep 1; check "the chat is open" el entry "Write a message..."; pic 01-chat
 for file in report scan chinese broken locked; do
   step "Paste $file.pdf and send it"
-  offer /tmp/send/$file.pdf; key ctrl+v; sleep 4; pic $file-1-send-window; tree "$file, the send window"
-  key Return; sleep 4; pic $file-2-in-the-chat; tree "$file, in the chat"
+  offer /tmp/send/$file.pdf; key ctrl+v; sleep 3
+  if b=$(el image "$file.pdf"); then seen "the preview of $file.pdf" $b; case $file in report|scan|chinese) check "the page is drawn" drawn;; esac; else check "the send window shows $file.pdf" false; fi
+  pic $file-send-window; key Return; sleep 2; check "$file.pdf is in the chat" el panel "$file.pdf, *"
 done
-step "Open the menu of a file"
-b=$(el "push button" "report.pdf*|Report.pdf*") && { rclick $(mid $b); sleep 1; pic menu; tree menu; key Escape; } || note "no button report.pdf"
-step "Open a file"
-b=$(el "push button" "scan.pdf*") && { click $(mid $b); sleep 5; pic opened; tree opened; key Escape; } || note "no button scan.pdf"
+pic all-in-the-chat
+step "Open the menu of report.pdf"
+if b=$(el panel "report.pdf, *"); then rclick $(mid $b); sleep 1.5; pic menu; tree menu; key Escape; else check "report.pdf is in the chat" false; fi
+for try in "Quick Look" "Open" "Open With*" "Show in *"; do
+  step "The menu item $try"
+  b=$(el panel "report.pdf, *") && { rclick $(mid $b); sleep 1; if m=$(el "menu item" "$try"); then click $(mid $m); sleep 5; pic "item-${try%% *}"; tree "$try"; xprop -root _NET_CLIENT_LIST; key Escape; else note "no menu item $try"; key Escape; fi; }
+done
 step "Start again: the previews are still there"
-stop; WARM=9 start a; tap "push button" "Lab Channel, *"; tap "push button" "Alice Cooper, *"; sleep 2; pic again
+stop; WARM=9 start a; tap "push button" "Alice Cooper, *"; sleep 2; for file in report scan chinese; do check "$file.pdf is in the chat" el panel "$file.pdf, *"; done; pic again; tree again
