@@ -155,9 +155,12 @@ step "Save the photo with the song"
 save 33-save /tmp/photo-song.mp4; pic 34-saved
 
 # Processor time at rest, in the group Message Lab: Alice's chat has animations of its own that would hide a difference.
+# The place of the group is found by its name. Then the app starts anew without accessibility, which would cost processor time of its own.
+titled() { local i; for i in $(seq 10); do [ "$(xdotool getwindowname "$(win)")" = "$1" ] && return 0; sleep 1; done; return 1; }
 away() { w=$(win); xdotool windowminimize $w; rest minimised $round; xdotool windowactivate --sync $w; sleep 2; }
 step "Open the group Message Lab in a new account and wait until it is quiet"
-names on; export TG_OFFLINE_SEED_MESSAGES=1; WARM=28 start c; WARM=20 start c; button "Message Lab, *"; check "the group is open" there "push button" "Send media"; names off; sleep 10; pic 40-quiet-chat
+names on; export TG_OFFLINE_SEED_MESSAGES=1; WARM=28 start c; WARM=20 start c; spot group "push button" "Message Lab, *"
+names off; WARM=20 start c; click $group; check "the group is open" titled "Message Lab"; sleep 10; pic 40-quiet-chat
 for round in 1 2; do
   step "Processor time at rest, round $round"
   rest open $round; away
