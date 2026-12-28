@@ -83,7 +83,20 @@ b=$(el "push button" Close) || { check "there is the push button Close" false; c
 set -- $b; left=$1; top=$2 # the cross stands in the upper left corner of the page: from it the areas are measured that the pictures show
 go "push button" "Unlimited Cloud Storage"; sleep 4; look 02-uploads
 n=$(states $((left - 6)) $((top + 54)) 64 280 8 0.2); note "left of the phone: $n different pictures out of 8"; check "the symbols fall" [ "$n" -ge 5 ]
-zoom 05-symbols $((left - 6)) $((top + 54)) 64 160
-film 03-uploads $((left - 10)) $((top - 16)) 380 540 3 sleep 3
-step "Go on without the accessibility bus"
-names off; at 1250 790; sleep 3; pic 04-end
+zoom 03-symbols $((left - 6)) $((top + 54)) 64 160
+film 03-falling $((left - 10)) $((top - 16)) 380 540 3 sleep 3
+unset TG_LOOM_SOURCE_ROOT
+
+# Processor time at rest, in the group Message Lab, which has no animation of its own. The place of the group is found by its role and name.
+# Then the app starts anew without the accessibility bus, which would cost processor time of its own.
+titled() { local i; for i in $(seq 10); do [ "$(xdotool getwindowname "$(win)")" = "$1" ] && return 0; sleep 1; done; return 1; }
+away() { local w; w=$(win); xdotool windowminimize $w; rest minimised $round; xdotool windowactivate --sync $w; sleep 2; }
+step "Open the group Message Lab in a new account and wait until it is quiet"
+export TG_OFFLINE_SEED_MESSAGES=1; WARM=28 start c; WARM=20 start c
+b=$(el "push button" "Message Lab, *") || { check "there is the push button Message Lab" false; look 99-missing; close; exit 1; }
+group=$(mid $b); names off; WARM=20 start c; click $group; check "the group is open" titled "Message Lab"; sleep 10; pic 04-quiet-chat
+for round in 1 2; do
+  step "Processor time at rest, round $round"
+  rest open $round; away
+done
+pic 05-end
