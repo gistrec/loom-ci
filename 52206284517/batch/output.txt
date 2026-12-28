@@ -1,0 +1,18 @@
+--- Start the app with the sample account
+18874368
+  the window is there: yes
+Start the app with the sample account: ok
+--- Cut a video in a chat and send it
+  picture 01-chat
+  picture 02-menu
+  the row Photo Or Video is at 534 563
+  the menu has the row Photo Or Video: yes
+  the file dialog opens: yes
+  the file dialog is closed: yes
+  picture 02-send
+  picture 03-cut
+  picture 04-shorter
+  picture 05-sent
+  the chat list has a new first row: yes
+Cut a video in a chat and send it: ok
+exit 0
