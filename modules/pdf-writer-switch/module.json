@@ -1,0 +1,39 @@
+{
+  "crate": "pdf-writer",
+  "targets": [
+    {
+      "name": "PathRaster",
+      "files": [
+        "packages/PlatformServices/Sources/PathRaster"
+      ]
+    },
+    {
+      "name": "Measure",
+      "files": [
+        "packages/PlatformServices/Sources/PlatformServices/PortablePDF.swift",
+        {
+          "path": "packages/PlatformServices/Sources/PlatformServices/PortablePDFTypeface.swift",
+          "only": "old"
+        },
+        {
+          "path": "packages/PlatformServices/Sources/PlatformServices/PortablePDFFile.swift",
+          "only": "old"
+        },
+        "packages/PlatformServices/Sources/PlatformServices/PlatformPDF.swift",
+        "packages/PlatformServices/Sources/PlatformServices/PlatformColor.swift",
+        "packages/PlatformServices/Sources/PlatformServices/PlatformDeflate.swift",
+        {
+          "path": "packages/PlatformServices/Sources/PlatformServices/PlatformFonts.swift",
+          "before": "import Foundation",
+          "keep": [
+            [
+              "^public protocol PlatformTypeface",
+              "^public extension PlatformServicing"
+            ]
+          ]
+        },
+        "packages/PlatformServices/Sources/PlatformServices/OpenTypeFont.swift"
+      ]
+    }
+  ]
+}
