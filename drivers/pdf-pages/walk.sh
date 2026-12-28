@@ -137,10 +137,6 @@ if b=$(el panel "Quarterly Report.pdf, *"); then rclick $(mid $b); sleep 1.5; pi
 windows() { xprop -root _NET_CLIENT_LIST; ps -eo comm | sort | uniq -c | sort -rn | head -30; ls -lt /tmp | head -8; }
 opened() { xprop -root _NET_CLIENT_LIST; ps -eo args | grep -iE 'sushi|thunar|previewer' | grep -v grep; tree "$1"; pic "$1"; }
 grep -l NautilusPreviewer /usr/share/dbus-1/services/*
-step "Find the report by search"
-key ctrl+k; text Quarterly; sleep 2.5; pic search; tree search
-for row in "push button" "list item" panel; do if b=$(el "$row" "Quarterly Report*|*Quarterly*"); then note "found as $row"; fi; done
-key Escape; key Escape
 step "The files of the chat"
 tap "push button" "Saved Messages, waiting*"; sleep 2.5; pic profile; tree profile
 for tab in "radio button" "push button" "page tab"; do if b=$(el "$tab" "Files*"); then note "tab as $tab"; click $(mid $b); sleep 2; pic files; tree files; break; fi; done
