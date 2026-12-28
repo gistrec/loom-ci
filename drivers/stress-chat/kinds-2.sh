@@ -161,8 +161,8 @@ def look(frames, width, height, fps):
             moves.append(main)
             for other, ys in votes.items():
                 band = runs(ys)
-                if other == main or abs(other - main) < 3 or len(ys) < 50 or band[1] - band[0] < 24: continue
-                if other == 0 and len(ys) < 200: continue # avatars and dates stand still while the rest moves
+                # What stands still while the rest moves is an avatar, a date or a picture of upright bars, which looks the same after a small move.
+                if not main or not other or abs(other - main) < 3 or len(ys) < 50 or band[1] - band[0] < 24: continue
                 findings.append(("jump", number, f"lines {band[0]} to {band[1]} moved by {other}, the rest by {main}"))
             if older is not None and len(older) > 200:
                 across = sum(len(ys) for ys in shifts(older, new).values())
