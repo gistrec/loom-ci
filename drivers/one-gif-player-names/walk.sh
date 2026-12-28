@@ -225,9 +225,9 @@ step "Make the panel narrower while the GIFs play: they play on in narrower cell
 tap "push button" Narrow; at 640 600; sleep 1; cells; pic 27-docked-narrower
 wide 1 100 "$A"; wide 2 100 "$B"; check "GIF 1 plays" moves "GIF 1" $A; check "GIF 2 plays" moves "GIF 2" $B
 step "Then give another window the focus for eight seconds: the GIFs rest"
-rested narrowed; pic 28-docked-narrower-rests; zoom 29-resting-cells ${A% * *} 230 98
+rested narrowed; pic 28-docked-narrower-rests; zoom 29-resting-cells ${A% * *} 202 98
 step "Start again with a panel that is narrow from the beginning: the GIFs rest with the same picture"
-stop; narrow true; docked a; wide 1 100 "$A"; wide 2 100 "$B"; rested drawn; zoom 30-resting-cells-drawn-anew ${A% * *} 230 98
+stop; narrow true; docked a; wide 1 100 "$A"; wide 2 100 "$B"; rested drawn; zoom 30-resting-cells-drawn-anew ${A% * *} 202 98
 check "GIF 1 shows the same picture as after the change of width" alike 1; check "GIF 2 shows the same picture as after the change of width" alike 2
 
 # Processor time at rest, in the group Message Lab: Alice's chat has animations of its own that would hide a difference.
