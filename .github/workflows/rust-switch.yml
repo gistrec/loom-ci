@@ -51,7 +51,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - run: apt-get update -qq && apt-get install -y -qq python3 curl ca-certificates gcc fonts-dejavu-core fonts-liberation fonts-noto-core fonts-droid-fallback fonts-wqy-microhei
+      - run: apt-get update -qq && apt-get install -y -qq python3 curl ca-certificates gcc time fonts-dejavu-core fonts-liberation fonts-noto-core fonts-droid-fallback fonts-wqy-microhei
       # One after the other, because rust_switch sets the inputs of rust_module.
       - run: python3 -m unittest tests/test_rust_module.py && python3 -m unittest tests/test_rust_switch.py
       - run: |
@@ -67,6 +67,16 @@ jobs:
       - run: python3 -u rust_switch.py fetch
       - run: python3 -u rust_switch.py build
       - run: python3 -u rust_switch.py compare
+      - name: Page faults of the text of a scan
+        if: always()
+        run: |
+          mkdir -p out large; lscpu | grep 'Model name'
+          work/old/.build/release/Measure large large; file=$(ls large/* | tail -1)
+          for round in 1 2 3 4 5; do for tune in none keep; do for side in old new; do
+            [ $tune = keep ] && export MALLOC_TRIM_THRESHOLD_=67108864 MALLOC_MMAP_THRESHOLD_=67108864 || unset MALLOC_TRIM_THRESHOLD_ MALLOC_MMAP_THRESHOLD_
+            /usr/bin/time -f 'faults %R seconds %e' work/$side/.build/release/Measure time $file 5 100000000 > t.txt 2>&1
+            echo "$round $tune $side $(tr '\n' ' ' < t.txt)" | tee -a out/faults.txt
+          done; done; done
       - run: python3 -u rust_switch.py measure
       - if: ${{ !cancelled() }}
         run: python3 -u rust_switch.py check

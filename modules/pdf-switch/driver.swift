@@ -81,21 +81,23 @@ private let predicted: [(String, [UInt8])] = {
         let picture = "<</Subtype/Image/Width 24/Height 24/BitsPerComponent \(bits)/ColorSpace/Device\(space)/Filter/FlateDecode/DecodeParms<</Predictor \(kind)/Columns 24/Colors \(colors)/BitsPerComponent \(bits)>>"
         files.append((name, file(head + [("<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</XObject<</I 5 0 R>>>>>>", nil), ("<<", Array("180 0 0 180 10 10 cm /I Do".utf8)), (picture, stored(rows))])))
     }
-    // Objects packed in a stream and found through a table that has a predictor itself.
     let objects = [(1, head[0].0), (2, head[1].0), (3, page)]
     var numbers = "", packed = ""
     for (number, text) in objects { (numbers, packed) = (numbers + "\(number) \(packed.utf8.count) ", packed + text + " ") }
-    var body = Array("%PDF-1.5\n".utf8), places: [Int] = []
-    func add(_ number: Int, _ text: String, _ stream: [UInt8]) {
-        places.append(body.count)
-        body += Array("\(number) 0 obj\(text)/Length \(stream.count)>>stream\n".utf8) + stream + Array("\nendstream endobj\n".utf8)
+    for (name, isTable, isPack) in [("packed objects", true, false), ("LOOK plain, plain", false, false), ("LOOK plain table, packed with predictor", false, true), ("LOOK table and packed with predictor", true, true)] {
+        var body = Array("%PDF-1.5\n".utf8), places: [Int] = []
+        func add(_ number: Int, _ text: String, _ stream: [UInt8]) {
+            places.append(body.count)
+            body += Array("\(number) 0 obj\(text)/Length \(stream.count)>>stream\n".utf8) + stream + Array("\nendstream endobj\n".utf8)
+        }
+        add(4, "<<\(settings)", stored(up(words, 7)))
+        let inside = Array((numbers + packed).utf8)
+        add(5, "<</Type/ObjStm/N 3/First \(numbers.utf8.count)/Filter/FlateDecode\(isPack ? "/DecodeParms<</Predictor 12/Columns 7>>" : "")", stored(isPack ? up(inside, 7) : inside))
+        func row(_ kind: Int, _ place: Int, _ index: Int) -> [UInt8] { [UInt8(kind), UInt8(place >> 8), UInt8(place & 255), UInt8(index)] }
+        let start = body.count, table = [row(0, 0, 0), row(2, 5, 0), row(2, 5, 1), row(2, 5, 2), row(1, places[0], 0), row(1, places[1], 0), row(1, start, 0)].flatMap { $0 }
+        add(6, "<</Type/XRef/W[1 2 1]/Size 7/Root 1 0 R/Filter/FlateDecode\(isTable ? "/DecodeParms<</Predictor 12/Columns 4>>" : "")", stored(isTable ? up(table, 4) : table))
+        files.append((name, body + Array("startxref\n\(start)\n%%EOF".utf8)))
     }
-    add(4, "<<\(settings)", stored(up(words, 7)))
-    add(5, "<</Type/ObjStm/N 3/First \(numbers.utf8.count)/Filter/FlateDecode", stored(Array((numbers + packed).utf8)))
-    func row(_ kind: Int, _ place: Int, _ index: Int) -> [UInt8] { [UInt8(kind), UInt8(place >> 8), UInt8(place & 255), UInt8(index)] }
-    let start = body.count, table = [row(0, 0, 0), row(2, 5, 0), row(2, 5, 1), row(2, 5, 2), row(1, places[0], 0), row(1, places[1], 0), row(1, start, 0)].flatMap { $0 }
-    add(6, "<</Type/XRef/W[1 2 1]/Size 7/Root 1 0 R/Filter/FlateDecode/DecodeParms<</Predictor 12/Columns 4>>", stored(up(table, 4)))
-    files.append(("packed objects", body + Array("startxref\n\(start)\n%%EOF".utf8)))
     return files
 }()
 
