@@ -123,10 +123,10 @@ done
 pic all-in-the-chat
 step "Open the menu of the delivered report"
 stop; WARM=9 start a; tap "push button" "Saved Messages, *"; sleep 1.5; pic saved; tree saved
-if b=$(el panel "document.pdf*|*report*|The report*"); then rclick $(mid $b); sleep 1.5; pic menu; tree menu; key Escape; else check "the report is there" false; fi
+if b=$(el panel "Quarterly Report.pdf, *"); then rclick $(mid $b); sleep 1.5; pic menu; tree menu; key Escape; else check "the report is there" false; fi
 for try in "Quick Look*" "Open*" "Show in *"; do
   step "The menu item $try"
-  b=$(el panel "document.pdf*|The report*") && { rclick $(mid $b); sleep 1; if m=$(el "menu item" "$try"); then click $(mid $m); sleep 5; pic "item-$(tr -dc a-z <<< "$try")"; tree "$try"; key Escape; else note "no menu item $try"; key Escape; fi; }
+  b=$(el panel "Quarterly Report.pdf, *") && { rclick $(mid $b); sleep 1; if m=$(el "menu item" "$try"); then click $(mid $m); sleep 5; pic "item-$(tr -dc a-z <<< "$try")"; tree "$try"; key Escape; else note "no menu item $try"; key Escape; fi; }
 done
 step "Start again: the previews are still there"
 stop; WARM=9 start a; tap "push button" "Alice Cooper, *"; sleep 2; for file in report scan chinese; do check "$file.pdf is in the chat" el panel "$file.pdf, *"; done; pic again; tree again
