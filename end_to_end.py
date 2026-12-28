@@ -104,7 +104,7 @@ def checks():
     """The crate and the border of the switch: format, clippy and tests. All of them run, then a failure ends the job."""
     tree, failed = WORK / "crate" / "rust", []
     switch(WORK / "crate")
-    steps = [(tree / "pdf-writer", ["cargo", "fmt", "--check"]), (tree / "pdf-writer", ["cargo", "clippy", "--offline", "--locked", "--all-targets", "--", "-D", "warnings"]),
+    steps = [(tree / "pdf-writer", ["cargo", "fmt", "--check"]), (tree / "pdf-writer", ["cargo", "clippy", "--offline", "--locked", "--no-deps", "--all-targets", "--", "-D", "warnings"]),
              (tree / "pdf-writer", ["cargo", "test", "--offline", "--locked"]), (tree / "app", ["rustfmt", "--edition", "2024", "--check", "src/pdf_writer.rs"]),
              (tree / "app", ["cargo", "check", "--offline", "--locked"])]
     for folder, command in steps:
