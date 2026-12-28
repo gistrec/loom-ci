@@ -43,6 +43,13 @@ def driver(writer):
         (han.fonts, han.others, han.stores) = ([fonts[0]], 1, false)
         han.text = String(String.UnicodeScalarView((0 ..< 20_000).map { _ in Unicode.Scalar(UInt32(0x4E00 + codes.below(5000) * 4))! }))
         put(han.input("20,000 letters, 5,000 different ones that no font has"))
+        for path in ["/usr/share/fonts/truetype/wqy/wqy-microhei.ttc", "/System/Library/Fonts/Supplemental/Arial Unicode.ttf"] {
+            guard let font = FileManager.default.contents(atPath: path) else { continue }
+            (han.fonts, han.others) = ([[UInt8](font)], 0)
+            put(han.input("20,000 letters, 5,000 different ones of a font with \\(font.count >> 20) MB"))
+            han.text = String(han.text.prefix(1000))
+            put(han.input("1,000 letters of a font with \\(font.count >> 20) MB"))
+        }
 ''')
 
 
