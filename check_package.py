@@ -558,8 +558,9 @@ def rust_link(library):
     """The flags that link this library into every program and every bundle of tests on Linux.
 
     With TELEGRAM_ENGINE the manifest of TelegramRust leaves it out, because in the app it is a part of the library of the window. SwiftPM puts these flags behind the objects and the libraries of the program,
-    so the linker takes from the archive what is still missing, and nothing where a manifest already links it. All of it would then be there twice (run 52162793422)."""
-    return ("-Xlinker", str(library)) if library else ()
+    so the linker takes from the archive what is still missing, and nothing where a manifest already links it. All of it would then be there twice (run 52162793422).
+    It needs the mathematics of the system, which only a program with Foundation has anyway (run 52189592743)."""
+    return ("-Xlinker", str(library), "-Xlinker", "-lm") if library else ()
 
 
 def rust_said(library):

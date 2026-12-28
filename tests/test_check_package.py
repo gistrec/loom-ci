@@ -457,7 +457,7 @@ class RustTests(unittest.TestCase):
         library = self.out / "libloom_bridge.a"
         library.write_bytes(b"one")
         self.assertEqual((cp.rust_link(None), cp.rust_said(None)), ((), None))
-        self.assertEqual(cp.rust_link(library), ("-Xlinker", str(library)))
+        self.assertEqual(cp.rust_link(library), ("-Xlinker", str(library), "-Xlinker", "-lm"))
 
 
 if __name__ == "__main__":
