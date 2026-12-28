@@ -256,8 +256,38 @@ def package_state(report, package):
     return {"complete": complete, "modules": modules}
 
 
-def lint_verdict(part, package, base, head, system="linux"):
-    """Compare two sides, each with `baseline`, `generated` and `report`."""
+def leftover(package, base, head, changed, kind, name):
+    """The modules that an old fault of upstream lies in, when the change can't have to do with it, else None. Whether the package uses one of them is up to the verdict, which has the list of the Linux job.
+
+    The fault has to be the same on both sides with its errors, lie in another package, and the change may touch neither that package nor its entry in the baseline. What is not clear is no leftover."""
+    old, new = (json.loads(side["baseline"]) for side in (base, head))
+    if kind == "package":
+        owner, listed = name, all(name in side.get("packages", []) for side in (old, new))
+        modules = [f"{name}/{module}" for module, state in package_state(head["report"], name)["modules"].items() if state not in COMPLETE]
+    else:
+        owner, listed, modules = name.rsplit("/", 1)[0], all(name in recorded_modules(side) for side in (old, new)), [name]
+    folder = "packages/" + owner.split("/")[0]
+    if not modules or not listed or folder == f"packages/{package}" or any(path == folder or path.startswith(folder + "/") for path in changed):
+        return None
+    for module in modules:
+        place, _, short = module.rpartition("/")
+        then, now = ({key: value for key, value in side["report"]["packages"].get(place, {}).get(short, {"state": "gone"}).items() if key != "seconds"} for side in (base, head))
+        if then != now or now["state"] not in ("gone", "failed", "blocked"):
+            return None
+    return sorted(modules)
+
+
+def lint_verdict(part, package, base, head, system="linux", changed=None):
+    """Compare two sides, each with `baseline`, `generated` and `report`. Without the list of the changed files no fault is a leftover."""
+    part.data["leftovers"] = []
+
+    def old_fault(code, text, kind, name):
+        modules = None if changed is None else leftover(package, base, head, changed, kind, name)
+        if modules is None:
+            return part.upstream(code, text)
+        print(f"leftover [{code}]: {text}", flush=True)
+        part.data["leftovers"].append({"code": code, "text": text, "modules": modules})
+
     for side, record in ((base, part.upstream), (head, part.error)):
         wrong = with_true_total(side["baseline"])[1]
         if wrong:
@@ -268,7 +298,13 @@ def lint_verdict(part, package, base, head, system="linux"):
     found = drift(head["baseline"], head["generated"])
     part.data["unrecorded_on_base"] = sorted(text.removesuffix(" is not recorded") for text in found & late)
     for text in sorted(found - late):
-        (part.upstream if text in known else part.error)("baseline_content", text + (" (the base has the same fault)" if text in known else ""))
+        stale = re.fullmatch(r"(module|package) (\S+) should not be recorded", text)
+        if text not in known:
+            part.error("baseline_content", text)
+        elif stale:
+            old_fault("baseline_content", text + " (the base has the same fault)", *stale.groups())
+        else:
+            part.upstream("baseline_content", text + " (the base has the same fault)")
 
     before, after = package_state(base["report"], package), package_state(head["report"], package)
     part.data["package_state"] = {"base": before, "head": after}
@@ -291,7 +327,7 @@ def lint_verdict(part, package, base, head, system="linux"):
     for name, (then, now) in changes.items():
         if now != "passed":
             text = f"{name} is recorded as portable: {then} on the base, {now} on the head"
-            (part.error if then == "passed" else part.upstream)("recorded_module", text)
+            part.error("recorded_module", text) if then == "passed" else old_fault("recorded_module", text, "module", name)
 
 
 def lint_side(tree, tool, label, engine_folder, cache, part):
@@ -337,7 +373,8 @@ def lint(part, tree):
     part.data["toolchain"] = sides[1]["report"]["toolchain"]
     if LINT_SWIFT not in part.data["toolchain"]:
         raise SystemExit(f"check: {TOOL} used {part.data['toolchain']}")
-    lint_verdict(part, tree.values["package"], *sides, tree.values["system"])
+    changed = [path for path in tree.git("diff", "--name-only", "--no-renames", "-z", tree.values["base"], tree.values["head"]).split("\0") if path]
+    lint_verdict(part, tree.values["package"], *sides, tree.values["system"], changed)
 
 
 # --- tests, on both systems
@@ -746,11 +783,53 @@ def linux_verdict(part, package, changed, base, head, system="linux"):
         part.error("base_unclear", f"the base failed for a reason that may not lie in the code: {'; '.join([*proof['machine_faults'], *proof['first_errors']][:5]) or 'no error was found in the logs'}")
 
 
+def used_modules(folder, environment, packages):
+    """Every module that the targets and tests of a package need on Linux, as `package/module` for those below `packages`, read from the manifests.
+
+    It follows a product into every package that has one of that name and ignores conditions, so the list may be too long and never too short. A name that nothing has stops it."""
+    root, manifests, waiting = os.path.realpath(folder), {}, [os.path.realpath(folder)]
+    while waiting:
+        place = waiting.pop()
+        if place in manifests:
+            continue
+        manifest = manifests[place] = dumped(place, environment)
+        for dependency in manifest["dependencies"]:
+            (kind, value), = dependency.items()
+            if kind != "fileSystem":
+                raise ValueError(f"{place} depends on a package that is no folder: {kind}")
+            waiting.append(os.path.realpath(value[0]["path"]))
+    targets = {(place, target["name"]): target for place, manifest in manifests.items() for target in manifest["targets"]}
+    products = {}
+    for place, manifest in manifests.items():
+        for product in manifest["products"]:
+            products.setdefault(product["name"], set()).update((place, name) for name in product["targets"])
+        for target in manifest["targets"]:
+            if target["type"] == "plugin":
+                products.setdefault(target["name"], set()).add((place, target["name"]))
+    found, waiting = set(), [key for key in targets if key[0] == root]
+    while waiting:
+        key = waiting.pop()
+        if key in found:
+            continue
+        found.add(key)
+        for dependency in [*targets[key]["dependencies"], *(targets[key].get("pluginUsages") or [])]:
+            (kind, value), = dependency.items()
+            if kind not in ("target", "byName", "product", "plugin"):
+                raise ValueError(f"{key[1]} depends on something unknown: {kind}")
+            own = (key[0], value[0])
+            needs = {own} if kind != "product" and own in targets else products.get(value[0])
+            if not needs or not needs <= targets.keys():
+                raise ValueError(f"{key[1]} depends on {value[0]}, which no manifest has")
+            waiting += needs
+    inside = os.path.realpath(packages) + os.sep
+    return sorted(f"{place[len(inside):]}/{name}" for place, name in found if place.startswith(inside))
+
+
 def linux_side(tree, label, engine_folder, environment):
     """Build, link and test one commit with SwiftPM. A step that fails is a result here, not an exception."""
     nothing = {"expected": [], "on_linux": [], "missing": []}
     side = {"exists": (tree.package / "Package.swift").is_file(), "stopped_at": None, "targets": nothing, "test_targets": nothing, "uses_engine": False, "suite": None, "link": None,
-            "first_errors": [], "machine_faults": []}
+            "first_errors": [], "machine_faults": [], "modules": None}
     if not side["exists"]:
         return side
     library = rust_library(tree, label)
@@ -769,6 +848,12 @@ def linux_side(tree, label, engine_folder, environment):
                 side[key] = {"expected": sorted(there), "on_linux": sorted(here), "missing": sorted(there - here)}
         else:
             side["uses_engine"] = str(engine_folder) in done.stdout
+            if label == "head":
+                # Without the list the verdict accepts no old fault of upstream.
+                try:
+                    side["modules"] = used_modules(tree.package, environment, tree.root / "packages")
+                except (Exception, SystemExit) as error:
+                    print(f"check: the modules of the package can't be listed: {type(error).__name__}: {str(error)[:600]}", flush=True)
     if side["uses_engine"]:
         native_library = native_engine(engine_folder)
         environment = {**environment, "LD_LIBRARY_PATH": ":".join(filter(None, [str(native_library), environment.get("LD_LIBRARY_PATH")]))}
@@ -811,7 +896,7 @@ def linux(part, tree):
 
 def combine(values, needs, parts, run):
     """One result for the run. A job that is missing, red without a reason or about other commits is an error."""
-    errors, upstream = [], []
+    errors, upstream, accepted = [], [], []
     if values["breakage"]:
         errors.append({"job": "verdict", "code": "breakage", "text": f"the head was broken on purpose with {values['breakage']}"})
     for job in JOBS:
@@ -835,6 +920,18 @@ def combine(values, needs, parts, run):
             target += [{"job": job, **row} for row in rows]
         if conclusion != ("failure" if any(found) else "success"):
             refuse("conclusion", f"the job is {conclusion} with {len(found[0])} errors and {len(found[1])} upstream errors")
+    leftovers, used = (parts.get("lint") or {}).get("leftovers"), (parts.get("linux") or {}).get("modules")
+    if not isinstance(leftovers, list):
+        if parts.get("lint"):
+            errors.append({"job": "lint", "code": "bad_result", "text": "the result has no list of old faults"})
+        leftovers = []
+    known = isinstance(used, list) and any(str(name).startswith(values["package"] + "/") for name in used)
+    for row in leftovers:
+        row = {"job": "lint", **row}
+        if known and row.get("modules") and not set(row["modules"]) & set(used):
+            accepted.append(row)
+        else:
+            upstream.append({**row, "why": "the package uses this module" if known else "nobody knows which modules the package uses"})
     proof = dict((parts.get("linux") or {}).get("base_proof") or {"state": "none"})
     on_mac = passed_tests((parts.get("mac") or {}).get("base_suite"))
     if values["system"] == "linux" and proof["state"] == "partial":
@@ -844,7 +941,7 @@ def combine(values, needs, parts, run):
     elif proof["state"] == "none" and not errors:
         errors.append({"job": "linux", "code": "no_proof", "text": "the job says nothing about the base"})
     proof["mac_tests_not_on_linux"] = sorted(on_mac - passed_tests((parts.get("linux") or {}).get("head_suite")))
-    return {"verdict": "fail" if errors else "upstream" if upstream else "pass", **values, **run, "proof": proof, "errors": errors, "upstream": upstream, "jobs": {job: parts.get(job) for job in JOBS}}
+    return {"verdict": "fail" if errors else "upstream" if upstream else "pass", **values, **run, "proof": proof, "errors": errors, "upstream": upstream, "accepted": accepted, "jobs": {job: parts.get(job) for job in JOBS}}
 
 
 def verdict(values, out):

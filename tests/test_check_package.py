@@ -1,4 +1,5 @@
 import json
+import os
 import pathlib
 import sys
 import tempfile
@@ -150,6 +151,46 @@ class LintTests(PartCase):
             self.part.data["errors"].clear()
             self.judge(base, side("head", baseline(packages=["Demo"], Demo=["A", "B"], **recorded), Demo={"A": "passed", "B": "passed"}, **{**states, **changed}))
             self.assertEqual(([row["text"] for row in self.part.data["errors"]], self.codes("upstream")), (texts, []))
+
+    def test_an_old_fault_that_the_change_has_nothing_to_do_with(self):
+        broken = {"X": {"state": "failed", "errors": ["packages/Other/X.swift:3: no such module 'Glibc'"], "seconds": 1}, "Z": {"state": "blocked", "by": ["X"]}}
+
+        def judge(changed=("packages/Demo/A.swift", cp.BASELINE), base=broken, head=broken, recorded=("X", "Y", "Z"), wrong=None):
+            self.part.data.update(errors=[], upstream=[])
+            texts = [baseline(wrong, packages=whole, Demo=demo, Other=names) for whole, demo, names in ((["Other"], ["A"], ["X", "Y", "Z"]), (["Demo", "Other"], ["A", "B"], recorded))]
+            sides = []
+            for label, text, other, demo in (("base", texts[0], base, "failed"), ("head", texts[1], head, "passed")):
+                data = json.loads(text)
+                made = cp.written({"packages": [name for name in data["packages"] if name != "Other"], "modules": {**data["modules"], "Other": [name for name in data["modules"]["Other"] if name != "Y"]}})
+                one = side(label, text, made, Demo={"A": "passed", "B": demo})
+                one["report"]["packages"]["Other"] = other
+                sides.append(one)
+            cp.lint_verdict(self.part, "Demo", *sides, changed=changed)
+            return [(row["code"], row["modules"]) for row in self.part.data["leftovers"]], self.codes(), self.codes("upstream")
+
+        # Y is in the baseline and in no manifest any more.
+        found = [("baseline_content", ["Other/Y"]), ("baseline_content", ["Other/X", "Other/Z"]), ("recorded_module", ["Other/X"]), ("recorded_module", ["Other/Y"]), ("recorded_module", ["Other/Z"])]
+        self.assertEqual(judge(), (found, [], []))
+        # Another second is no other fault, another error is one.
+        self.assertEqual(judge(head={**broken, "X": {**broken["X"], "seconds": 9}}), (found, [], []))
+        self.assertEqual(judge(head={**broken, "X": {**broken["X"], "errors": ["other"]}})[0], [found[0], *found[3:]])
+        self.assertEqual(judge(head={**broken, "Z": {"state": "failed", "errors": []}})[0], [found[0], *found[2:4]])
+        # The change touches the package of the fault, or nobody says what it touches.
+        for changed in (["packages/Other/A.swift"], ["packages/Other"], None):
+            self.assertEqual(judge(changed=changed), ([], [], ["baseline_content", "recorded_module"]))
+        self.assertEqual(judge(changed=["packages/Otherwise/A.swift"])[0], found)
+        # A state that says nothing about the code.
+        self.assertEqual(judge(base={**broken, "X": {"state": "skipped"}}, head={**broken, "X": {"state": "skipped"}})[0], [found[0], *found[3:]])
+        # The change takes the entry away.
+        self.assertNotIn(("recorded_module", ["Other/Z"]), judge(recorded=("X", "Y"))[0])
+        # A wrong total belongs to no module.
+        self.assertIn("baseline_total", judge(wrong=99)[2])
+
+    def test_a_fault_of_the_checked_package_is_never_a_leftover(self):
+        text = baseline(Demo=["A", "Gone"], Other=["X"])
+        states = {"Demo": {"A": "passed"}, "Other": {"X": "passed"}}
+        cp.lint_verdict(self.part, "Demo", side("base", text, **states), side("head", text, **states), changed=[])
+        self.assertEqual((self.part.data["leftovers"], self.codes("upstream")), ([], ["recorded_module"]))
 
     def test_a_recorded_module_that_the_base_cannot_compile_is_upstream(self):
         self.judge(side("base", self.OLD, Demo={"A": "passed", "B": "failed"}, Other={"X": "failed"}), side("head", self.NEW, Demo={"A": "passed", "B": "passed"}, Other={"X": "failed"}))
@@ -344,10 +385,52 @@ class LinuxTests(PartCase):
         self.assertEqual(cp.as_on_mac("#if os(macOS)\n#elseif os(Linux) || os(Windows)"), "#if true\n#elseif false || false")
 
 
+class ModulesTests(unittest.TestCase):
+    """The modules that a package uses, from made-up manifests."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = pathlib.Path(folder.name).resolve()
+        target = lambda name, *needs, kind="regular", **more: {"name": name, "type": kind, "dependencies": list(needs), **more}
+        product = lambda name, package="other": {"product": [name, package, None, {"platformNames": ["macos"]}]}
+        self.manifests = {
+            "packages/Demo": (["packages/Other", "engine"], [], [target("Demo", {"byName": ["Rules", None]}, product("Other")), target("Rules"), target("DemoTests", {"target": ["Demo", None]}, {"byName": ["Fixtures", None]}, kind="test"),
+                                                                 target("Tool", kind="executable", pluginUsages=[{"plugin": ["Make", "Other"]}])]),
+            "packages/Other": (["packages/Demo"], [("Other", ["Core"]), ("Fixtures", ["Fixtures"]), ("Unused", ["Unused"])],
+                               [target("Core", product("Engine", "engine")), target("Fixtures"), target("Unused"), target("Make", {"byName": ["Maker", None]}, kind="plugin"), target("Maker", kind="executable")]),
+            "engine": ([], [("Engine", ["Engine"])], [target("Engine")])}
+        for place in self.manifests:
+            (self.root / place).mkdir(parents=True)
+
+    def used(self):
+        def dumped(folder, environment):
+            needs, products, targets = self.manifests[os.path.relpath(folder, self.root)]
+            return {"dependencies": [need if isinstance(need, dict) else {"fileSystem": [{"path": str(self.root / need)}]} for need in needs], "products": [{"name": name, "targets": names} for name, names in products], "targets": targets}
+
+        with mock.patch.object(cp, "dumped", dumped):
+            return cp.used_modules(self.root / "packages/Demo", {}, self.root / "packages")
+
+    def test_everything_that_targets_tests_and_plugins_need(self):
+        self.assertEqual(self.used(), ["Demo/Demo", "Demo/DemoTests", "Demo/Rules", "Demo/Tool", "Other/Core", "Other/Fixtures", "Other/Make", "Other/Maker"])
+
+    def test_what_can_not_be_followed_stops_the_list(self):
+        for need in ({"byName": ["Nowhere", None]}, {"product": ["Nowhere", "other", None, None]}, {"innerProduct": ["Other", None]}):
+            self.manifests["packages/Other"][2][0]["dependencies"][:] = [need]
+            with self.assertRaises(ValueError):
+                self.used()
+        self.manifests["packages/Other"][2][0]["dependencies"].clear()
+        self.used()
+        self.manifests["packages/Other"][0].append({"sourceControl": [{"identity": "x"}]})
+        with self.assertRaises(ValueError):
+            self.used()
+
+
 class VerdictTests(unittest.TestCase):
     def combine(self, values=VALUES, needs=None, **changes):
         parts = {job: {"job": job, "finished": True, **values, "errors": [], "upstream": []} for job in cp.JOBS}
-        parts["linux"]["base_proof"] = {"state": "proven", "new_tests": []}
+        parts["linux"].update(base_proof={"state": "proven", "new_tests": []}, modules=["Demo/A", "Other/X"])
+        parts["lint"]["leftovers"] = []
         for job, change in changes.items():
             parts[job] = None if change is None else {**parts[job], **change}
         needs = {**{job: {"result": "failure" if parts[job] and (parts[job]["errors"] or parts[job]["upstream"]) else "success"} for job in cp.JOBS}, **(needs or {})}
@@ -382,6 +465,18 @@ class VerdictTests(unittest.TestCase):
     def test_upstream_errors_are_not_a_pass(self):
         result = self.combine(lint={"upstream": [{"code": "baseline_total", "text": "t"}]})
         self.assertEqual((result["verdict"], result["errors"], result["upstream"][0]["job"]), ("upstream", [], "lint"))
+
+    def test_an_old_fault_counts_unless_it_lies_in_a_module_that_the_package_does_not_use(self):
+        old = {"code": "recorded_module", "text": "t", "modules": ["Other/Y"]}
+        result = self.combine(lint={"leftovers": [old]})
+        self.assertEqual((result["verdict"], result["upstream"], result["accepted"]), ("pass", [], [{"job": "lint", **old}]))
+        for lint, linux in (({"leftovers": [old, {**old, "modules": ["Other/Y", "Other/X"]}]}, {}), ({"leftovers": [{**old, "modules": []}]}, {}), ({"leftovers": [{"code": "recorded_module", "text": "t"}]}, {}),
+                            ({"leftovers": [old]}, {"modules": None}), ({"leftovers": [old]}, {"modules": []}), ({"leftovers": [old]}, {"modules": ["Other/X"]}), ({"leftovers": [old]}, {"modules": "Demo/A"})):
+            result = self.combine(lint=lint, linux=linux)
+            self.assertEqual((result["verdict"], len(result["upstream"])), ("upstream", 1), (lint, linux))
+        result = self.combine(lint={"leftovers": [old]}, linux={"errors": [{"code": "build", "text": "t"}]})
+        self.assertEqual(result["verdict"], "fail")
+        self.assertEqual(self.codes(self.combine(lint={"leftovers": None})), [("lint", "bad_result")])
 
     def test_a_deliberate_breakage_never_passes(self):
         self.assertEqual(self.codes(self.combine(values={**VALUES, "breakage": "calls-types"})), [("verdict", "breakage")])
