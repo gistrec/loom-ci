@@ -1,0 +1,76 @@
+import CoreGraphics
+import CoreText
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+
+let folder = URL(fileURLWithPath: CommandLine.arguments[1]), fonts = "/System/Library/Fonts/Supplemental/"
+let page = CGRect(x: 0, y: 0, width: 595, height: 842), space = CGColorSpace(name: CGColorSpace.sRGB)!
+var state: UInt64 = 7
+func random(_ limit: Int) -> Int {
+    state ^= state << 13; state ^= state >> 7; state ^= state << 17
+    return Int(state >> 33) % limit
+}
+var known: [String: CTFont] = [:]
+func font(_ name: String, _ size: CGFloat) -> CTFont {
+    if let font = known["\(name) \(size)"] { return font }
+    let font = CTFontCreateWithGraphicsFont(CGFont(CGDataProvider(url: URL(fileURLWithPath: fonts + name) as CFURL)!)!, size, nil, nil)
+    known["\(name) \(size)"] = font
+    return font
+}
+let words = "the page of a letter was read by both sides and every line had to keep its place while the clock went on for measured numbers without any change in what people see when they open it again Seite Zeile Größe über Straße naïve façade".split(separator: " ")
+func sentence(_ count: Int) -> String { (0 ..< count).map { _ in String(words[random(words.count)]) }.joined(separator: " ") + ". " }
+func text(_ context: CGContext, _ names: (String, String), _ paragraphs: Int, in box: CGRect) {
+    let text = NSMutableAttributedString()
+    let key = NSAttributedString.Key(kCTFontAttributeName as String)
+    for index in 0 ..< paragraphs {
+        text.append(NSAttributedString(string: "\(index + 1). \(sentence(5))\n", attributes: [key: font(names.1, 13)]))
+        text.append(NSAttributedString(string: (0 ..< 5).map { _ in sentence(12) }.joined() + "\n", attributes: [key: font(names.0, 10.5)]))
+    }
+    CTFrameDraw(CTFramesetterCreateFrame(CTFramesetterCreateWithAttributedString(text), CFRange(), CGPath(rect: box, transform: nil), nil), context)
+}
+func file(_ name: String, _ pages: Int, _ draw: (CGContext, Int) -> Void) {
+    var box = page
+    let context = CGContext(folder.appendingPathComponent(name + ".pdf") as CFURL, mediaBox: &box, nil)!
+    for index in 0 ..< pages { context.beginPDFPage(nil); draw(context, index); context.endPDFPage() }
+    context.closePDF()
+}
+func jpeg(_ width: Int, _ height: Int, _ quality: Double, _ draw: (CGContext) -> Void) -> CGImage {
+    let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    draw(context)
+    let data = NSMutableData(), target = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)!
+    CGImageDestinationAddImage(target, context.makeImage()!, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+    CGImageDestinationFinalize(target)
+    return CGImage(jpegDataProviderSource: CGDataProvider(data: data)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+}
+let inner = page.insetBy(dx: 56, dy: 56), two = ("STIXTwoText.ttf", "STIXTwoText.ttf"), general = ("STIXGeneral.otf", "STIXGeneralBol.otf")
+file("letter", 1) { context, _ in text(context, two, 6, in: inner) }
+file("report", 40) { context, _ in text(context, two, 9, in: inner) }
+file("compact", 2) { context, _ in text(context, general, 9, in: inner) }
+file("drawing", 1) { context, _ in
+    let gradient = CGGradient(colorsSpace: space, colors: [CGColor(red: 0.1, green: 0.4, blue: 0.9, alpha: 1), CGColor(red: 0.9, green: 0.95, blue: 1, alpha: 1)] as CFArray, locations: nil)!
+    context.saveGState(); context.clip(to: CGRect(x: 40, y: 700, width: 515, height: 100))
+    context.drawLinearGradient(gradient, start: CGPoint(x: 40, y: 0), end: CGPoint(x: 555, y: 0), options: []); context.restoreGState()
+    for index in 0 ..< 1500 {
+        let x = CGFloat(40 + random(500)), y = CGFloat(40 + random(630))
+        context.setStrokeColor(red: CGFloat(random(100)) / 100, green: 0.3, blue: 0.6, alpha: 1)
+        context.setFillColor(red: 0.2, green: CGFloat(random(100)) / 100, blue: 0.7, alpha: index % 4 == 0 ? 0.5 : 1)
+        context.setLineWidth(CGFloat(1 + random(4)) / 2)
+        context.move(to: CGPoint(x: x, y: y))
+        for _ in 0 ..< 3 { context.addCurve(to: CGPoint(x: x + CGFloat(random(40)), y: y + CGFloat(random(40))), control1: CGPoint(x: x + CGFloat(random(30)), y: y), control2: CGPoint(x: x, y: y + CGFloat(random(30)))) }
+        if index % 3 == 0 { context.fillPath() } else { context.strokePath() }
+    }
+}
+let scan = jpeg(1240, 1754, 0.5) { context in
+    context.setFillColor(gray: 0.97, alpha: 1); context.fill(CGRect(x: 0, y: 0, width: 1240, height: 1754))
+    context.scaleBy(x: 1240 / 595, y: 1754 / 842)
+    text(context, two, 9, in: inner)
+}
+file("scan", 1) { context, _ in context.draw(scan, in: page) }
+let photo = jpeg(1600, 1200, 0.6) { context in
+    for y in 0 ..< 60 { for x in 0 ..< 80 {
+        context.setFillColor(red: CGFloat(x + random(9)) / 90, green: CGFloat(y + random(9)) / 70, blue: CGFloat(random(40) + 40) / 100, alpha: 1)
+        context.fill(CGRect(x: x * 20, y: y * 20, width: 20, height: 20)); context.fillEllipse(in: CGRect(x: x * 20 + random(9), y: y * 20, width: 14, height: 14))
+    } }
+}
+file("photo", 1) { context, _ in context.draw(photo, in: CGRect(x: 40, y: 420, width: 515, height: 386)); text(context, two, 3, in: CGRect(x: 56, y: 56, width: 483, height: 340)) }
