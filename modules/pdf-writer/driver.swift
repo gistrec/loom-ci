@@ -148,27 +148,10 @@ let neighbours = ["", " ", "-", "a", "7", "\n", "\r", "\r\n", "\t", "\u{0}", "\u
 let styleWords = ["Italic", "Italic", "Oblique", "Bold Italic", "italic", "Ital\u{301}ic", "Itali", "ObliqueItalic", "Regular"]
 let fontNames = ["Test", "Test", "", "A\u{301}b-c", "\u{600}Bold", "漢é", "a\r\n\u{200D}9_\u{FF21}"]
 
-func staysClear(_ text: String) -> Bool {
-    let units = Array(text.utf16)
-    guard hasOneAnswer(text + "Italic" + text) else { return false }
-    for place in units.indices {
-        for shift in [0, 8] {
-            let byte = units[place] >> UInt16(shift) & 255
-            for value in [0, 1, 127, 128, 255, byte ^ 1, byte ^ 128] {
-                var changed = units
-                changed[place] = units[place] & ~(255 << UInt16(shift)) | value << UInt16(shift)
-                let near = String(decoding: changed, as: UTF16.self)
-                if !hasOneAnswer(near + "Italic" + near) { return false }
-            }
-        }
-    }
-    return true
+func neighbour(_ random: inout Random) -> String {
+    guard random.below(2) == 0 else { return random.of(neighbours) }
+    return Unicode.Scalar(UInt32(random.below(random.of([0x800, 0x3400, 0x1_2000, 0x1_2000, 0x2_0000, 0xE_0200])))).map { String(Character($0)) } ?? "x"
 }
-
-let clearNeighbours = neighbours.filter(staysClear)
-let clearLetters = (Array(0 ..< 0x3400) + Array(stride(from: 0x3400, to: 0xFFFF, by: 16))).compactMap { Unicode.Scalar(UInt32($0)).map { String(Character($0)) } }.filter(staysClear)
-
-func neighbour(_ random: inout Random) -> String { random.below(2) == 0 ? random.of(clearNeighbours) : random.of(clearLetters) }
 
 func composite(_ random: inout Random) -> String {
     let first = random.below(3) == 0 ? Unicode.Scalar(UInt32(random.of([0xC0, 0x370, 0x1E00, 0xAC00, 0xAC00]) + random.below(200)))! : random.of(["가", "가", "\u{AC1C}", "\u{1100}", "a", "o", "я", "\u{3B1}", "\u{1E61}", "\u{304B}", "\u{F900}"] as [Unicode.Scalar])
@@ -191,11 +174,10 @@ func hasOneAnswer(_ name: String) -> Bool {
     func areJoined(_ left: Unicode.Scalar, _ right: Unicode.Scalar) -> Bool { String(String.UnicodeScalarView([left, right])).count == 1 }
     for word in ["Italic", "Oblique"].map({ Array($0.unicodeScalars) }) {
         for start in scalars.indices where scalars[start...].starts(with: word) {
-            if start > 0, areJoined(scalars[start - 1], word[0]) { return false }
             let end = start + word.count
             guard end < scalars.count, areJoined(word[word.count - 1], scalars[end]) else { continue }
             let next = scalars[end].properties
-            if !next.isGraphemeExtend && !next.isEmojiModifier || (next.age?.major ?? 99) > 14 { return false }
+            if (next.age?.major ?? 99) > 14 { return false }
         }
     }
     return true
@@ -284,6 +266,7 @@ enum Driver: Module {
             font.embedding = random.of([0, 0, 0, 0, 4, 8, 2])
             font.name = random.of(fontNames)
             if random.below(3) > 0 { font.style = styleName(&random) }
+            font.isStyleBytes = random.below(4) == 0
             document.fonts.append(font.bytes())
         }
         document.others = random.below(4)
