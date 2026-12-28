@@ -56,7 +56,6 @@ struct Run {
         var result: [NSAttributedString.Key: Any] = [
             key("NSFont"): PlatformPDFFont(name: String(font), size: CGFloat(size) / 100, isBold: flags & 8 != 0, isItalic: flags & 1 != 0, isMonospaced: isMonospaced),
         ]
-        if index % 2 == 1 { result[key("Turn")] = true }
         if flags & 2 != 0 { result[key("NSUnderline")] = 1 }
         if flags & 4 != 0 { result[key("NSStrikethrough")] = 1 }
         if self.color >= 0 { result[key("NSColor")] = color(self.color) }
@@ -64,6 +63,9 @@ struct Run {
         if rise != 0 { result[key("NSBaselineOffset")] = Double(rise) / 100 }
         if kern != 0 { result[key("NSKern")] = Double(kern) / 100 }
         if alignment != 0 { result[key("LoomAlignment")] = alignment == 1 ? PlatformPDFAlignment.center : .trailing }
+        // Neighbours have an even and an odd number of attributes, so Foundation never compares them one by one. On Linux it now and then ends the process there
+        // (CFBasicHashesAreEqual), also with the Swift writer alone. No writer reads this one.
+        if result.count % 2 != index % 2 { result[key("Turn")] = true }
         return result
     }
 }
