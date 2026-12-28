@@ -7,54 +7,56 @@ on:
       id:
         required: true
       base:
-        description: The commit of telegram-macos before the switch
         required: true
-      head:
-        description: The commit whose Swift code calls the Rust crate
+      old:
+        description: The head that was slower
         required: true
-      module:
-        description: Folder in modules/, it names the Swift files of both commits and has the driver
+      new:
+        description: The head that is asked about
         required: true
-      random:
-        description: How many random and damaged inputs both sides get besides the recorded ones
-        default: "200000"
-      seed:
-        description: Seed of these inputs
-        default: "2"
+      model:
+        description: Part of the name of the wanted processor. Any other runner writes its name and stops
+        default: 6975P-C
+      runners:
+        description: Numbers of the runners, as a JSON list
+        required: true
       pairs:
-        description: Pairs of runs, old and new in turns
-        default: "7"
-  # A workflow outside the default branch can only be started by hand once it has run. This push does that and runs no job.
-  push:
-    branches: [rust-switch]
-    paths: [.github/workflows/rust-switch.yml]
+        default: "30"
 
 permissions:
   contents: read
 
 env:
   BASE_SHA: ${{ inputs.base }}
-  HEAD_SHA: ${{ inputs.head }}
-  MODULE: ${{ inputs.module }}
-  RANDOM_INPUTS: ${{ inputs.random }}
-  SEED: ${{ inputs.seed }}
+  OLD_HEAD: ${{ inputs.old }}
+  NEW_HEAD: ${{ inputs.new }}
+  MODEL: ${{ inputs.model }}
+  MODULE: frame-colours-switch
+  RANDOM_INPUTS: "1"
+  SEED: "3"
   PAIRS: ${{ inputs.pairs }}
   RUST: "1.100.0"
 
 jobs:
-  linux:
-    if: github.event_name == 'workflow_dispatch'
+  primary:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
     runs-on: ubuntu-latest
     container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
-    timeout-minutes: 180
+    timeout-minutes: 120
+    env:
+      RUNNER_NUMBER: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - run: apt-get update -qq && apt-get install -y -qq python3 curl ca-certificates gcc fonts-dejavu-core fonts-liberation fonts-noto-core fonts-droid-fallback fonts-wqy-microhei
-      # One after the other, because rust_switch sets the inputs of rust_module.
-      - run: python3 -m unittest tests/test_rust_module.py && python3 -m unittest tests/test_rust_switch.py
-      - run: |
+      - run: apt-get update -qq && apt-get install -y -qq python3 curl ca-certificates gcc
+      - id: model
+        run: python3 -u primary.py model
+      - if: steps.model.outputs.right == 'true'
+        run: |
           mkdir -p work
           export CARGO_HOME="$PWD/work/cargo" RUSTUP_HOME="$PWD/work/rustup"
           curl --fail --silent --show-error --location --retry 3 -o work/rustup-init https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init
@@ -64,16 +66,24 @@ jobs:
           echo "CARGO_HOME=$CARGO_HOME" >> "$GITHUB_ENV"
           echo "RUSTUP_HOME=$RUSTUP_HOME" >> "$GITHUB_ENV"
           echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
-      - run: python3 -u rust_switch.py fetch
-      - run: python3 -u rust_switch.py build
-      - run: python3 -u rust_switch.py compare
-      - run: python3 -u rust_switch.py measure
-      - if: ${{ !cancelled() }}
-        run: python3 -u rust_switch.py check
-      - if: ${{ !cancelled() }}
-        run: python3 -u rust_switch.py report
+      - if: steps.model.outputs.right == 'true'
+        run: |
+          set -e
+          export HEAD_SHA="$NEW_HEAD"
+          python3 -u rust_switch.py fetch
+          python3 -u rust_switch.py build
+          python3 -u primary.py keep base old
+          python3 -u primary.py keep new_head new
+          python3 -u primary.py clear
+          export HEAD_SHA="$OLD_HEAD"
+          python3 -u rust_switch.py fetch
+          python3 -u rust_switch.py build
+          python3 -u primary.py keep old_head new
+          python3 -u primary.py measure
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: rust-switch-linux
-          path: out/
+          name: primary-${{ matrix.runner }}
+          path: |
+            out/model.json
+            out/primary.json
