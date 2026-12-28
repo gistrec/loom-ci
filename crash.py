@@ -29,7 +29,7 @@ def main():
     module.run([left, "make", path, values["RANDOM_INPUTS"], values["SEED"], "only"])
     lines = [module.machine()]
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        for name, program, count in (("inputs only", WORK / "inputs" / ".build" / "release" / "Measure", 80), ("Swift of loom", left, 32)):
+        for name, program, count in (("Swift of loom", left, 64),):
             answers = list(pool.map(lambda _: whole(program, path), range(count)))
             lines.append(f"{name}: {dict(collections.Counter(outcome for outcome, _ in answers))}")
             print(lines[-1], flush=True)
