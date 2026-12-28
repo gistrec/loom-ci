@@ -91,6 +91,8 @@ struct Document {
         return pairs
     }
 
+    // The inputs are the ones that the crate was compared with in its own request, numbers included. The slant of a font and the composed letters
+    // were handed to both sides there. Here each side finds them itself, so nobody reads these numbers.
     func input(_ name: String) -> Input {
         let pairs = self.pairs
         var numbers = [stores ? 1 : 0, width, height, margin, pages, bytes, others, fonts.count, asksFoundation ? 1 : 0, pairs.count]
@@ -98,7 +100,7 @@ struct Document {
         for index in fonts.indices { numbers.append(areSlanted.indices.contains(index) && areSlanted[index] ? 1 : 0) }
         numbers += pairs.map(\.count)
         numbers += runs.isEmpty ? Run(units: text.utf16.count).values : runs.flatMap(\.values)
-        return Input(name, numbers, (fonts + pairs).flatMap { $0 } + Array(text.utf8))
+        return Input("document: " + name, numbers, (fonts + pairs).flatMap { $0 } + Array(text.utf8))
     }
 }
 
