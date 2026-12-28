@@ -99,14 +99,13 @@ sheet() { # sheet NAME shot... : 2 columns, the window only
   montage "${f[@]}" -crop 1104x766+38+8 +repage -resize 800x -tile 2x -geometry +4+4 -background '#c00' "$OUT/sheet-$n.jpg"; }
 auto() { local all=() i=0 k; for k in "$OUT"/*.jpg; do k=$(basename $k .jpg); case $k in sheet*) ;; *) all+=($k);; esac; done
   while [ $i -lt ${#all[@]} ]; do sheet $((i/4+1)) "${all[@]:$i:4}"; i=$((i+4)); done; }
-# Elements are found by role and text, never at a fixed place, and the mouse clicks their middle. A step file calls "names on" first.
-# An app that has once seen accessibility on costs more processor time: before rest call "names off" and start it again.
+# Elements are found by role and text, never at a fixed place, and the mouse clicks their middle. A step file calls "names on" first, and "names off" before rest.
 names() { # names on|off|state|tree|el|gone ... : see names.py. In the main window, or in the window whose id stands in WINDOW
   local id=${WINDOW:-}; case $1 in on|off|state) ;; *) [ -n "$id" ] || id=$(win) || return 1;; esac
   WINDOW=$id python3 /walk-lib/names.py "$@"; }
 mid() { echo $(( $1 + $3 / 2 )) $(( $2 + $4 / 2 )); } # mid X Y W H : its middle
 el() { names el "$@"; } # el ROLE TEXT [N] : X Y W H, once it is there. A|B is either text, A* a text that starts with A
-gone() { names gone "$@"; } # gone ROLE TEXT : it is not there any more
+gone() { names gone "$@"; } # gone ROLE TEXT : it is not there any more. It can't tell closed from never opened, so look for the element with el first
 spot() { local spot_box; if spot_box=$(el "${@:2}"); then printf -v "$1" %s "$(mid $spot_box)"; else check "there is $2 \"$3\"" false; return 1; fi; } # spot VARIABLE ROLE TEXT [N] : keeps the middle, for a click that may not wait
 tap() { local tap_at; spot tap_at "$@" && click $tap_at; } # tap ROLE TEXT [N]
 rtap() { local tap_at; spot tap_at "$@" && rclick $tap_at; }

@@ -22,3 +22,5 @@ jobs:
         if: always()
       - run: PYTHONPATH=walk python3 tests/store_test.py
         if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}

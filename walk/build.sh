@@ -35,10 +35,6 @@ place() (
   fi
   # Also in an unpacked base the checkout has to be this commit.
   [ "$(git -C $ios rev-parse HEAD)" = "$ios_commit" ] || { echo "::error::telegram-ios is not at $ios_commit"; exit 1; }
-  # A base whose tools/engine is newer than the next commit of telegram-ios may need that one.
-  engine_time=$(git log -1 --format=%ct "$BASE" -- tools/engine $ios)
-  next_time=$(git -C $ios log --format=%ct "$ios_commit..origin/loom-macos-pin" | tail -1)
-  [ -z "$next_time" ] || [ "$engine_time" -lt "$next_time" ] || { echo "::error::tools/engine of the base is newer than the commit after telegram-ios $ios_commit: put a newer one into walk/store.py"; exit 1; }
   if [ -z "$old" ] || ! git diff --quiet "$old" "$commit" -- tools/engine submodules packages/Loom packages/PlatformServices packages/WalletEngine core-xprojects; then
     rm -rf "$engine"
     (cd packages/Loom/Devkit/gpui && rustup toolchain install)
