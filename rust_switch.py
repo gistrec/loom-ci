@@ -27,9 +27,13 @@ LOOM = "packages/Loom/"
 
 
 def of_side(module, side):
-    """The module with one value where a file has one for each side."""
+    """The module with the files of one side, and with one value where a file has one for each side."""
+    for target in module["targets"]:
+        for file in target["files"]:
+            if isinstance(file, dict) and file.get("only", side) not in SIDES:
+                raise SystemExit(f"rust-switch: {file['path']} can only be on the old or the new side")
     chosen = lambda value: value[side] if isinstance(value, dict) and set(value) == {"old", "new"} else value
-    targets = [{**target, "files": [file if isinstance(file, str) else {key: chosen(value) for key, value in file.items()} for file in target["files"]]} for target in module["targets"]]
+    targets = [{**target, "files": [file if isinstance(file, str) else {key: chosen(value) for key, value in file.items() if key != "only"} for file in target["files"] if isinstance(file, str) or file.get("only", side) == side]} for target in module["targets"]]
     return {**module, "targets": targets}
 
 
@@ -37,6 +41,15 @@ def written_twice(module):
     """What module.json puts around or takes out of a file in another way for each side. Everything else is the same text in both programs."""
     return [{"path": file["path"], "rule": key, **value} for target in module["targets"] for file in target["files"] if isinstance(file, dict)
             for key, value in file.items() if isinstance(value, dict) and value["old"] != value["new"]]
+
+
+def on_one_side(module):
+    return {side: [file["path"] for target in module["targets"] for file in target["files"] if isinstance(file, dict) and file.get("only") == side] for side in SIDES}
+
+
+def missing(tree, paths):
+    """Files that module.json names for a side and that its commit doesn't have. A link counts as missing without its target."""
+    return [path for path in paths if not (tree / path).is_file()]
 
 
 def function_of(name):
@@ -65,15 +78,17 @@ def write_side(folder, module, side):
 def fetch():
     values = common.inputs()
     folder, module = common.module_of(values)
-    paths = common.paths_of(module)
+    paths = {side: common.paths_of(of_side(module, side)) for side in SIDES}
     commits = {"old": values["BASE_SHA"], "new": values["CRATE_SHA"]}
     for side, tree in SIDES.items():
         # The script that builds the library calls one in core-xprojects.
-        common.fetch_tree(commits[side], tree, ["rust", BRIDGE, "core-xprojects/keep-c-functions.sh", *[path for path in paths if not path.startswith(LOOM)]])
-        common.fetch_loom(tree, [path.removeprefix(LOOM) for path in paths if path.startswith(LOOM)])
+        common.fetch_tree(commits[side], tree, ["rust", BRIDGE, "core-xprojects/keep-c-functions.sh", *[path for path in paths[side] if not path.startswith(LOOM)]])
+        common.fetch_loom(tree, [path.removeprefix(LOOM) for path in paths[side] if path.startswith(LOOM)])
         common.fetch_read_files(tree)
+        if gone := missing(tree, paths[side]):
+            raise SystemExit(f"rust-switch: the {side} commit doesn't have {', '.join(gone)}")
         write_side(folder, module, side)
-    files = {side: {path: digest_of(tree / path) for path in paths} for side, tree in SIDES.items()}
+    files = {side: {path: digest_of(tree / path) for path in paths[side]} for side, tree in SIDES.items()}
     if files["old"] == files["new"]:
         raise SystemExit("rust-switch: the Swift files of the module are the same in both commits")
     for side, tree in SIDES.items():
@@ -107,7 +122,7 @@ def build():
         print(run(["swift", "build", "-c", "release", "--product", "Measure"], cwd=WORK / side)[-3000:], flush=True)
         calls[side] = calls_of(side)
         sides[side] = {"rust": compiler, "library": {"bytes": library.stat().st_size, "sha256": digest_of(library)}, "program": program_of(side).stat().st_size, "calls": sorted(calls[side])}
-    save("build", {"sides": sides, "new_calls": sorted(calls["new"] - calls["old"]), "different": written_twice(module)})
+    save("build", {"sides": sides, "new_calls": sorted(calls["new"] - calls["old"]), "different": written_twice(module), "only": on_one_side(module)})
     print((OUT / "build.json").read_text())
 
 
@@ -265,7 +280,8 @@ def report():
     if built:
         text += ["", "## Hand-over", "", f"New calls into Rust: {', '.join(f'`{name}`' for name in built['new_calls']) or 'none'}.",
                  "", *[f"- {side}: {built['sides'][side]['rust']}, library of {built['sides'][side]['library']['bytes']:,} bytes" for side in SIDES],
-                 *[f"- Not the same text in both programs, `{rule['rule']}` of `{rule['path']}`: `{json.dumps(rule['old'])}` and `{json.dumps(rule['new'])}`" for rule in built["different"]]]
+                 *[f"- Not the same text in both programs, `{rule['rule']}` of `{rule['path']}`: `{json.dumps(rule['old'])}` and `{json.dumps(rule['new'])}`" for rule in built["different"]],
+                 *[f"- Only in the {side} program: {', '.join(f'`{path}`' for path in paths)}" for side, paths in built["only"].items() if paths]]
     if checked:
         text += ["", "## Crates", ""]
         for name, crate in checked["crates"].items():

@@ -427,7 +427,7 @@ def check():
     rust, crate, changed = tree / "rust", tree / "rust" / module["crate"], saved("fetch")["changed"]
     metadata, base = workspace(rust), WORK / "base" / "rust"
     base_metadata = workspace(base) if (base / "Cargo.toml").is_file() else None
-    crates, own = {}, {path.split("/")[1] for path in changed if re.match(r"rust/[^/]+/", path)} | {module["crate"]}
+    crates, own = {}, {path.split("/")[1] for path in changed if re.match(r"rust/[^/]+/", path)}
     for name, package in touched_crates(changed, metadata, rust, module["crate"]).items():
         commands = {
             "cargo fmt --check": ["cargo", "fmt", "-p", package, "--check"],
@@ -443,7 +443,8 @@ def check():
             else:
                 step = attempt(title, command, rust)
             # A crate that is not the one of the module may have been broken before, rust/app too, which every switch changes.
-            if not step["passed"] and name != module["crate"] and (WORK / "base" / "rust" / name).is_dir():
+            # The one of the module may only be as badly written as before, and only if the commit leaves it alone.
+            if not step["passed"] and (name != module["crate"] or name not in own and "test" not in command) and (WORK / "base" / "rust" / name).is_dir():
                 whole = [*command, "--no-fail-fast"] if "test" in command else command
                 theirs, ours = (ran(f"{title}, {side}", whole, WORK / side / "rust") for side in ("base", "crate"))
                 step["fails_at_base"] = theirs.returncode != 0 and is_old(command, theirs.stdout, ours.stdout)

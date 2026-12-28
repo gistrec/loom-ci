@@ -51,7 +51,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - run: apt-get update -qq && apt-get install -y -qq python3 curl ca-certificates gcc fonts-dejavu-core
+      - run: apt-get update -qq && apt-get install -y -qq python3 curl ca-certificates gcc fonts-dejavu-core fonts-liberation fonts-noto-core fonts-droid-fallback fonts-wqy-microhei
       # One after the other, because rust_switch sets the inputs of rust_module.
       - run: python3 -m unittest tests/test_rust_module.py && python3 -m unittest tests/test_rust_switch.py
       - run: |

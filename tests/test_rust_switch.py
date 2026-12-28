@@ -1,7 +1,9 @@
 import copy
 import pathlib
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import rust_module
@@ -18,6 +20,37 @@ class ModuleTests(unittest.TestCase):
 
     def test_only_what_really_differs_is_named(self):
         self.assertEqual(rust_switch.written_twice(self.MODULE), [{"path": "a.swift", "rule": "before", "old": "import A", "new": "import B"}])
+
+
+class SideTests(unittest.TestCase):
+    MODULE = {"crate": "a", "targets": [{"name": "Measure", "files": ["both.swift", {"path": "gone.swift", "only": "old"}, {"path": "made.swift", "only": "new"}]}]}
+
+    def test_each_side_gets_its_own_files(self):
+        paths = {side: rust_module.paths_of(rust_switch.of_side(self.MODULE, side)) for side in rust_switch.SIDES}
+        self.assertEqual(paths, {"old": ["both.swift", "gone.swift"], "new": ["both.swift", "made.swift"]})
+        self.assertEqual(rust_switch.on_one_side(self.MODULE), {"old": ["gone.swift"], "new": ["made.swift"]})
+
+    def test_another_side_is_refused(self):
+        with self.assertRaises(SystemExit):
+            rust_switch.of_side({"crate": "a", "targets": [{"name": "Measure", "files": [{"path": "a.swift", "only": "neu"}]}]}, "old")
+
+    def test_a_file_that_its_side_does_not_have_is_named(self):
+        with tempfile.TemporaryDirectory() as folder:
+            tree = pathlib.Path(folder)
+            (tree / "a.swift").touch()
+            self.assertEqual(rust_switch.missing(tree, ["a.swift", "b.swift"]), ["b.swift"])
+
+    def test_a_missing_file_ends_the_fetch(self):
+        with tempfile.TemporaryDirectory() as folder:
+            values = {"BASE_SHA": "a" * 40, "CRATE_SHA": "b" * 40}
+            trees = {side: pathlib.Path(folder) / side for side in rust_switch.SIDES}
+            for side, name in {"old": "gone.swift", "new": "other.swift"}.items():
+                trees[side].mkdir()
+                (trees[side] / "both.swift").touch()
+                (trees[side] / name).touch()
+            with mock.patch.multiple(rust_switch.common, inputs=lambda: values, module_of=lambda _: (None, self.MODULE), fetch_tree=mock.DEFAULT, fetch_loom=mock.DEFAULT, fetch_read_files=mock.DEFAULT), \
+                 mock.patch.multiple(rust_switch, SIDES=trees, write_side=mock.DEFAULT), self.assertRaisesRegex(SystemExit, "the new commit doesn't have made.swift"):
+                rust_switch.fetch()
 
 
 class FormatTests(unittest.TestCase):
