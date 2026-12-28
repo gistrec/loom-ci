@@ -115,6 +115,8 @@ private let chinese: [UInt8] = {
     return asian("GBK-EUC-H", (0 ..< 1600).map { _ in (0xB0 + random.below(39)) << 8 | (0xA1 + random.below(94)) })
 }()
 
+// These drive the reader to its limits and take the old side up to nine seconds each, half of the time of all random inputs. They are drawn an eighth as often, so that 200,000 inputs fit into the hour that the tool gives a side.
+private let slow: Set = [452, 453, 455, 458, 459, 461]
 private let samples: [[UInt8]] = CrateSamples.packed.split(separator: "\n").map { line in
     let bytes = decoded(String(line))
     return BoundedInflate.decompress(bytes, in: 0 ..< bytes.count, format: .zlib, maximumOutputSize: 1 << 26)!
@@ -177,7 +179,9 @@ enum Driver: Module {
         var file: [UInt8], count = 1
         let kind = random.below(6)
         if kind == 0 {
-            file = random.of(samples)
+            var index = random.below(samples.count)
+            while slow.contains(index), random.below(8) > 0 { index = random.below(samples.count) }
+            file = samples[index]
         } else if kind == 1 {
             file = random.of(predicted.map(\.1) + locked)
         } else if kind == 2 {
