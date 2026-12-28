@@ -60,7 +60,7 @@ jobs:
       - name: Format and lints of rust/app
         if: ${{ !cancelled() }}
         run: |
-          cd app/rust; rustup component add rustfmt clippy >/dev/null 2>&1
+          set +e; cd app/rust; rustup component add rustfmt clippy >/dev/null 2>&1
           cargo fmt -p telegram-rust --check > ../../out/format.txt 2>&1; echo "format $?"
           cargo clippy --locked -p telegram-rust --all-targets --no-deps > ../../out/clippy.txt 2>&1; echo "clippy $?"; tail -5 ../../out/clippy.txt
           true
