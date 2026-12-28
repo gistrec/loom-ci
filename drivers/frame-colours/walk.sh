@@ -29,14 +29,14 @@ story; add /tmp/send/bars.mp4; pic 10-bars; b=$(preview); check "the preview is 
 at 1250 790; sleep 2; for i in 1 2 3; do note "pixels of the bars: $(area $b)"; sleep 1; done; drawn "the bars" $b; zoom 11-bars-near $b
 step "Save the bars"
 save 12-save /tmp/bars-film.mp4
-step "Save the bars a second time"
-story; add /tmp/send/bars.mp4; save 13-save /tmp/bars-again.mp4
-note "likeness of the two films: $(ffmpeg -i /tmp/bars-film.mp4 -i /tmp/bars-again.mp4 -lavfi psnr -f null - 2>&1 </dev/null | grep -o 'PSNR.*')"
 note "likeness of the first film to the bars at the start: $(ffmpeg -i /tmp/bars-film.mp4 -i /tmp/send/bars.mp4 -lavfi '[0:v]crop=1080:600:0:660[a];[1:v]scale=1080:-2,crop=1080:600[b];[a][b]psnr' -frames:v 1 -f null - 2>&1 </dev/null | grep -o 'PSNR.*')"
 step "A moving video in a story"
 story; add /tmp/send/moving.mp4; check "the video plays" plays; pic 20-moving
 step "Save the moving video"
-save 21-save /tmp/moving-film.mp4; pic 22-end
+save 21-save /tmp/moving-film.mp4
+step "Save the moving video a second time"
+story; add /tmp/send/moving.mp4; save 22-save /tmp/moving-again.mp4; pic 23-end
+note "likeness of the two films: $(ffmpeg -i /tmp/moving-film.mp4 -i /tmp/moving-again.mp4 -lavfi psnr -f null - 2>&1 </dev/null | grep -o 'PSNR.*')"
 
 # Processor time at rest, in the group Message Lab, where nothing moves by itself. Its place is found by its name, then the app starts anew without accessibility, which would cost processor time of its own.
 titled() { local i; for i in $(seq 10); do [ "$(xdotool getwindowname "$(win)")" = "$1" ] && return 0; sleep 1; done; return 1; }
