@@ -24,6 +24,10 @@ on:
       pairs:
         description: Pairs of runs, old and new in turns
         default: "7"
+      mac:
+        description: Also measure on a hosted Mac
+        type: boolean
+        default: true
   # A workflow outside the default branch can only be started by hand once it has run. This push does that and runs no job.
   push:
     branches: [rust-switch]
@@ -88,7 +92,7 @@ jobs:
           path: out/
 
   mac:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.mac
     runs-on: xcode-27
     timeout-minutes: 180
     steps: *steps
