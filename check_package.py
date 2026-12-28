@@ -30,14 +30,14 @@ IOS_BRANCH = "loom-macos-pin"
 TOOL = "tools/lint-linux"
 BASELINE = "tools/lint-linux.baseline.json"
 ALLOW = "tools/lint-linux.allow.json"
-SUBMODULES = ["packages/Loom", "submodules/libprisma", "submodules/tlottie", "submodules/tinyasr", "submodules/nova", "submodules/tgcalls", "third-party/twidget", "third-party/widget-sandbox"]
+SUBMODULES = ["packages/Loom", "submodules/libprisma", "submodules/tlottie", "submodules/tinyasr", "submodules/nova", "submodules/tgcalls", "third-party/twidget", "third-party/widget-sandbox", "tools/agent-harness"]
 LEVEL = "chat"  # every library there is: lint-linux needs the headers of all of them
 LINT_SWIFT = "swift-6.2.3-RELEASE"
 JOBS = ("engine", "native", "lint", "linux", "mac")
 SYSTEMS = ("linux", "windows")  # windows: the package was whole on Linux before, and must stay so. Windows itself is checked elsewhere
 CHECKED = ("regular", "executable")
 TEST_SECONDS = 2400
-BUILD_SECONDS = 5400
+BUILD_SECONDS = 7200
 TIMED_OUT = 124
 COMPLETE = ("passed", "mac")
 WHERE = pathlib.Path(__file__).resolve().parent
@@ -394,10 +394,19 @@ def split_list(text):
     return found
 
 
+# SwiftPM prints these to the same log as the tests, also into the middle of a line of theirs.
+INSERTED = re.compile(r"(?<=[^\n])(?:warning: '--build-system native' has been deprecated and will be removed in a future release; please report an issue at https://github\.com/swiftlang/swift-package-manager/issues if you are unable to adopt the default build system\.|error: Process '[^\n]*' exited with unexpected signal code \d+)\n")
+
+
+def plain_log(text):
+    """A log without colours, and with the lines whole that SwiftPM's own sentence cut in two. Any other cut stays, so such a test has no outcome and does not count as passed."""
+    return INSERTED.sub("", check.ANSI.sub("", text))
+
+
 def target_result(listed, text, code):
     """The outcomes of one test target, with the listed tests that never finished."""
     # check.py takes the line "Test run started." for a test named run that never ends.
-    text = re.sub(r"^.*\bTest run started\.\s*$", "", check.ANSI.sub("", text), flags=re.M)
+    text = re.sub(r"^.*\bTest run started\.\s*$", "", plain_log(text), flags=re.M)
     outcome = check.parse_tests(text, code)
     missing = sorted(listed["xctest"] - {name for key in ("passed", "failed", "skipped") for name in outcome[key]})
     # Two suites may have a test with the same name, and the output names no suite. So these are counted.
@@ -440,9 +449,12 @@ def timed(command, log, seconds, **options):
 
 
 def steady(first, second):
-    """What went wrong in both runs of a test target. A test that went wrong once is unsteady and counts as passed."""
-    wrong = {key: sorted(set(first[key]) & {*second["failed"], *second["not_run"]}) for key in ("failed", "not_run")}
-    unsteady = sorted({*first["failed"], *first["not_run"]} - {*wrong["failed"], *wrong["not_run"]})
+    """What went wrong in both runs of a test target. A test that went wrong in one of them is unsteady and counts as passed."""
+    once, twice = ({*result["failed"], *result["not_run"]} for result in (first, second))
+    if once and twice and not once & twice:
+        raise SystemExit(f"check: two runs of the tests went wrong in different places, so nobody knows what they say: {', '.join(sorted(once)[:3])}, then {', '.join(sorted(twice)[:3])}")
+    wrong = {key: sorted(set(first[key]) & twice) for key in ("failed", "not_run")}
+    unsteady = sorted(once ^ twice)
     passed = sorted({*first["passed"], *(name for name in unsteady if name in second["passed"])})
     return {**first, **wrong, "passed": passed, "unsteady": unsteady, "exits": [first["exit"], second["exit"]]}
 

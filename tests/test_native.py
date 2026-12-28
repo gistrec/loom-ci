@@ -38,6 +38,17 @@ class ConfigureTests(unittest.TestCase):
             native.configure_script(SCRIPT.replace("declare -a libs", "libs"), "base")
 
 
+class ManifestTests(unittest.TestCase):
+    def test_signal_kit_has_one_address(self):
+        with tempfile.TemporaryDirectory() as box:
+            manifest = pathlib.Path(box, native.IOS, "submodules/ManagedFile/Package.swift")
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text('.package(name: "SSignalKit", path: "../../submodules/telegram-ios/submodules/SSignalKit"),\n')
+            for _ in range(2):
+                native.one_signal_kit(pathlib.Path(box))
+                self.assertEqual(manifest.read_text(), '.package(name: "SSignalKit", path: "../SSignalKit"),\n')
+
+
 class PackTests(unittest.TestCase):
     def test_libraries_and_headers_are_kept(self):
         for path in ("core-xprojects/libvpx/build/libvpx/lib/libvpx.a", "core-xprojects/libopus/build/libopus/lib/libopus.a", "core-xprojects/openssl/build/openssl/lib/libssl.a",

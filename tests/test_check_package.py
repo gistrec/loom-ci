@@ -1,3 +1,4 @@
+import itertools
 import json
 import os
 import pathlib
@@ -198,6 +199,28 @@ class LintTests(PartCase):
 
 
 class SuiteTests(PartCase):
+    def test_a_line_that_swiftpm_cut_in_two_is_read_whole(self):
+        # From run 51844661094: SwiftPM wrote its warning before the word that says how the test ended.
+        warning = "warning: '--build-system native' has been deprecated and will be removed in a future release; please report an issue at https://github.com/swiftlang/swift-package-manager/issues if you are unable to adopt the default build system.\n"
+        name, owner = "testCommandsAndLinksShowTheTextThatRunsThem", "StudioStageLayoutTests"
+        died = f"error: Process '/usr/bin/xctest -XCTest T.{owner}/{name},T.B/testB /w/T.xctest' exited with unexpected signal code 11\n"
+        case = f"Test Case '-[AssistantStudioTests.{owner} {name}]' "
+        listed = {"xctest": {f"{owner}.{name}"}, "swift_testing": 0}
+        real = f"{case}started.\n{case}{warning}passed (0.000 seconds).\n"
+        self.assertEqual(cp.target_result(listed, real, 0)["passed"], [f"{owner}.{name}"])
+        for word in ("passed", "failed", "skipped"):
+            whole = f"{case}started.\n{case}{word} (0.000 seconds).\n"
+            expected = cp.target_result(listed, whole, 1)
+            self.assertEqual(expected[word], [f"{owner}.{name}"])
+            for sentence, place in itertools.product((warning, died), range(len(whole) + 1)):
+                cut = whole[:place] + sentence + whole[place:]
+                self.assertEqual(cp.target_result(listed, cut, 1), expected, cut)
+        for other in ("warning: something else\n", died.replace("unexpected", "another"), died.rstrip("\n"), warning.replace("future", "later"), warning.rstrip("\n"), warning[:40] + "\n"):
+            result = cp.target_result(listed, f"{case}started.\n{case}{other}passed (0.000 seconds).\n", 0)
+            self.assertEqual((result["passed"], result["failed"]), ([], [f"{owner}.{name}"]), other)
+        lost = cp.target_result(listed, f"{case[:-3]}{warning}passed (0.000 seconds).\n", 0)
+        self.assertEqual((lost["passed"], lost["not_run"]), ([], [f"{owner}.{name}"]))
+
     def test_list_by_target(self):
         listed = cp.split_list("Building for debugging...\nDemoTests.SomeTests/testA\nDemoTests.SomeTests/testB\nDemoTests.Other/works()\nCoreTests.free()\n")
         self.assertEqual(listed, {"DemoTests": {"xctest": {"SomeTests.testA", "SomeTests.testB"}, "swift_testing": 1}, "CoreTests": {"xctest": set(), "swift_testing": 1}})
@@ -353,6 +376,13 @@ class LinuxTests(PartCase):
         result = cp.steady(first, second)
         self.assertEqual((result["passed"], result["failed"], result["unsteady"]), (["S.a", "S.b"], [], ["S.a"]))
         self.assertEqual(cp.steady(first, first)["failed"], ["S.a"])
+        # Only the second run shows S.b: it is named too.
+        both = {**first, "passed": [], "failed": ["S.a", "S.b"]}
+        result = cp.steady(first, both)
+        self.assertEqual((result["passed"], result["failed"], result["unsteady"]), (["S.b"], ["S.a"], ["S.b"]))
+        for one, two in ((["S.a"], ["S.b"]), ([cp.check.PROCESS], ["S.b"])):
+            with self.assertRaisesRegex(SystemExit, "in different places"):
+                cp.steady({**first, "failed": one}, {**first, "failed": two})
 
     def test_a_whole_base(self):
         self.assertEqual(self.judge(WHOLE), ("whole", [], ["already_complete"]))
