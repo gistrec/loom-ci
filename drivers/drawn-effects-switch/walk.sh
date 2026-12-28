@@ -1,0 +1,95 @@
+# Everything is found by role and name, over the accessibility bus that screen readers use. The mouse then clicks the middle of the element.
+cat > /tmp/names.py <<'P'
+"""names.py on|off                 turns accessibility on or off for the session
+names.py tree                   prints role, name and place of every element that has a name and a size
+names.py el ROLE NAME [N]       prints x, y, width and height of the Nth such element; NAME may be A|B, and A* is a name that starts with A
+names.py beside ROLE NAME       prints the elements in the same row, to the right of that element"""
+import os, subprocess, sys, time
+import gi
+gi.require_version("Atspi", "2.0")
+from gi.repository import Atspi, Gio, GLib
+
+def run(*command): return subprocess.run(command, capture_output=True, text=True).stdout
+if sys.argv[1] in ("on", "off"):
+    Gio.bus_get_sync(Gio.BusType.SESSION).call_sync("org.a11y.Bus", "/org/a11y/bus", "org.freedesktop.DBus.Properties", "Set",
+        GLib.Variant("(ssv)", ("org.a11y.Status", "IsEnabled", GLib.Variant("b", sys.argv[1] == "on"))), None, 0, -1, None)
+    sys.exit()
+
+def walk(node):
+    yield node
+    for index in range(node.get_child_count()):
+        child = node.get_child_at_index(index)
+        if child: yield from walk(child)
+
+def elements():
+    pid = int(run("pgrep", "-ox", "Telegram.bin") or 0)
+    info = run("xwininfo", "-id", os.environ["MAIN"])
+    left, top = (int(info.split(f"Absolute upper-left {axis}:")[1].split()[0]) for axis in "XY")
+    desktop, found = Atspi.get_desktop(0), []
+    for index in range(desktop.get_child_count()):
+        app = desktop.get_child_at_index(index)
+        if not app or app.get_process_id() != pid: continue
+        app.clear_cache()
+        for node in walk(app):
+            name, part = node.get_name(), node.get_component_iface()
+            if not name or not part: continue
+            box = part.get_extents(Atspi.CoordType.WINDOW)
+            if box.width > 0 and box.height > 0: found.append((node.get_role_name(), name, left + box.x, top + box.y, box.width, box.height))
+    return found
+
+def named(role, names, found):
+    fits = lambda name: any(name.startswith(n[:-1]) if n.endswith("*") else name == n for n in names.split("|"))
+    return [e for e in found if e[0] == role and fits(e[1])]
+
+if sys.argv[1] == "tree":
+    for e in elements(): print(" ", e[0], repr(e[1][:70]), *e[2:])
+    sys.exit()
+role, names, number = sys.argv[2], sys.argv[3], int((sys.argv[4:] or [1])[0])
+until, match = time.time() + 6, []
+while time.time() < until:
+    try: found = elements(); match = named(role, names, found)
+    except (GLib.Error, IndexError): match = []
+    if len(match) >= number: break
+    time.sleep(0.2)
+else: sys.exit(f"no {role} {names!r} number {number}, there are {len(match)}")
+_, _, x, y, w, h = match[number - 1]
+if sys.argv[1] == "el": print(x, y, w, h)
+else:
+    for e in found:
+        if e[2] > x and y <= e[3] + e[5] / 2 <= y + h: print(" ", e[0], repr(e[1][:70]), *e[2:])
+P
+names() { MAIN=$(win) python3 /tmp/names.py "$@"; }
+el() { names el "$@" 2>>/tmp/names.log; }              # el ROLE NAME [N] : x y width height
+mid() { echo $(( $1 + $3 / 2 )) $(( $2 + $4 / 2 )); }  # mid x y width height : its middle
+go() { # go ROLE NAME : clicks the middle of that element. Without it the walk ends here
+  local b; b=$(el "$@") || { check "there is the $1 $2" false; look 99-missing; close; exit 1; }
+  click $(mid $b); note "clicked the $1 $2, found by its role and name"; }
+gone() { el "toggle button" "Lockdown Mode" >/dev/null && ! names el slider "$1" 2>/dev/null; } # the page is readable and has no such slider
+look() { pic "$1"; echo "##### $1"; names tree; echo "#####"; }
+
+step "Start the app with the sample account"
+WARM=28 begin a
+names on
+step "Open the page of Lockdown Mode and turn it on"
+WARM=12 start a --open settings.lockdown
+go "toggle button" "Lockdown Mode"; sleep 2; go "push button" "Turn On Lockdown Mode"; sleep 2; look 01-on
+step "Ask to turn it off: the button at rest"
+go "toggle button" "Lockdown Mode"; sleep 3; look 02-dialog
+b=$(el slider "Turn Off*") || { check "there is the slider Turn Off" false; close; exit 1; }
+# Everything below follows from the place of the slider: its knob is as wide as the slider is high, and at rest it stands at the left end.
+set -- $b; left=$1; top=$2; wide=$3; high=$4; row=$((top + high / 2)); knob=$((left + high / 2)); travel=$((wide - high)); note "the slider Turn Off is at $left,$top $wide x $high"
+button() { zoom "$1" $((left - 10)) $((top - 28)) $((wide + 20)) $((high + 56)); }
+button 03-rest
+check "the caption shimmers" moves "the caption" $((left + 100)) $top $((wide - 140)) $high
+step "Drag the button to the middle and hold it"
+at $knob $row; xdotool mousedown 1; sleep 0.3
+for i in 1 2 3 4 5 6 7 8; do at $((knob + travel * i / 16)) $row; done
+sleep 0.4; button 04-half; check "grains fly" moves "above the button" $left $((top - 24)) $wide 22
+step "Let go in the middle: the button grows back"
+film 05-let-go $((left - 10)) $((top - 28)) $((wide + 20)) $((high + 56)) 3 xdotool mouseup 1
+sleep 1; button 06-back
+step "Drag the button to its end: Lockdown Mode is off"
+film 07-end $((left - 20)) $((top - 60)) $((wide + 40)) $((high + 100)) 5 drag $knob $row $((left + wide)) $row
+sleep 2; look 08-off; check "the dialog is gone" gone "Turn Off*"
+step "Go on without the accessibility bus"
+names off; at 1250 790; sleep 3; pic 09-end
