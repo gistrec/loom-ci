@@ -12,7 +12,7 @@ from pathlib import Path
 FLAGS = {"build.py": ["--configuration", "debug"], "package.py": ["--configuration", "debug", "--tree", "packages/TelegramHost"]}
 WORKFLOW = ".github/workflows/real-app.yml"
 RECIPE = [WORKFLOW, "walk/build.sh", "walk/inputs.sh", "walk/store.py", "walk/tools.sh"]
-# The public copy of telegram-ios. Both sides are built with its newest commit at the time when the base was committed.
+# The public copy of telegram-ios. Both sides are built with its newest commit at the time of the newest commit of loom in the base.
 IOS = ("TelegramMessenger/Telegram-iOS", "loom-macos-pin")
 ENGINE = Path("source/packages/TelegramHost/.build/engine")
 STORE, PACK, BUILT = Path("store"), Path("store/pack"), Path("built/base")
@@ -77,19 +77,23 @@ def download(artifact, target):
     return "sha256:" + found.hexdigest()
 
 
-def ios(date):
-    """The commit of telegram-ios for a base with this committer date."""
-    return api(f"{IOS[0]}/commits?sha={IOS[1]}&until={date}&per_page=1")[0]["sha"]
+def ios():
+    # A base may be a commit of ours, later than its loom.
+    date = api(f"{env['REPO']}/compare/loom...{env['BASE']}?per_page=1")["merge_base_commit"]["commit"]["committer"]["date"]
+    found = [(one["sha"], one["commit"]["committer"]["date"]) for one in api(f"{IOS[0]}/commits?sha={IOS[1]}&until={date}&per_page=1")]
+    if len(found) != 1 or not re.fullmatch("[0-9a-f]{40}", found[0][0]) or found[0][1] > date:
+        raise LookupError(f"no telegram-ios for a loom of {date}: {found}")
+    print(f"telegram-ios {found[0][0]} of {found[0][1]}, for a loom of {date}", flush=True)
+    return found[0][0]
 
 
 def expected():
     """Everything about a base that is known before it is built."""
     packages = sorted(text("dpkg-query", "-W", "-f", "${Package} ${Version} ${Architecture}\n").splitlines())
     image = json.loads(Path("/host/image/imagedata.json").read_text())
-    base = api(f"{env['REPO']}/commits/{env['BASE']}")["commit"]
     return {
-        "repo": env["REPO"], "base": env["BASE"], "tree": base["tree"]["sha"], "system": env["SYSTEM"],
-        "telegram_ios": ios(base["committer"]["date"]),
+        "repo": env["REPO"], "base": env["BASE"], "tree": api(f"{env['REPO']}/commits/{env['BASE']}")["commit"]["tree"]["sha"], "system": env["SYSTEM"],
+        "telegram_ios": ios(),
         "recipe": {path: text("git", "hash-object", path).strip() for path in RECIPE}, "flags": FLAGS,
         "container": re.search(r"^ *image: (\S+@sha256:[0-9a-f]{64})$", Path(WORKFLOW).read_text(), re.M)[1],
         "runner_image": " ".join(line for one in image for line in one["detail"].splitlines()),
