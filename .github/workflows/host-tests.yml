@@ -1,0 +1,47 @@
+name: host-tests
+run-name: ${{ inputs.id || 'host-tests' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        required: true
+      repo:
+        default: gistrec/telegram-macos
+      head:
+        description: Full hash of a commit in the fork, on top of the base
+        required: true
+      upstream:
+        default: TelegramMessenger/telegram-macos
+      base:
+        description: Full hash of a commit of the branch loom of upstream
+        required: true
+  # A workflow outside the default branch can only be started by hand once it has run. This push does that and runs no job.
+  push:
+    branches: [host-tests]
+    paths: [.github/workflows/host-tests.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      ID: ${{ inputs.id }}
+      REPO: ${{ inputs.repo }}
+      HEAD_SHA: ${{ inputs.head }}
+      UPSTREAM: ${{ inputs.upstream }}
+      BASE_SHA: ${{ inputs.base }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 -u host_tests.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: result-host
+          path: out/
