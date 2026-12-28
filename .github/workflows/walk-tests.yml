@@ -1,0 +1,24 @@
+name: walk-tests
+
+# Runs the tests of walk/ that need neither the app nor a screen. It builds and starts nothing of telegram-macos.
+on:
+  push:
+    paths: ["walk/**", .github/workflows/walk-tests.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: for file in walk/*.sh drivers/*/*.sh; do bash -n "$file"; done
+      - run: python3 walk/win_test.py
+      - run: python3 walk/names_test.py
+        if: always()
+      - run: python3 walk/store_test.py
+        if: always()
