@@ -1,8 +1,9 @@
-# Everything is found by role and name, over the accessibility bus that screen readers use. The mouse then clicks the middle of the element.
+# Everything is found by role and name, over the accessibility bus that screen readers use, and pressed over that bus too.
 cat > /tmp/names.py <<'P'
 """names.py on|off                 turns accessibility on or off for the session
 names.py tree                   prints role, name and place of every element that has a name and a size
 names.py el ROLE NAME [N]       prints x, y, width and height of the Nth such element; NAME may be A|B, and A* is a name that starts with A
+names.py press ROLE NAME [N]    presses that element over the bus, as a screen reader does, and prints what was pressed
 names.py beside ROLE NAME       prints the elements in the same row, to the right of that element"""
 import os, subprocess, sys, time
 import gi
@@ -34,7 +35,7 @@ def elements():
             name, part = node.get_name(), node.get_component_iface()
             if not name or not part: continue
             box = part.get_extents(Atspi.CoordType.WINDOW)
-            if box.width > 0 and box.height > 0: found.append((node.get_role_name(), name, left + box.x, top + box.y, box.width, box.height))
+            if box.width > 0 and box.height > 0: found.append((node.get_role_name(), name, left + box.x, top + box.y, box.width, box.height, node))
     return found
 
 def named(role, names, found):
@@ -42,7 +43,7 @@ def named(role, names, found):
     return [e for e in found if e[0] == role and fits(e[1])]
 
 if sys.argv[1] == "tree":
-    for e in elements(): print(" ", e[0], repr(e[1][:70]), *e[2:])
+    for e in elements(): print(" ", e[0], repr(e[1][:70]), *e[2:6])
     sys.exit()
 role, names, number = sys.argv[2], sys.argv[3], int((sys.argv[4:] or [1])[0])
 until, match = time.time() + 6, []
@@ -52,18 +53,21 @@ while time.time() < until:
     if len(match) >= number: break
     time.sleep(0.2)
 else: sys.exit(f"no {role} {names!r} number {number}, there are {len(match)}")
-_, _, x, y, w, h = match[number - 1]
+_, _, x, y, w, h, node = match[number - 1]
 if sys.argv[1] == "el": print(x, y, w, h)
+elif sys.argv[1] == "press":
+    action = node.get_action_iface()
+    if not action or action.get_n_actions() < 1 or not action.do_action(0): sys.exit(f"the {role} {names!r} can't be pressed over the bus")
+    print(f"pressed the {role} {match[number - 1][1]!r} at {x},{y} {w} x {h}")
 else:
     for e in found:
-        if e[2] > x and y <= e[3] + e[5] / 2 <= y + h: print(" ", e[0], repr(e[1][:70]), *e[2:])
+        if e[2] > x and y <= e[3] + e[5] / 2 <= y + h: print(" ", e[0], repr(e[1][:70]), *e[2:6])
 P
 names() { MAIN=$(win) python3 /tmp/names.py "$@"; }
 el() { names el "$@" 2>>/tmp/names.log; }              # el ROLE NAME [N] : x y width height
-mid() { echo $(( $1 + $3 / 2 )) $(( $2 + $4 / 2 )); }  # mid x y width height : its middle
-go() { # go ROLE NAME : clicks the middle of that element. Without it the walk ends here
-  local b; b=$(el "$@") || { check "there is the $1 $2" false; look 99-missing; close; exit 1; }
-  click $(mid $b); note "clicked the $1 $2, found by its role and name"; }
+go() { # go ROLE NAME : presses that element. Without it the walk ends here
+  local said; said=$(names press "$@" 2>&1) || { check "there is the $1 $2, and it can be pressed: $said" false; look 99-missing; close; exit 1; }
+  note "$said"; sleep $PAUSE; }
 gone() { el "toggle button" "Lockdown Mode" >/dev/null && ! names el slider "$1" 2>/dev/null; } # the page is readable and has no such slider
 look() { pic "$1"; echo "##### $1"; names tree; echo "#####"; }
 
