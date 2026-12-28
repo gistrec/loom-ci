@@ -4,7 +4,11 @@
     {
       "name": "PathRaster",
       "files": [
-        "packages/PlatformServices/Sources/PathRaster"
+        "packages/PlatformServices/Sources/PathRaster/BlendMode.swift",
+        "packages/PlatformServices/Sources/PathRaster/CFF.swift",
+        "packages/PlatformServices/Sources/PathRaster/CFFCharset.swift",
+        "packages/PlatformServices/Sources/PathRaster/PathRaster.swift",
+        "packages/PlatformServices/Sources/PathRaster/TrueTypeOutlines.swift"
       ]
     },
     {
