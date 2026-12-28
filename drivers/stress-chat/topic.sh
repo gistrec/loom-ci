@@ -286,10 +286,12 @@ lab 0; pic 20-all; at $AT; turn 4 30 0.1; sleep 2; pic 21-all-older
 step "A narrow window"
 xdotool windowsize $(win) 700 740; sleep 4; pic 22-narrow
 step "A click on the topic opens it"
-lab 0 --only edits; names on; sleep 1; pic 30-before-click
-box=$(el panel "Station *, Signal strength*"); note "the first row with a name stands at ${box:-nowhere}"; names tree; names off
+lab 0 --only edits; pane; names on; sleep 1
+box=$(el panel "Station 3, Signal strength*" 2); note "the row stands at ${box:-nowhere}"
 set -- $box; if [ $# = 4 ]; then
-  for dx in 100 125 150; do click $(($1 + dx)) $(($2 + 17)); sleep 3; pic 31-clicked-$dx; note "after a click at $dx the title is $(xdotool getwindowname "$(win)")"; key Escape; sleep 1; done; fi
+  hover $(($1 + 152)) $(($2 + 17)) 2; pic 31-pointer-on-topic; click $(($1 + 152)) $(($2 + 17)); sleep 4; pic 32-topic-opened
+  names tree; note "the title of the window is $(xdotool getwindowname "$(win)")"; fi
+names off
 step "Processor time for the same turns of the wheel in a channel, which has no topics"
 PEER=$((PEER + 1)); TITLE="Stress Channel"
 used() { awk '$1 == "usage_usec" { print $2 }' /app-cgroup/cpu.stat; }
