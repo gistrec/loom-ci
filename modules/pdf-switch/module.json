@@ -5,7 +5,19 @@
       "name": "PathRaster",
       "files": [
         {
-          "path": "packages/PlatformServices/Sources/PathRaster"
+          "path": "packages/PlatformServices/Sources/PathRaster/BlendMode.swift"
+        },
+        {
+          "path": "packages/PlatformServices/Sources/PathRaster/CFF.swift"
+        },
+        {
+          "path": "packages/PlatformServices/Sources/PathRaster/CFFCharset.swift"
+        },
+        {
+          "path": "packages/PlatformServices/Sources/PathRaster/PathRaster.swift"
+        },
+        {
+          "path": "packages/PlatformServices/Sources/PathRaster/TrueTypeOutlines.swift"
         }
       ]
     },
@@ -13,7 +25,10 @@
       "name": "BoundedInflate",
       "files": [
         {
-          "path": "packages/BoundedInflate/Sources/BoundedInflate"
+          "path": "packages/BoundedInflate/Sources/BoundedInflate/BoundedInflate.swift"
+        },
+        {
+          "path": "packages/BoundedInflate/Sources/BoundedInflate/BoundedZip.swift"
         }
       ]
     },
@@ -21,7 +36,10 @@
       "name": "PictureCompression",
       "files": [
         {
-          "path": "packages/BoundedInflate/Sources/PictureCompression"
+          "path": "packages/BoundedInflate/Sources/PictureCompression/FaxReader.swift"
+        },
+        {
+          "path": "packages/BoundedInflate/Sources/PictureCompression/LZWReader.swift"
         }
       ]
     },
@@ -60,7 +78,55 @@
       "name": "DocumentPDF",
       "files": [
         {
-          "path": "packages/DocumentXPC/Sources/DocumentPDF"
+          "path": "packages/DocumentXPC/Sources/DocumentPDF/PDFBudget.swift"
+        },
+        {
+          "path": "packages/DocumentXPC/Sources/DocumentPDF/PDFCanvas.swift"
+        },
+        {
+          "path": "packages/DocumentXPC/Sources/DocumentPDF/PDFColorSpace.swift"
+        },
+        {
+          "path": "packages/DocumentXPC/Sources/DocumentPDF/PDFCompactFont.swift"
+        },
+        {
+          "path": "packages/DocumentXPC/Sources/DocumentPDF/PDFDocument.swift"
+        },
+        {
+          "path": "packages/DocumentXPC/Sources/DocumentPDF/PDFFile.swift"
+        },
+        {
+          "path": "packages/DocumentXPC/Sources/DocumentPDF/PDFFilters.swift"
+        },
+        {
+          "path": "packages/DocumentXPC/Sources/DocumentPDF/PDFFont.swift"
+        },
+        {
+          "path": "packages/DocumentXPC/Sources/DocumentPDF/PDFFunction.swift"
+        },
+        {
+          "path": "packages/DocumentXPC/Sources/DocumentPDF/PDFJBIG2.swift"
+        },
+        {
+          "path": "packages/DocumentXPC/Sources/DocumentPDF/PDFJPEG.swift"
+        },
+        {
+          "path": "packages/DocumentXPC/Sources/DocumentPDF/PDFNames.swift"
+        },
+        {
+          "path": "packages/DocumentXPC/Sources/DocumentPDF/PDFObject.swift"
+        },
+        {
+          "path": "packages/DocumentXPC/Sources/DocumentPDF/PDFPainter.swift"
+        },
+        {
+          "path": "packages/DocumentXPC/Sources/DocumentPDF/PDFPicture.swift"
+        },
+        {
+          "path": "packages/DocumentXPC/Sources/DocumentPDF/PDFShading.swift"
+        },
+        {
+          "path": "packages/DocumentXPC/Sources/DocumentPDF/PDFTrueType.swift"
         }
       ]
     },
