@@ -112,7 +112,9 @@ def checks():
     tree, failed = WORK / "crate" / "rust", []
     switch(WORK / "crate")
     steps = [(tree / "pdf-writer", ["cargo", "fmt", "--check"]), (tree / "pdf-writer", ["cargo", "clippy", "--offline", "--locked", "--no-deps", "--all-targets", "--", "-D", "warnings"]),
-             (tree / "pdf-writer", ["cargo", "test", "--offline", "--locked"]), (tree / "app", ["rustfmt", "--edition", "2024", "--check", "src/pdf_writer.rs"]),
+             (tree / "pdf-writer", ["cargo", "test", "--offline", "--locked"]), *((tree / "png-writer", command) for command in (["cargo", "fmt", "--check"], ["cargo", "clippy", "--offline", "--locked", "--no-deps", "--all-targets", "--", "-D", "warnings"],
+                                                              ["cargo", "test", "--offline", "--locked"], ["cargo", "test", "--release", "--offline", "--locked"])),
+             (tree / "app", ["rustfmt", "--edition", "2024", "--check", "src/pdf_writer.rs"]),
              (tree / "app", ["cargo", "check", "--offline", "--locked"])]
     for folder, command in steps:
         done = subprocess.run(command, cwd=folder, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
