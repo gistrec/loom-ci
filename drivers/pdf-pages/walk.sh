@@ -67,23 +67,25 @@ tree() { echo "##### $1"; names tree; echo "#####"; } # tree WHAT : the names of
 # The files: text with fonts inside, a scan, Chinese letters whose font the system has to give, a damaged file and one with a password.
 cat > /tmp/files.py <<'P'
 import random, sys
-def pdf(objects):
+def pdf(objects, more=b""):
     file, places = b"%PDF-1.7\n", []
     for number, body in enumerate(objects, 1):
         places.append(len(file)); file += b"%d 0 obj\n" % number + body + b"\nendobj\n"
     table = b"".join(b"%010d 00000 n \n" % place for place in places)
-    return file + b"xref\n0 %d\n0000000000 65535 f \n" % (len(places) + 1) + table + b"trailer\n<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n" % (len(places) + 1, len(file))
+    return file + b"xref\n0 %d\n0000000000 65535 f \n" % (len(places) + 1) + table + b"trailer\n<</Size %d/Root 1 0 R%s>>\nstartxref\n%d\n%%%%EOF\n" % (len(places) + 1, more, len(file))
 def stream(body, head=b""): return b"<<%s/Length %d>>stream\n" % (head, len(body)) + body + b"\nendstream"
-def page(resources, content, more=()):
+def page(resources, content, more=(), end=b""):
     return pdf([b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 595 842]>>",
-                b"<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<<%s>>>>" % resources, stream(content), *more])
+                b"<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<<%s>>>>" % resources, stream(content), *more], end)
 photo = open("/tmp/fix/photo.jpg", "rb").read()
 open("/tmp/send/scan.pdf", "wb").write(page(b"/XObject<</I 5 0 R>>", b"555 0 0 802 20 20 cm /I Do", [stream(photo, b"/Subtype/Image/Width 1280/Height 720/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode")]))
 random.seed(1)
 lines = b"".join(b"<" + b"".join(b"%02x%02x" % (0xB0 + random.randrange(39), 0xA1 + random.randrange(94)) for _ in range(24)) + b"> Tj T*\n" for _ in range(36))
 font = b"/Font<</F<</Type/Font/Subtype/Type0/BaseFont/Song/Encoding/GBK-EUC-H/DescendantFonts[<</Type/Font/Subtype/CIDFontType0/BaseFont/Song/CIDSystemInfo<<>>/DW 1000>>]>>>>"
 open("/tmp/send/chinese.pdf", "wb").write(page(font, b"BT /F 20 Tf 22 TL 50 790 Td " + lines + b"ET"))
-report = open("/tmp/send/report.pdf", "rb").read()
+# No password opens this one, because its checksums /O and /U belong to none.
+lock = b"/Encrypt<</Filter/Standard/V 2/R 3/Length 128/P -4/O<%s>/U<%s>>>/ID[<%s><%s>]" % (b"11" * 32, b"22" * 32, b"33" * 16, b"33" * 16)
+open("/tmp/send/locked.pdf", "wb").write(page(b"", b"1 0 0 rg 60 60 400 400 re f", end=lock))
 open("/tmp/send/broken.pdf", "wb").write(b"%PDF-1.7\n" + bytes(random.randrange(256) for _ in range(4000)))
 P
 cat > /tmp/report.ps <<'P'
@@ -95,8 +97,8 @@ cat > /tmp/report.ps <<'P'
 P
 cat > /tmp/make.sh <<'P'
 gs -q -sDEVICE=pdfwrite -sPAPERSIZE=a4 -o /tmp/send/report.pdf /tmp/report.ps
-gs -q -sDEVICE=pdfwrite -sPAPERSIZE=a4 -sOwnerPassword=a -sUserPassword=b -dEncryptionR=3 -dKeyLength=128 -o /tmp/send/locked.pdf /tmp/report.ps
 python3 /tmp/files.py
+cp /tmp/send/report.pdf /tmp/fix/document.pdf # the delivered file of the sample account
 P
 bash /tmp/make.sh; ls -l /tmp/send/*.pdf
 offer() { printf 'file://%s\r\n' "$1" | xclip -selection clipboard -t text/uri-list -i >/dev/null 2>&1; sleep 0.3; } # offer FILE : the clipboard holds the file, as a file manager copies it
@@ -119,11 +121,12 @@ for file in report scan chinese broken locked; do
   pic $file-send-window; key Return; sleep 2; check "$file.pdf is in the chat" el panel "$file.pdf, *"
 done
 pic all-in-the-chat
-step "Open the menu of report.pdf"
-if b=$(el panel "report.pdf, *"); then rclick $(mid $b); sleep 1.5; pic menu; tree menu; key Escape; else check "report.pdf is in the chat" false; fi
-for try in "Quick Look" "Open" "Open With*" "Show in *"; do
+step "Open the menu of the delivered report"
+stop; WARM=9 start a; tap "push button" "Saved Messages, *"; sleep 1.5; pic saved; tree saved
+if b=$(el panel "document.pdf*|*report*|The report*"); then rclick $(mid $b); sleep 1.5; pic menu; tree menu; key Escape; else check "the report is there" false; fi
+for try in "Quick Look*" "Open*" "Show in *"; do
   step "The menu item $try"
-  b=$(el panel "report.pdf, *") && { rclick $(mid $b); sleep 1; if m=$(el "menu item" "$try"); then click $(mid $m); sleep 5; pic "item-${try%% *}"; tree "$try"; xprop -root _NET_CLIENT_LIST; key Escape; else note "no menu item $try"; key Escape; fi; }
+  b=$(el panel "document.pdf*|The report*") && { rclick $(mid $b); sleep 1; if m=$(el "menu item" "$try"); then click $(mid $m); sleep 5; pic "item-$(tr -dc a-z <<< "$try")"; tree "$try"; key Escape; else note "no menu item $try"; key Escape; fi; }
 done
 step "Start again: the previews are still there"
 stop; WARM=9 start a; tap "push button" "Alice Cooper, *"; sleep 2; for file in report scan chinese; do check "$file.pdf is in the chat" el panel "$file.pdf, *"; done; pic again; tree again
