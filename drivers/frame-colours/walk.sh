@@ -1,7 +1,7 @@
 # The colours of film frames: a video in the editor of a chat and of a story, on the screen and in the saved film.
 # The bars stand still, so that one number for their picture can be compared between the two apps.
 clip() { ffmpeg -loglevel error -y -f lavfi -i $1 -f lavfi -i sine=f=440:d=$2 -t $2 -c:v libx264 -pix_fmt yuv420p $4 -c:a aac -movflags +faststart /tmp/send/$3.mp4; }
-clip smptehdbars=s=1920x1080:r=25 3 bars "-colorspace bt709 -color_range tv"; clip testsrc2=s=1920x1080:r=25 6 moving
+clip smptehdbars=s=1920x1080:r=25 3 bars "-colorspace bt709 -color_range tv"; clip testsrc2=s=640x360:r=25 3 moving
 dialog() { local i; for i in $(seq ${1:-20}); do [ "$(wmctrl -l | wc -l)" -gt 1 ] && return 0; sleep 1; done; return 1; }
 closed() { local i; for i in $(seq 15); do [ "$(wmctrl -l | wc -l)" -eq 1 ] && return 0; sleep 1; done; return 1; }
 give() { check "the file dialog opens" dialog; dialog 1 || return 0; sleep 1.5; choose $1; check "the file dialog is closed" closed; }
@@ -16,7 +16,7 @@ save() { # save PICTURE FILE
   button "Save Media"; names off; check "the story is drawn into a file" dialog 900; sleep 1.5; key ctrl+a; text $2; pic $1; key Return; check "the file dialog is closed" closed; sleep 3
   check "the film can be read" ffprobe -v error $2
   note "$(ffprobe -v error -select_streams v -show_entries stream=width,height,nb_frames,color_space,color_range -of compact $2)"
-  note "all pictures of the film: $(ffmpeg -loglevel error -i $2 -map 0:v -f md5 - </dev/null)"
+  note "all pictures of the film: $(ffmpeg -loglevel error -i $2 -map 0:v -f md5 - </dev/null), the first one: $(ffmpeg -loglevel error -i $2 -map 0:v -frames:v 1 -f md5 - </dev/null)"
   note "colours of 4 x 8 fields after one second: $(ffmpeg -loglevel error -ss 1 -i $2 -frames:v 1 -vf scale=4:8:flags=area,format=rgb24 -f rawvideo - </dev/null | od -An -v -tu1 | tr -s ' \n' ' ')"; }
 
 step "Start the app with the sample account"
@@ -29,6 +29,10 @@ story; add /tmp/send/bars.mp4; pic 10-bars; b=$(preview); check "the preview is 
 at 1250 790; sleep 2; for i in 1 2 3; do note "pixels of the bars: $(area $b)"; sleep 1; done; drawn "the bars" $b; zoom 11-bars-near $b
 step "Save the bars"
 save 12-save /tmp/bars-film.mp4
+step "Save the bars a second time"
+story; add /tmp/send/bars.mp4; save 13-save /tmp/bars-again.mp4
+note "likeness of the two films: $(ffmpeg -i /tmp/bars-film.mp4 -i /tmp/bars-again.mp4 -lavfi psnr -f null - 2>&1 </dev/null | grep -o 'PSNR.*')"
+note "likeness of the first film to the bars at the start: $(ffmpeg -i /tmp/bars-film.mp4 -i /tmp/send/bars.mp4 -lavfi '[0:v]crop=1080:600:0:660[a];[1:v]scale=1080:-2,crop=1080:600[b];[a][b]psnr' -frames:v 1 -f null - 2>&1 </dev/null | grep -o 'PSNR.*')"
 step "A moving video in a story"
 story; add /tmp/send/moving.mp4; check "the video plays" plays; pic 20-moving
 sleep 10; check "the video still plays" plays
