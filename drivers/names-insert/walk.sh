@@ -89,6 +89,7 @@ rtap() { local p; spot p "$@" && rclick $p; } # the same with the right button
 over() { local p; spot p "$@" && hover $p; } # moves the mouse over it
 gone() { names gone "$@"; } # gone ROLE TEXT : it is not there any more
 alice() { tap "push button" "Lab Channel, *" && tap "push button" "Alice Cooper, *"; sleep 0.8; } # opens the chat with Alice Cooper from another one, as alice in lib.sh does
+grp() { tap "push button" "Lab Group, *"; sleep 0.8; } # opens the Lab Group
 # <<< names
 
 # Prints role, text and place of what the steps of insert-methods click. The clicks here still go to places: this walk only looks.
