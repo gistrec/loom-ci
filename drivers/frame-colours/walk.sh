@@ -31,6 +31,6 @@ step "Save the bars"
 save 12-save /tmp/bars-film.mp4
 step "A moving video in a story"
 story; add /tmp/send/moving.mp4; check "the video plays" plays; pic 20-moving
-rest story-editor 1; rest story-editor 2; check "the video still plays" plays
+sleep 10; check "the video still plays" plays
 step "Save the moving video"
 save 21-save /tmp/moving-film.mp4; pic 22-end
