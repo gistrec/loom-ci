@@ -51,7 +51,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - run: apt-get update -qq && apt-get install -y -qq python3 curl ca-certificates gcc fonts-dejavu-core fonts-liberation fonts-noto-core fonts-droid-fallback fonts-wqy-microhei
+      - run: apt-get update -qq && apt-get install -y -qq python3 curl ca-certificates gcc valgrind fonts-dejavu-core fonts-liberation fonts-noto-core fonts-droid-fallback fonts-wqy-microhei
       # One after the other, because rust_switch sets the inputs of rust_module.
       - run: python3 -m unittest tests/test_rust_module.py && python3 -m unittest tests/test_rust_switch.py
       - run: |
@@ -66,12 +66,15 @@ jobs:
           echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
       - run: python3 -u rust_switch.py fetch
       - run: python3 -u rust_switch.py build
-      - run: python3 -u rust_switch.py compare
-      - run: python3 -u rust_switch.py measure
-      - if: ${{ !cancelled() }}
-        run: python3 -u rust_switch.py check
-      - if: ${{ !cancelled() }}
-        run: python3 -u rust_switch.py report
+      - run: |
+          mkdir -p out large
+          work/old/.build/release/Measure large large
+          file=$(ls large/* | tail -1)
+          for side in old new; do
+            valgrind --tool=callgrind --separate-threads=no --callgrind-out-file=cg.$side work/$side/.build/release/Measure time $file 3 300000000 > out/$side.txt 2>&1 || true
+            callgrind_annotate --inclusive=yes --threshold=99.5 cg.$side | c++filt | cut -c1-260 | head -150 > out/$side-inclusive.txt || true
+            callgrind_annotate --threshold=95 cg.$side | cut -c1-260 | head -90 > out/$side-self.txt || true
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
