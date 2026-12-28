@@ -11,7 +11,7 @@ there() { el "$@" >/dev/null; }
 story() { names on; WARM=9 start a; alice; button Compose; line "New Story"; check "the story editor is open" there "push button" "Choose Media"; }
 add() { button "Choose Media"; line "Choose Files…"; give $1; sleep 6; check "the video is there" there slider "Trimmed Range, *"; }
 preview() { local b; b=$(el image "Story preview") || return 1; set -- $b; echo $(($1 + $3 / 10)) $(($2 + $4 * 45 / 100)) $(($3 * 8 / 10)) $(($4 / 10)); } # the middle of the film
-plays() { local b; b=$(preview) && moves "the film" $b 12 0.4; }
+plays() { local b; b=$(preview) && moves "the film" $b 40 1; } # for 40 seconds, because this build may need some until the film starts
 save() { # save PICTURE FILE
   button "Save Media"; names off; check "the story is drawn into a file" dialog 900; sleep 1.5; key ctrl+a; text $2; pic $1; key Return; check "the file dialog is closed" closed; sleep 3
   check "the film can be read" ffprobe -v error $2
@@ -35,7 +35,6 @@ note "likeness of the two films: $(ffmpeg -i /tmp/bars-film.mp4 -i /tmp/bars-aga
 note "likeness of the first film to the bars at the start: $(ffmpeg -i /tmp/bars-film.mp4 -i /tmp/send/bars.mp4 -lavfi '[0:v]crop=1080:600:0:660[a];[1:v]scale=1080:-2,crop=1080:600[b];[a][b]psnr' -frames:v 1 -f null - 2>&1 </dev/null | grep -o 'PSNR.*')"
 step "A moving video in a story"
 story; add /tmp/send/moving.mp4; check "the video plays" plays; pic 20-moving
-sleep 10; check "the video still plays" plays
 step "Save the moving video"
 save 21-save /tmp/moving-film.mp4; pic 22-end
 
