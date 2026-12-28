@@ -140,6 +140,12 @@ grep -l NautilusPreviewer /usr/share/dbus-1/services/*
 step "The files of the chat"
 tap "push button" "Saved Messages, waiting*"; sleep 2.5; pic profile; tree profile
 for tab in "radio button" "push button" "page tab"; do if b=$(el "$tab" "Files*"); then note "tab as $tab"; click $(mid $b); sleep 2; pic files; tree files; break; fi; done
-for row in "push button" "list item" panel; do if b=$(el "$row" "Quarterly Report*"); then note "row as $row"; click $(mid $b); sleep 9; opened opened; break; fi; done
+tap "push button" "Quarterly Report.pdf, *"; sleep 3; tree fetched
+step "Open the report with a second click"
+touch /tmp/before-open; tap "push button" "Quarterly Report.pdf, *"; sleep 10; opened second-click; find / -xdev -newer /tmp/before-open \( -name '*.png' -o -name '*.pdf' \) -not -path '/proc/*' 2>/dev/null | head; key Escape
+step "The menu of the row"
+b=$(el "push button" "Quarterly Report.pdf, *") && { rclick $(mid $b); sleep 1.5; pic row-menu; tree row-menu; key Escape; }
+step "The previewer by itself"
+gdbus call --session --timeout 20 --dest org.gnome.NautilusPreviewer --object-path /org/gnome/NautilusPreviewer --method org.gnome.NautilusPreviewer2.ShowFile file:///tmp/fix/photo.png '' false 2>&1; sleep 6; opened previewer; tail -5 /tmp/dbus*.log 2>/dev/null; key Escape
 step "Start again: the previews are still there"
 stop; WARM=9 start a; tap "push button" "Alice Cooper, *"; sleep 2; for file in report scan chinese; do check "$file.pdf is in the chat" el panel "$file.pdf, *"; done; pic again; tree again
