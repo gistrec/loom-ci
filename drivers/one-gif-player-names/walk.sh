@@ -143,9 +143,97 @@ panel; click $TE; sleep 1; press $TG; film 19-flight-early 432 30 708 740 4 pres
 step "Open the GIFs of the profile"
 tap "push button" "Alice Cooper, waiting*"; sleep 2; pic 21-profile; echo "##### profile"; names tree; echo "#####"; tap "radio button" "GIFs|GIF*"; sleep 3; pic 22-profile-gifs; echo "##### profile GIFs"; names tree; echo "#####";  check "GIF 1 of the grid plays" moves "GIF 1 of the grid" 456 164 84 84; check "GIF 2 of the grid plays" moves "GIF 2 of the grid" 550 164 84 84
 
+# The docked panel, in a window that is wide enough for it. Nothing in the app changes its width while its GIFs are loaded, so the debug app gets its document with one more button, which makes the panel 40 points narrower.
+# See docs/loom/tools/live-reload.md. The document is the app's own, only the lines with `narrow` are new.
+narrow() { # narrow true|false : the document, which begins narrow or not
+  export TG_LOOM_SOURCE_ROOT=/tmp/checkout; local folder=$TG_LOOM_SOURCE_ROOT/packages/EntertainmentUI/Sources/EntertainmentUI/Loom; mkdir -p $folder
+  { echo "import chats"; echo; echo "state narrow = $1"; cat <<'L'
+
+requires account
+meta background = "clear"
+meta acceptsFocus = false
+
+state macOS26 = true
+state canSendMessages = nil from chats.canSend()
+state canShow = false
+state mounted = false
+state disappearing = nil
+
+on checkAvailability(chatEligible) {
+    canShow = chatEligible && canSendMessages == true
+}
+
+on paneWillAppear(animated) {
+    emit("prepare")
+    mounted = true
+    disappearing = nil
+}
+
+on paneMounted(animated) {
+    if mounted { emit("willAppear", animated) }
+}
+
+on paneDidAppear(animated) {
+    if mounted { emit("didAppear", animated) }
+}
+
+on paneWillDisappear(animated) {
+    if mounted {
+        disappearing = animated
+        emit("willDisappear", animated)
+    }
+}
+
+func detachPicker(animated) {
+    mounted = false
+    disappearing = nil
+    emit("didDisappear", animated)
+}
+
+on paneDidDisappear(animated) {
+    if mounted { detachPicker(animated) }
+}
+
+on pickerWillFloat() {
+    if mounted {
+        if disappearing == nil { emit("willDisappear", false) }
+        detachPicker(disappearing ?? false)
+    }
+}
+
+VStack(spacing: 0) {
+    Rect().fill("accent").frame(width: 60, height: 14).accessibility("Narrow", role: "button").id("narrow").onTap { narrow = !narrow }
+    ZStack {
+        PickerGlassPanel(kind: "sidebar", legacy: !macOS26) {
+            if mounted {
+                Media("entertainment:picker").fillWidth().fillHeight().id("picker")
+            }
+        }.fillWidth().fillHeight()
+    }.fillWidth().fillHeight().padding(trailing: narrow ? 40 : 0)
+}.fillWidth().fillHeight()
+L
+  } > $folder/entertainment.sidebar.loom; }
+docked() { # docked ROOT : the app in the wide window, with the GIF tab of the docked panel open
+  SIZE=1400x740 WARM=9 start $1; tap "push button" "Lab Channel, *"; tap "push button" "Alice Cooper, the album*"; sleep 1; el "radio button" GIFs >/dev/null || tap "push button" "$BUTTON"; sleep 1.5; tap "radio button" GIFs; sleep 3; at 640 600; cells; }
+wide() { check "GIF $1 is $2 points wide" [ "$(echo $3 | cut -d' ' -f3)" = "$2" ]; } # wide NUMBER WIDTH "X Y W H"
+rested() { other; sleep 8; check "Telegram has no focus" unfocused; check "GIF 1 rests" still "GIF 1" $A; check "GIF 2 rests" still "GIF 2" $B; crop $A /tmp/$1-1.png; crop $B /tmp/$1-2.png; }
+alike() { local n; n=$(compare -metric AE -fuzz 2% /tmp/narrowed-$1.png /tmp/drawn-$1.png null: 2>&1); note "GIF $1: ${n%% *} pixels differ from the picture that is drawn at this width at once"; [ "${n%% *}" = 0 ]; }
+step "Dock the panel in a wide window and open its GIF tab: both GIFs play"
+stop; display 1600x860; names on; narrow false; docked a; pic 26-docked
+wide 1 114 "$A"; wide 2 114 "$B"; check "GIF 1 plays" moves "GIF 1" $A; check "GIF 2 plays" moves "GIF 2" $B
+step "Make the panel narrower while the GIFs play: they play on in narrower cells"
+tap "push button" Narrow; at 640 600; sleep 1; cells; pic 27-docked-narrower
+wide 1 100 "$A"; wide 2 100 "$B"; check "GIF 1 plays" moves "GIF 1" $A; check "GIF 2 plays" moves "GIF 2" $B
+step "Then give another window the focus for eight seconds: the GIFs rest"
+rested narrowed; pic 28-docked-narrower-rests; zoom 29-resting-cells ${A% * *} 230 98
+step "Start again with a panel that is narrow from the beginning: the GIFs rest with the same picture"
+stop; narrow true; docked a; wide 1 100 "$A"; wide 2 100 "$B"; rested drawn; zoom 30-resting-cells-drawn-anew ${A% * *} 230 98
+check "GIF 1 shows the same picture as after the change of width" alike 1; check "GIF 2 shows the same picture as after the change of width" alike 2
+
 # Processor time at rest, in the group Message Lab: Alice's chat has animations of its own that would hide a difference.
 away() { w=$(win); xdotool windowminimize $w; rest minimised $round; xdotool windowactivate --sync $w; sleep 2; }
 step "Open the group Message Lab in a new account and wait until it is quiet"
+stop; unset TG_LOOM_SOURCE_ROOT; display 1280x800
 export TG_OFFLINE_SEED_MESSAGES=1; WARM=28 start c; WARM=20 start c; spot LAB "push button" "Message Lab, *"; click $LAB; sleep 2; button; click $BTN; sleep 1.5; spot TG "radio button" GIFs; click $TG; sleep 3; cells; stop
 # Accessibility costs processor time of its own: the app that is measured starts without it, and is clicked where the elements were found.
 names off; WARM=20 start c; click $LAB; sleep 10; pic 23-quiet-chat
