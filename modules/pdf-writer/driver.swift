@@ -5,13 +5,29 @@ extension FontBytes {
     func text(_ range: Range<Int>) -> String { String(decoding: bytes[range], as: UTF8.self) }
 }
 
-struct PlatformRegularFiles { var fonts: [[UInt8]] }
+struct PlatformRegularFiles { var fonts: [[UInt8]], areSlanted: [Bool] }
+
+// How Foundation composes letters is an input: the caller of the crate asks it, and its answer isn't the same on every system. nil asks it here.
+var compositions: [[UInt8]: String]?
+
+extension String {
+    var precomposedStringWithCanonicalMapping: String {
+        guard let compositions else { return Substring(self).precomposedStringWithCanonicalMapping }
+        return compositions[Array(utf8)] ?? self
+    }
+}
 
 enum InstalledFonts {
     static func faces(_ path: String, files: PlatformRegularFiles) -> [OpenTypeFace] {
         guard let index = Int(path), files.fonts.indices.contains(index) else { return [] }
         let font = files.fonts[index]
-        return OpenTypeFace.faces { offset, count in offset >= 0 && count >= 0 && offset <= font.count - count ? Array(font[offset ..< offset + count]) : nil }
+        let faces = OpenTypeFace.faces { offset, count in offset >= 0 && count >= 0 && offset <= font.count - count ? Array(font[offset ..< offset + count]) : nil }
+        // Whether the style name of a font means a slanted one stays with the caller too.
+        return faces.map { face in
+            var face = face
+            face.isSlanted = files.areSlanted[index]
+            return face
+        }
     }
 }
 
@@ -70,14 +86,29 @@ struct Document {
     var pages = 1024, bytes = 32 << 20
     var others = 0
     var fonts: [[UInt8]] = []
+    var areSlanted: [Bool] = []
     var runs: [Run] = []
     var text = ""
+    var asksFoundation = false
+    var composed: [String: String] = [:]
+
+    private var pairs: [[UInt8]] {
+        var known = Set<[UInt8]>(), pairs: [[UInt8]] = []
+        for character in text where !character.isASCII {
+            let letter = String(character)
+            guard known.insert(Array(letter.utf8)).inserted else { continue }
+            let form = Array((composed[letter] ?? Substring(letter).precomposedStringWithCanonicalMapping).utf8)
+            if form != Array(letter.utf8) { pairs += [Array(letter.utf8), form] }
+        }
+        return pairs
+    }
 
     func input(_ name: String) -> Input {
-        var numbers = [stores ? 1 : 0, width, height, margin, pages, bytes, others, fonts.count]
-        numbers += fonts.map(\.count)
+        let pairs = self.pairs
+        var numbers = [stores ? 1 : 0, width, height, margin, pages, bytes, others, fonts.count, asksFoundation ? 1 : 0, pairs.count]
+        numbers += fonts.map(\.count) + fonts.indices.map { areSlanted.indices.contains($0) && areSlanted[$0] ? 1 : 0 } + pairs.map(\.count)
         numbers += runs.isEmpty ? Run(units: text.utf16.count).values : runs.flatMap(\.values)
-        return Input(name, numbers, fonts.flatMap { $0 } + Array(text.utf8))
+        return Input(name, numbers, (fonts + pairs).flatMap { $0 } + Array(text.utf8))
     }
 }
 
@@ -148,30 +179,10 @@ let neighbours = ["", " ", "-", "a", "7", "\n", "\r", "\r\n", "\t", "\u{0}", "\u
 let styleWords = ["Italic", "Italic", "Oblique", "Bold Italic", "italic", "Ital\u{301}ic", "Itali", "ObliqueItalic", "Regular"]
 let fontNames = ["Test", "Test", "", "A\u{301}b-c", "\u{600}Bold", "漢é", "a\r\n\u{200D}9_\u{FF21}"]
 
-func staysClear(_ text: String) -> Bool {
-    let units = Array(text.utf16)
-    guard hasOneAnswer(text + "Italic" + text) else { return false }
-    for place in units.indices {
-        for shift in [0, 8] as [UInt16] {
-            let mask: UInt16 = 255 << shift, byte = (units[place] & mask) >> shift
-            for value in [0, 1, 127, 128, 255, byte ^ 1, byte ^ 128] as [UInt16] {
-                var changed = units
-                changed[place] = (units[place] & ~mask) | (value << shift)
-                let near = String(decoding: changed, as: UTF16.self)
-                if !hasOneAnswer(near + "Italic" + near) { return false }
-            }
-        }
-    }
-    return true
+func neighbour(_ random: inout Random) -> String {
+    guard random.below(2) == 0 else { return random.of(neighbours) }
+    return Unicode.Scalar(UInt32(random.below(random.of([0x800, 0x3400, 0x1_2000, 0x1_2000, 0x2_0000, 0xE_0200])))).map { String(Character($0)) } ?? "x"
 }
-
-let clearNeighbours = neighbours.filter(staysClear)
-let clearLetters: [String] = {
-    let codes = Array(0 ..< UInt32(0x3400)) + Array(stride(from: UInt32(0x3400), to: 0xFFFF, by: 16))
-    return codes.compactMap { code in Unicode.Scalar(code).map { String($0) } }.filter(staysClear)
-}()
-
-func neighbour(_ random: inout Random) -> String { random.below(2) == 0 ? random.of(clearNeighbours) : random.of(clearLetters) }
 
 func composite(_ random: inout Random) -> String {
     let first = random.below(3) == 0 ? Unicode.Scalar(UInt32(random.of([0xC0, 0x370, 0x1E00, 0xAC00, 0xAC00]) + random.below(200)))! : random.of(["가", "가", "\u{AC1C}", "\u{1100}", "a", "o", "я", "\u{3B1}", "\u{1E61}", "\u{304B}", "\u{F900}"] as [Unicode.Scalar])
@@ -179,8 +190,8 @@ func composite(_ random: inout Random) -> String {
     for _ in 0 ... random.below(3) {
         let mark: Int
         switch random.below(5) {
-        case 0: mark = 0x11A8 + random.below(5)
-        case 1: mark = 0x1161 + random.below(3)
+        case 0: mark = random.of([0x11A7, 0x11A8, 0x11A9, 0x11AA, 0x11AB, 0x11C2, 0x11C3])
+        case 1: mark = random.of([0x1161, 0x1162, 0x1163, 0x1175, 0x1176])
         case 2: mark = random.of([0x345, 0x3099, 0x309A, 0x20D0, 0x1AB0, 0x1DC0, 0x200D, 0xFE0F])
         default: mark = 0x300 + random.below(0x70)
         }
@@ -189,27 +200,10 @@ func composite(_ random: inout Random) -> String {
     return String(text)
 }
 
-func hasOneAnswer(_ name: String) -> Bool {
-    let scalars = Array(name.unicodeScalars)
-    func areJoined(_ left: Unicode.Scalar, _ right: Unicode.Scalar) -> Bool { String(String.UnicodeScalarView([left, right])).count == 1 }
-    for word in ["Italic", "Oblique"].map({ Array($0.unicodeScalars) }) {
-        for start in scalars.indices where scalars[start...].starts(with: word) {
-            if start > 0, areJoined(scalars[start - 1], word[0]) { return false }
-            let end = start + word.count
-            guard end < scalars.count, areJoined(word[word.count - 1], scalars[end]) else { continue }
-            let next = scalars[end].properties
-            if !next.isGraphemeExtend && !next.isEmojiModifier || (next.age?.major ?? 99) > 14 { return false }
-        }
-    }
-    return true
-}
-
 func styleName(_ random: inout Random) -> String {
-    while true {
-        var name = neighbour(&random) + random.of(styleWords) + neighbour(&random)
-        if random.below(4) == 0 { name += random.of(styleWords) + neighbour(&random) }
-        if hasOneAnswer(name) { return name }
-    }
+    var name = neighbour(&random) + random.of(styleWords) + neighbour(&random)
+    if random.below(4) == 0 { name += random.of(styleWords) + neighbour(&random) }
+    return name
 }
 
 func distinct(_ text: String) -> String {
@@ -239,19 +233,27 @@ func prose(_ count: Int, _ random: inout Random, _ alphabets: [[Character]]) -> 
 enum Driver: Module {
     struct Prepared {
         let text: NSAttributedString, layout: PlatformPDFLayout, fonts: Fonts, files: PlatformRegularFiles, stores: Bool
+        let compositions: [[UInt8]: String]?
     }
 
     static func prepare(_ input: Input) -> Prepared {
         let numbers = input.numbers, count = numbers[7], bytes = [UInt8](input.bytes)
-        var at = 0, fonts: [[UInt8]] = []
-        for size in numbers[8 ..< 8 + count] {
-            let end = min(bytes.count, at + size)
-            fonts.append(Array(bytes[at ..< end]))
-            at = end
+        var at = 0, place = 10
+        func parts(_ count: Int) -> [[UInt8]] {
+            defer { place += count }
+            return numbers[place ..< place + count].map { size in
+                defer { at = min(bytes.count, at + size) }
+                return Array(bytes[at ..< min(bytes.count, at + size)])
+            }
         }
+        let fonts = parts(count), areSlanted = numbers[place ..< place + count].map { $0 == 1 }
+        place += count
+        let pairs = parts(numbers[9]).map { String(decoding: $0, as: UTF8.self) }
+        var compositions: [[UInt8]: String] = [:]
+        for index in stride(from: 0, to: pairs.count, by: 2) where compositions[Array(pairs[index].utf8)] == nil { compositions[Array(pairs[index].utf8)] = pairs[index + 1] }
         let text = String(decoding: bytes[at...], as: UTF8.self), length = text.utf16.count
         let result = NSMutableAttributedString(string: text)
-        var start = 0, index = 0, place = 8 + count
+        var start = 0, index = 0
         while start < length {
             let run = Run(numbers[place ..< place + Run.fields]), isLast = place + Run.fields * 2 > numbers.count
             let units = isLast ? length - start : min(run.units, length - start)
@@ -263,11 +265,12 @@ enum Driver: Module {
         }
         func hundredths(_ index: Int) -> CGFloat { CGFloat(numbers[index]) / 100 }
         let layout = PlatformPDFLayout(page: CGSize(width: hundredths(1), height: hundredths(2)), margin: hundredths(3), maximumPages: numbers[4], maximumBytes: numbers[5])
-        return Prepared(text: result, layout: layout, fonts: Fonts(others: numbers[6]), files: PlatformRegularFiles(fonts: fonts), stores: numbers[0] == 1)
+        return Prepared(text: result, layout: layout, fonts: Fonts(others: numbers[6]), files: PlatformRegularFiles(fonts: fonts, areSlanted: areSlanted), stores: numbers[0] == 1, compositions: numbers[8] == 1 ? nil : compositions)
     }
 
     static func run(_ value: Prepared) throws -> Data? {
-        PortablePDF.document(of: value.text, layout: value.layout, fonts: value.fonts, files: value.files, stores: value.stores)
+        compositions = value.compositions
+        return PortablePDF.document(of: value.text, layout: value.layout, fonts: value.fonts, files: value.files, stores: value.stores)
     }
 
     static func digest(_ output: Data, _ digest: inout Digest) { digest.add(output) }
@@ -287,7 +290,9 @@ enum Driver: Module {
             font.embedding = random.of([0, 0, 0, 0, 4, 8, 2])
             font.name = random.of(fontNames)
             if random.below(3) > 0 { font.style = styleName(&random) }
+            font.isStyleBytes = random.below(4) == 0
             document.fonts.append(font.bytes())
+            document.areSlanted.append(random.below(4) == 0)
         }
         document.others = random.below(4)
         if random.below(2) == 0 { (document.width, document.height) = (7300 + random.below(50000), 9000 + random.below(70000)) }
@@ -356,25 +361,43 @@ enum Driver: Module {
                 put(.damaged, parts.input("byte"))
             }
         }
-        func style(_ style: String, name: String = "Test", isBytes: Bool = false, flags: Int = 1) {
-            guard hasOneAnswer(style) else { return }
-            var value = document("a", "a"), run = Run(units: 1), font = TestFont(characters: "a")
-            (font.name, font.style, font.isStyleBytes, run.flags) = (name, style, isBytes, flags)
-            (value.fonts, value.runs) = ([font.bytes()], [run])
-            put(.extreme, value.input("style name"))
-        }
-        for before in neighbours {
-            for after in neighbours { style(before + "Italic" + after) }
-            for word in ["Oblique", "Bold Italic"] {
-                style(before + word)
-                style(word + before)
+        // Foundation of Linux and of the Mac disagree on some of these names, so nobody may read them here: only the word of the caller counts.
+        func style(_ style: String, name: String = "Test", isBytes: Bool = false) {
+            for isSlanted in [false, true] {
+                var value = document("a", "a"), run = Run(units: 1), font = TestFont(characters: "a")
+                (font.name, font.style, font.isStyleBytes, run.flags) = (name, style, isBytes, 1)
+                (value.fonts, value.runs, value.areSlanted) = ([font.bytes()], [run], [isSlanted])
+                put(.extreme, value.input(isSlanted ? "style name, slanted" : "style name, not slanted"))
             }
-            style("Italic\u{301}" + before + "Italic")
-            style(before + "Italic", isBytes: true)
-            style(before + "Italic", flags: 0)
+        }
+        for near in neighbours {
+            for word in ["Italic", "Oblique", "Bold Italic"] {
+                style(near + word)
+                style(word + near)
+            }
+            style(near + "Italic", isBytes: true)
         }
         for name in fontNames { style("Regular", name: name) }
         for word in styleWords { style(word) }
+        // The letters that Foundation composes in its own way on every system, and the new ones that it composes only on some.
+        for (kind, text, form) in [
+            ("a syllable and a last letter", "\u{AC00}\u{11A8}", "\u{AC00}\u{11A8}"), ("a closed syllable and a last letter", "\u{AC01}\u{11A8}", "\u{AC01}\u{11A8}"),
+            ("a syllable and U+11A7", "\u{AC00}\u{11A7}", "\u{AC00}\u{11A7}"), ("two letters and U+11A7", "\u{1100}\u{1161}\u{11A7}", "\u{AC00}"),
+            ("two letters and U+11A7 twice", "\u{1100}\u{1161}\u{11A7}\u{11A7}", "\u{AC00}\u{11A7}"), ("two letters, U+11A7 and a last letter", "\u{1100}\u{1161}\u{11A7}\u{11A8}", "\u{AC00}\u{11A8}"),
+            ("two letters, U+11A7 and marks", "\u{1100}\u{1161}\u{11A7}\u{301}\u{327}", "\u{AC00}\u{327}\u{301}"), ("one letter and U+11A7", "\u{1100}\u{11A7}", "\u{1100}\u{11A7}"),
+            ("another letter and U+11A7", "a\u{11A7}", "a\u{11A7}"), ("U+1176", "\u{1100}\u{1176}", "\u{AE4C}"), ("U+11C3", "\u{1100}\u{1161}\u{11C3}", "\u{AC1C}"),
+            ("U+1113", "\u{1113}\u{1161}", "\u{D7A4}"), ("marks out of order", "\u{AC00}\u{11A8}\u{367}\u{32B}", "\u{AC00}\u{11A8}\u{32B}\u{367}"),
+            ("U+105C9 apart", "\u{105D2}\u{307}", "\u{105D2}\u{307}"), ("U+105C9 joined", "\u{105D2}\u{307}", "\u{105C9}"),
+            ("U+105E4 apart", "\u{105DA}\u{307}", "\u{105DA}\u{307}"), ("U+105E4 joined", "\u{105DA}\u{307}", "\u{105E4}"),
+            ("U+16D68 apart", "\u{16D67}\u{16D67}", "\u{16D67}\u{16D67}"), ("U+16D68 joined", "\u{16D67}\u{16D67}", "\u{16D68}"),
+            ("U+16121 apart", "\u{1611E}\u{1611E}", "\u{1611E}\u{1611E}"), ("U+16121 joined", "\u{1611E}\u{1611E}", "\u{16121}"),
+        ] {
+            for characters in [distinct(text + form), distinct("a" + text), distinct("a" + form)] {
+                var value = document(text + "\n" + text, characters)
+                value.composed[text] = form
+                put(.extreme, value.input("composed: " + kind))
+            }
+        }
         for size in [1, 100, 99_999, 100_000, 100_001] {
             var value = document("ab\nba", "ab"), run = Run(units: 5)
             (run.size, run.flags) = (size, 7)
@@ -390,6 +413,7 @@ enum Driver: Module {
         for count in [1_000, 20_000, 100_000, 400_000] {
             var random = Random(4493)
             var plain = Document()
+            plain.asksFoundation = true
             (plain.fonts, plain.others) = ([fonts[0]], 1)
             plain.text = prose(count, &random, [latin, latin, latin, cyrillic])
             var styled = plain
@@ -417,11 +441,11 @@ enum Driver: Module {
             }
         }
         var random = Random(7), marked = Document()
-        (marked.fonts, marked.others, marked.stores) = ([fonts[0]], 1, false)
+        (marked.fonts, marked.others, marked.stores, marked.asksFoundation) = ([fonts[0]], 1, false, true)
         marked.text = prose(100_000, &random, [latin, marks + latin])
         put(marked.input("100,000 letters, plain, some with marks"))
         var missing = Document()
-        (missing.fonts, missing.others, missing.stores) = ([fonts[0]], 1, false)
+        (missing.fonts, missing.others, missing.stores, missing.asksFoundation) = ([fonts[0]], 1, false, true)
         missing.text = prose(20_000, &random, [latin, latin, latin, cyrillic])
         missing.runs = (0 ..< missing.text.utf16.count).map { index in
             var run = Run(units: 1)

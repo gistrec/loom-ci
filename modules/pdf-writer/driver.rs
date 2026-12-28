@@ -1,6 +1,7 @@
 use crate::{Digest, Input, Module};
 use std::borrow::Cow;
-use telegram_pdf_writer::{Alignment, Host, Layout, Run, Style, document};
+use std::collections::HashMap;
+use telegram_pdf_writer::{Alignment, FontFile, Host, Layout, Run, Style, document};
 
 pub struct Driver;
 
@@ -8,7 +9,8 @@ pub struct Prepared {
     text: String,
     runs: Vec<Run>,
     layout: Layout,
-    fonts: Vec<Vec<u8>>,
+    fonts: Vec<(Vec<u8>, bool)>,
+    compositions: HashMap<String, String>,
     others: i64,
     stores: bool,
 }
@@ -29,8 +31,12 @@ impl<'a> Host<'a> for Files<'a> {
         (others > 0 && value % 7 != 6).then(|| (value % 3) as usize % others as usize)
     }
 
-    fn bytes_of(&mut self, file: usize) -> Option<(&'a [u8], usize)> {
-        self.0.fonts.get(file).map(|font| (&font[..], 0))
+    fn open(&mut self, file: usize) -> Option<FontFile<'a>> {
+        self.0.fonts.get(file).map(|(bytes, is_slanted)| FontFile { bytes, face: 0, is_slanted: *is_slanted })
+    }
+
+    fn composed(&mut self, letter: &str) -> String {
+        self.0.compositions.get(letter).map_or(letter, String::as_str).to_owned()
     }
 
     fn compressed(&mut self, bytes: &[u8]) -> Vec<u8> {
@@ -49,18 +55,32 @@ impl Module for Driver {
     fn prepare(input: Input) -> Prepared {
         let (numbers, mut rest) = (&input.numbers, &input.bytes[..]);
         let count = numbers[7] as usize;
-        let mut fonts = Vec::new();
-        for &size in &numbers[8..8 + count] {
-            let (font, next) = rest.split_at(rest.len().min(size as usize));
-            fonts.push(font.to_vec());
-            rest = next;
+        let mut place = 10;
+        let mut parts = |count: usize, skipped: usize| {
+            let sizes = &numbers[place..place + count];
+            place += count + skipped;
+            let mut found = Vec::with_capacity(count);
+            for &size in sizes {
+                let (part, next) = rest.split_at(rest.len().min(size as usize));
+                found.push(part);
+                rest = next;
+            }
+            found
+        };
+        let fonts = parts(count, count).into_iter().zip(&numbers[10 + count..]);
+        let fonts = fonts.map(|(font, &slanted)| (font.to_vec(), slanted == 1)).collect();
+        let pairs = parts(numbers[9] as usize, 0);
+        let mut compositions = HashMap::new();
+        for pair in pairs.chunks_exact(2) {
+            let [letter, form] = [pair[0], pair[1]].map(|part| String::from_utf8_lossy(part).into_owned());
+            compositions.entry(letter).or_insert(form);
         }
         let text = match String::from_utf8_lossy(rest) {
             Cow::Borrowed(text) => text.to_owned(),
             Cow::Owned(text) => text,
         };
         let length = text.encode_utf16().count();
-        let (mut start, mut place, mut runs) = (0, 8 + count, Vec::new());
+        let (mut start, mut runs) = (0, Vec::new());
         while start < length {
             let values = &numbers[place..place + 9];
             let is_last = place + 18 > numbers.len();
@@ -94,7 +114,7 @@ impl Module for Driver {
             maximum_pages: numbers[4] as usize,
             maximum_bytes: numbers[5] as usize,
         };
-        Prepared { text, runs, layout, fonts, others: numbers[6], stores: numbers[0] == 1 }
+        Prepared { text, runs, layout, fonts, compositions, others: numbers[6], stores: numbers[0] == 1 }
     }
 
     fn run(input: &Prepared) -> Result<Option<Vec<u8>>, String> {

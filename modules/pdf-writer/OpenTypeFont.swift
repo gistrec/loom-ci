@@ -7,6 +7,7 @@ public struct OpenTypeFace {
     private static let maximumTableBytes = 1 << 22, maximumFaces = 64, maximumTables = 256, maximumNameBytes = 1 << 14, maximumReadBytes = 1 << 24
     private let read: Reader
     private let tables: [String: (offset: Int, count: Int)]
+    public var isSlanted: Bool?
 
     public static func faces(_ read: @escaping Reader) -> [OpenTypeFace] {
         guard let start = read(0, 12).map(FontBytes.init) else { return [] }
@@ -55,7 +56,7 @@ public struct OpenTypeFace {
             return (id, encoding == 0x1_0000 ? file.text(text) : String(decoding: stride(from: text.lowerBound, to: text.upperBound - 1, by: 2).map { UInt16(file.bytes[$0]) << 8 | UInt16(file.bytes[$0 + 1]) }, as: UTF16.self))
         }
         func texts(_ id: Int) -> [String] { names.filter { $0.id == id }.map(\.text) }
-        return (texts(1), texts(2), texts(6))
+        return (texts(1), isSlanted.map { $0 ? ["Italic"] : [] } ?? texts(2), texts(6))
     }
 }
 
