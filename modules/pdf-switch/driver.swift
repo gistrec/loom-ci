@@ -194,7 +194,7 @@ enum Driver: Module {
             file = plain(content, resources: fonts, page: random.of(["", "/Rotate 90", "/Rotate 180", "/Group<<>>", "/UserUnit 2", "/CropBox[20 30 400 500]"]))
         }
         // Most damage has to hit the inside of the file, the harness mostly hits its head.
-        for _ in 0 ..< random.below(3) * random.below(4) { file[random.below(file.count)] = random.of([0, 32, 40, 47, 57, 60, 62, 91, 255, UInt8(random.below(256))]) }
+        for _ in 0 ..< random.below(3) * random.below(4) where !file.isEmpty { file[random.below(file.count)] = random.of([0, 32, 40, 47, 57, 60, 62, 91, 255, UInt8(random.below(256))]) }
         let index = random.below(count), stop = random.below(5) == 0 ? 1 + random.below(6) : 0
         return random.below(3) == 0 ? text("random", file, index, stop: stop) : page("random", file, index, 1 + random.below(300), 1 + random.below(300), stop: stop)
     }
