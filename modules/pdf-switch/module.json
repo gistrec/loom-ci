@@ -1,0 +1,80 @@
+{
+  "crate": "pdf",
+  "targets": [
+    {
+      "name": "PathRaster",
+      "files": [
+        {
+          "path": "packages/PlatformServices/Sources/PathRaster"
+        }
+      ]
+    },
+    {
+      "name": "BoundedInflate",
+      "files": [
+        {
+          "path": "packages/BoundedInflate/Sources/BoundedInflate"
+        }
+      ]
+    },
+    {
+      "name": "PictureCompression",
+      "files": [
+        {
+          "path": "packages/BoundedInflate/Sources/PictureCompression"
+        }
+      ]
+    },
+    {
+      "name": "PlatformServices",
+      "files": [
+        {
+          "path": "packages/PlatformServices/Sources/PlatformServices/OpenTypeFont.swift",
+          "keep": [
+            [
+              "^import Foundation",
+              "^public struct OpenTypeFont"
+            ]
+          ]
+        },
+        {
+          "path": "packages/PlatformServices/Sources/PlatformServices/OpenTypeOutlines.swift"
+        }
+      ]
+    },
+    {
+      "name": "Svg",
+      "files": [
+        {
+          "path": "packages/Svg/Sources/Svg/SvgFont.swift",
+          "keep": [
+            [
+              "^import Foundation",
+              "^struct SvgLetterLook"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "DocumentPDF",
+      "files": [
+        {
+          "path": "packages/DocumentXPC/Sources/DocumentPDF"
+        }
+      ]
+    },
+    {
+      "name": "Measure",
+      "files": [
+        {
+          "path": "packages/DocumentXPC/Sources/DocumentIcons/PortableSVG.swift",
+          "after": {
+            "old": "extension PortableFonts { static let ofPDF = fonts }",
+            "new": "extension PortableFonts { static let ofPDF = files }"
+          }
+        }
+      ]
+    }
+  ]
+}
