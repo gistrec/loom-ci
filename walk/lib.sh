@@ -37,24 +37,27 @@ start() { # start ROOT [args]
   touch /tmp/app.log; echo "=== start $root $*" >> /tmp/app.log
   (echo 0 > /app-cgroup/cgroup.procs; cd /tmp && exec setsid /app/Telegram/Telegram --root /tmp/roots/$root --sample ${SAMPLE:-/tmp/fix} --size ${SIZE:-1100x740} "$@" >>/tmp/app.log 2>&1) &
   OPENED=
-  for i in $(seq 60); do sleep 1; w=$(WAITING=1 win) && OPENED="$(pgrep -x Telegram.bin) $w" && break; done
+  for i in $(seq 60); do sleep 1; w=$(WAITING=1 win) && OPENED="$(pgrep -o -x Telegram.bin) $w" && break; done
   sleep ${WARM:-6}; place
 }
 win() { # the id of the main window, also of a minimised one. Its title is that of the open chat, so only the process says whose it is
-  # Not exactly one is an error, and so is another one than the app opened at its start. The reason goes to walk.txt, a caller reads only the id.
-  local pids w about class='"org\.telegram\.(loom\.)?desktop"' found= many=0
-  pids=$(pgrep -x Telegram.bin); pids=${pids//$'\n'/|}
-  [ -n "$pids" ] || { no_win "the app is not running"; return 1; }
+  # It is the one that the app opened at its start. The media viewer and others are named windows of their own beside it. The reason of an error goes to walk.txt, a caller reads only the id.
+  local pid w about class='"(telegram|org\.telegram\.(loom\.)?desktop)"' found= many=0
+  pid=$(pgrep -o -x Telegram.bin) # a helper has this name too until it runs its own program
+  [ -n "$pid" ] || { no_win "the app is not running"; return 1; }
   for w in $(xprop -root _NET_CLIENT_LIST | grep -oE '0x[0-9a-f]+'); do # pop-ups that the window manager leaves alone are not in this list
     about=$(xprop -id $w _NET_WM_PID WM_CLASS WM_TRANSIENT_FOR _NET_WM_WINDOW_TYPE WM_NAME 2>/dev/null) || continue
-    if grep -q '^_NET_WM_PID(' <<< "$about"; then grep -qE "^_NET_WM_PID\(CARDINAL\) = ($pids)$" <<< "$about" || continue
+    if grep -q '^_NET_WM_PID(' <<< "$about"; then grep -qE "^_NET_WM_PID\(CARDINAL\) = $pid$" <<< "$about" || continue
     else grep -qE "^WM_CLASS\(STRING\) = .*$class" <<< "$about" || continue; fi
     # A dialog has an owner or a type of its own, a viewer without a frame has no name at all.
     grep -qE '^WM_TRANSIENT_FOR\(|^_NET_WM_WINDOW_TYPE\(ATOM\) = .*_(DIALOG|UTILITY|NOTIFICATION|SPLASH|TOOLTIP|MENU|DND)|^WM_NAME: ' <<< "$about" && continue
     found="$found $((w))"; many=$((many + 1))
   done
+  if [[ ${OPENED:-} = "$pid "* ]]; then
+    [[ "$found " = *" ${OPENED#* } "* ]] || { no_win "the one that the app opened at its start, ${OPENED#* }, is gone:$found"; return 1; }
+    echo ${OPENED#* }; return
+  fi
   [ $many = 1 ] || { no_win "$many main windows instead of one:$found"; return 1; }
-  [[ ${OPENED:-} != "$pids "* || $OPENED = "$pids$found" ]] || { no_win "the window$found is not the one that the app opened at its start: ${OPENED#* }"; return 1; }
   echo $found; }
 no_win() { [ -n "${WAITING:-}" ] || say "  NO MAIN WINDOW: $1" >&2; }
 place() { local w; w=$(win) && xdotool windowactivate --sync $w windowmove $w ${X:-40} ${Y:-30}; sleep 0.3; }
