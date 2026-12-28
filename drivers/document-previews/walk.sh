@@ -56,7 +56,7 @@ away() { w=$(win); xdotool windowminimize $w; rest minimised $round; xdotool win
 step "Start the app with the sample account"
 WARM=28 begin a
 step "Paste a PDF that forbids printing into a chat"
-names on; WARM=9 start a; alice; offer /tmp/send/report.pdf; key ctrl+v; sleep 4; pic 01-pdf; near=02-pdf-near; check "the window names the file" preview report.pdf
+names on; WARM=9 start a; alice; check "the chat is open" el "push button" "Alice Cooper, waiting*"; offer /tmp/send/report.pdf; key ctrl+v; sleep 4; pic 01-pdf; near=02-pdf-near; check "the window names the file" preview report.pdf
 step "The page of the PDF is drawn"
 check "it has the blue and the red field" fields
 step "Paste an RTF with a line on the left, in the centre and on the right"
