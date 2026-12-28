@@ -7,7 +7,7 @@ HERE = Path(__file__).resolve().parent
 faults = []
 
 
-def window(pid=77, name='"Telegram"', wm_class='"org.telegram.desktop", "org.telegram.desktop"', owner=None, kind=None, state=""):
+def window(pid=77, name='"Telegram"', wm_class='"telegram", "telegram"', owner=None, kind=None, state=""):
     line = lambda title, value, form: f"{title}{form}{value}" if value is not None else f"{title}:  not found."
     return {"about": "\n".join((line("_NET_WM_PID", pid, "(CARDINAL) = "), line("WM_CLASS", wm_class, "(STRING) = "), line("WM_TRANSIENT_FOR", owner, "(WINDOW): window id # "),
                                 line("_NET_WM_WINDOW_TYPE", kind, "(ATOM) = "), line("WM_NAME", name, "(UTF8_STRING) = "))), "state": f"_NET_WM_STATE(ATOM) = {state}"}
@@ -21,7 +21,7 @@ def attempt(title, command, windows, code, out, says="", pids="77", active="", o
             cases.append(f"'-id {name} _NET_WM_STATE') echo {shlex.quote(about['state'])};;")
             cases.append(f"'-id {name} '*) " + (f"echo {shlex.quote(about['about'])};;" if about["about"] else "return 1;;"))
     script = f"""set -u; SIDE=test; . "$HERE/lib.sh"; eval "$(grep -v '^fixtures; display' "$HERE/steps.sh")"
-pgrep() {{ [ -n "{pids}" ] && printf '%s\\n' {pids}; }}
+pgrep() {{ [ -n "{pids}" ] && [ "$*" = "-o -x Telegram.bin" ] && echo {pids}; }}
 xprop() {{ case "$*" in {chr(10).join(cases)} *) echo "xprop $*" >&2; return 1;; esac; }}
 xdotool() {{ if [ "$1" = getactivewindow ]; then echo {active}; else echo "xdotool $*"; fi; }}
 sleep() {{ :; }}
@@ -48,6 +48,7 @@ attempt("another program is called Telegram", "win", [foreign, chat], 0, second)
 attempt("another program has the class but its own process", "win", [window(pid=5), chat], 0, second)
 attempt("a longer process id", "win", [window(pid=177), window(pid=770), chat], 0, str(0xa00003))
 attempt("no process id, the class counts", "win", [window(pid=None, wm_class='"xmessage", "Xmessage"'), window(pid=None, name='"Message Lab"')], 0, second)
+attempt("no process id, the class of a package", "win", [window(pid=None, wm_class='"org.telegram.desktop", "org.telegram.desktop"')], 0, first)
 attempt("no process id, the earlier class", "win", [window(pid=None, wm_class='"org.telegram.loom.desktop", "org.telegram.loom.desktop"')], 0, first)
 attempt("a dialog with an owner", "win", [chat, window(owner="0xa00001")], 0, first)
 attempt("a dialog by its type", "win", [window(kind="_NET_WM_WINDOW_TYPE_DIALOG"), chat], 0, second)
@@ -59,7 +60,11 @@ attempt("only windows of others", "win", [foreign], 1, "", "0 main windows")
 attempt("two main windows", "win", [main, chat], 1, "", f"2 main windows instead of one: {first} {second}")
 attempt("the app is not running", "win", [chat], 1, "", "not running", pids="")
 attempt("the window of the start", "win", [foreign, chat], 0, second, opened=f"77 {second}")
-attempt("the main window is gone, a chat window is left", "win", [chat], 1, "", f"not the one that the app opened at its start: {second}", opened=f"77 {second}")
+attempt("the main window is gone, a chat window is left", "win", [chat], 1, "", f"opened at its start, {second}, is gone: {first}", opened=f"77 {second}")
+attempt("the media viewer is open", "win", [chat, window(name='"Media Viewer"')], 0, first, opened=f"77 {first}")
+attempt("the media viewer is open and the main window is minimised", "hidden", [window(name='"Message Lab"', state="_NET_WM_STATE_HIDDEN"), window(name='"Media Viewer"')], 0, "", opened=f"77 {first}")
+attempt("the media viewer has the focus", "unfocused", [chat, window(name='"Media Viewer"')], 0, "", active=second, opened=f"77 {first}")
+attempt("an id that begins like the one of the start", "win", [chat], 1, "", "is gone", opened=f"77 {first[:-1]}")
 attempt("the app was started again", "win", [chat], 0, first, opened=f"76 {second}")
 attempt("nothing is said while the app starts", "WAITING=1 win", [], 1, "")
 attempt("place takes that window", "place", [foreign, chat], 0, f"xdotool windowactivate --sync {second} windowmove {second} 40 30")
