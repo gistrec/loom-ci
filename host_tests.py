@@ -14,6 +14,8 @@ REPO, UPSTREAM, BRANCH = "gistrec/telegram-macos", "TelegramMessenger/telegram-m
 HOST, PACKAGE = "packages/TelegramHost", "tools/package-app/test_package.py"
 CHANGED = f"{HOST}/test_build.py"
 SECONDS = 1200
+# Many of these tests read files of the submodules, or ask whether they are there. Without them they fail on every side and would hide what a change breaks.
+SUBMODULES = ("packages/Loom", "submodules/libprisma", "submodules/tlottie", "submodules/tinyasr")
 
 
 def cases(suite):
@@ -134,6 +136,7 @@ def main():
         git("worktree", "add", "--quiet", "--detach", str(root), commit, root=source)
         if side == "red":
             git("checkout", "--quiet", head, "--", CHANGED, root=root)
+        git("-c", "url.https://github.com/.insteadOf=git@github.com:", "submodule", "update", "--quiet", "--init", "--depth", "1", "--", *SUBMODULES, root=root)
         sides[side] = {}
         for file in [*sorted(f"{HOST}/{path.name}" for path in (root / HOST).glob("test_*.py")), PACKAGE]:
             result, reason = run_file(root, file, out / f"{side}-{pathlib.Path(file).stem}.log")
