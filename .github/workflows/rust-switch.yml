@@ -66,12 +66,15 @@ jobs:
           echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
       - run: python3 -u rust_switch.py fetch
       - run: python3 -u rust_switch.py build
-      - name: The time of every recorded input
-        if: always()
+      - name: Files of common tools
         run: |
-          mkdir -p out; work/old/.build/release/Measure make fixed.bin 0 1 fixed; work/old/.build/release/Measure make random.bin 6000 2 only
-          for set in fixed random; do for side in old new; do work/$side/.build/release/Measure answer $set.bin 0 > out/$set-$side.txt; done; done
-          python3 -c "import rust_module as c, json; json.dump(c.names_of(__import__('pathlib').Path('fixed.bin')), open('out/names.json', 'w'))"
+          mkdir -p out
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ghostscript qpdf mupdf-tools pdftk-java texlive-latex-base texlive-latex-recommended texlive-xetex texlive-luatex lmodern libreoffice-writer-nogui python3-cairo python3-pip > apt.log 2>&1 || tail -5 apt.log
+          pip3 install --break-system-packages -q pikepdf pymupdf pypdf cryptography pyhanko 2>&1 | tail -3
+          python3 made.py 2>&1 | tee out/made.txt; cp -r /tmp/made out/made
+          work/old/.build/release/Measure make fixed.bin 0 1 fixed
+          python3 -c "import rust_module as c, json, pathlib; json.dump(c.names_of(pathlib.Path('fixed.bin')), open('out/names.json', 'w'))"
+          for side in old new; do work/$side/.build/release/Measure answer fixed.bin 0 > out/fixed-$side.txt; done
       - if: ${{ !cancelled() }}
         run: python3 -u rust_switch.py check
       - if: ${{ !cancelled() }}

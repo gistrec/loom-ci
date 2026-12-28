@@ -134,6 +134,11 @@ enum Driver: Module {
     static let files = [("letter", letter, 1), ("report", report, 40), ("compact font", compact, 2), ("drawing", drawing, 1), ("scan", scan, 1), ("photo", photo, 1), ("fonts of the system", invoice, 1)]
 
     static func fixed(_ put: (Kind, Input) -> Void) {
+        for name in ((try? FileManager.default.contentsOfDirectory(atPath: "/tmp/made")) ?? []).sorted() {
+            guard let data = FileManager.default.contents(atPath: "/tmp/made/" + name) else { continue }
+            put(.ordinary, page("MADE \(name)", [UInt8](data), 0, 595, 842))
+            put(.ordinary, text("MADE \(name)", [UInt8](data)))
+        }
         for (name, file, count) in files {
             for index in Set([0, count / 2, count - 1]).sorted() {
                 for (width, height) in [(226, 320), (595, 842)] { put(.ordinary, page(name, file, index, width, height)) }
