@@ -44,6 +44,16 @@ def named(role, names, found):
 if sys.argv[1] == "tree":
     for e in elements(): print(" ", e[0], repr(e[1][:70]), *e[2:])
     sys.exit()
+if sys.argv[1] == "press":
+    # Prints everything below the element with its actions and does the first action of the first that has one, as a screen reader does.
+    pid = int(run("pgrep", "-ox", "Telegram.bin") or 0); desktop = Atspi.get_desktop(0); apps = [desktop.get_child_at_index(i) for i in range(desktop.get_child_count())]
+    top = next(n for a in apps if a and a.get_process_id() == pid for n in walk(a) if n.get_role_name() == sys.argv[2] and (n.get_name() or "").startswith(sys.argv[3]))
+    done = False
+    for n in walk(top):
+        act = n.get_action_iface(); names_ = [act.get_action_name(i) for i in range(act.get_n_actions())] if act else []
+        print(" ", n.get_role_name(), repr(n.get_name()), names_)
+        if names_ and not done: done = act.do_action(0); print("  did", names_[0], done)
+    sys.exit(not done)
 role, names, number = sys.argv[2], sys.argv[3], int((sys.argv[4:] or [1])[0])
 until, match = time.time() + 6, []
 while time.time() < until:
@@ -124,9 +134,11 @@ pic all-in-the-chat
 step "Open the menu of the delivered report"
 stop; WARM=9 start a; tap "push button" "Saved Messages, *"; sleep 1.5; pic saved; tree saved
 if b=$(el panel "Quarterly Report.pdf, *"); then rclick $(mid $b); sleep 1.5; pic menu; tree menu; key Escape; else check "the report is there" false; fi
-for try in "Quick Look*" "Open*" "Show in *"; do
-  step "The menu item $try"
-  b=$(el panel "Quarterly Report.pdf, *") && { rclick $(mid $b); sleep 1; if m=$(el "menu item" "$try"); then click $(mid $m); sleep 5; pic "item-$(tr -dc a-z <<< "$try")"; tree "$try"; key Escape; else note "no menu item $try"; key Escape; fi; }
-done
+windows() { xprop -root _NET_CLIENT_LIST; ps -eo comm | sort | uniq -c | sort -rn | head -30; ls -lt /tmp | head -8; }
+step "Press the delivered report as a screen reader does"
+windows; names press panel "Quarterly Report.pdf, "; sleep 6; pic pressed; tree pressed; windows; key Escape; sleep 1
+step "Click the preview in the send window"
+stop; WARM=9 start a; tap "push button" "Lab Channel, *"; tap "push button" "Alice Cooper, *"; sleep 1
+offer /tmp/send/report.pdf; key ctrl+v; sleep 3; tap image report.pdf; sleep 6; pic clicked; tree clicked; windows; key Escape
 step "Start again: the previews are still there"
 stop; WARM=9 start a; tap "push button" "Alice Cooper, *"; sleep 2; for file in report scan chinese; do check "$file.pdf is in the chat" el panel "$file.pdf, *"; done; pic again; tree again
