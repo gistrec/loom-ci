@@ -13,7 +13,7 @@ def window(pid=77, name='"Telegram"', wm_class='"org.telegram.desktop", "org.tel
                                 line("_NET_WM_WINDOW_TYPE", kind, "(ATOM) = "), line("WM_NAME", name, "(UTF8_STRING) = "))), "state": f"_NET_WM_STATE(ATOM) = {state}"}
 
 
-def attempt(title, command, windows, code, out, says="", pids="77", active=""):
+def attempt(title, command, windows, code, out, says="", pids="77", active="", opened=""):
     ids = [f"0xa0000{number}" for number in range(1, len(windows) + 1)]
     cases = [f"'-root _NET_CLIENT_LIST') echo '_NET_CLIENT_LIST(WINDOW): window id # {', '.join(ids)}';;"]
     for one, about in zip(ids, windows):
@@ -25,10 +25,14 @@ pgrep() {{ [ -n "{pids}" ] && printf '%s\\n' {pids}; }}
 xprop() {{ case "$*" in {chr(10).join(cases)} *) echo "xprop $*" >&2; return 1;; esac; }}
 xdotool() {{ if [ "$1" = getactivewindow ]; then echo {active}; else echo "xdotool $*"; fi; }}
 sleep() {{ :; }}
+OPENED="{opened}"
 {command}"""
     with tempfile.TemporaryDirectory() as folder:
         done = subprocess.run(["bash", "-c", script], env={**os.environ, "OUT": folder, "HERE": str(HERE)}, capture_output=True, text=True)
-    good = (done.returncode, done.stdout.strip()) == (code, out) and (says in done.stderr if says else not done.stderr)
+        log = Path(folder, "walk.txt")
+        told = log.read_text() if log.is_file() else ""
+    # The reason stands in the log of the walk too, and never where a caller reads the id.
+    good = (done.returncode, done.stdout.strip()) == (code, out) and (says in done.stderr and says in told if says else not done.stderr + told)
     print("ok    " if good else "WRONG ", title, done.returncode, repr(done.stdout), repr(done.stderr), flush=True)
     if not good:
         faults.append(title)
@@ -54,6 +58,10 @@ attempt("no window", "win", [], 1, "", "0 main windows")
 attempt("only windows of others", "win", [foreign], 1, "", "0 main windows")
 attempt("two main windows", "win", [main, chat], 1, "", f"2 main windows instead of one: {first} {second}")
 attempt("the app is not running", "win", [chat], 1, "", "not running", pids="")
+attempt("the window of the start", "win", [foreign, chat], 0, second, opened=f"77 {second}")
+attempt("the main window is gone, a chat window is left", "win", [chat], 1, "", f"not the one that the app opened at its start: {second}", opened=f"77 {second}")
+attempt("the app was started again", "win", [chat], 0, first, opened=f"76 {second}")
+attempt("nothing is said while the app starts", "WAITING=1 win", [], 1, "")
 attempt("place takes that window", "place", [foreign, chat], 0, f"xdotool windowactivate --sync {second} windowmove {second} 40 30")
 attempt("place without a window moves nothing", "place", [foreign], 0, "", "0 main windows")
 attempt("minimised", "hidden", [foreign, window(name='"Message Lab"', state="_NET_WM_STATE_HIDDEN")], 0, "")
