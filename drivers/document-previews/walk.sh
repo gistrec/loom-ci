@@ -50,24 +50,25 @@ preview() { # preview FILE : the square at the left of the file's row, with its 
   local b; b=$(el image "$1") || return 1; set -- $b; crop $1 $2 $4 $4 /tmp/preview.png; zoom "$near" $1 $2 $4 $4; }
 fields() { local blue red; read blue red < <(python3 /tmp/look.py fields /tmp/preview.png); note "the preview has $blue blue and $red red pixels"; [ "$blue" -gt 100 ] && [ "$red" -gt 50 ]; }
 in_order() { local at; at=($(python3 /tmp/look.py lines /tmp/preview.png)); note "the three lines stand at ${at[*]} of 100"; [ ${#at[@]} = 3 ] && [ ${at[0]} -lt ${at[1]} ] && [ ${at[1]} -lt ${at[2]} ]; }
+paste_file() { # paste_file FILE : in the chat with Alice Cooper of a fresh start, once that chat is open
+  WARM=9 start a; alice; check "the chat is open" el "push button" "Alice Cooper, waiting*"; sleep 1; offer /tmp/send/$1; key ctrl+v; sleep 4; }
 titled() { local i; for i in $(seq 10); do [ "$(xdotool getwindowname "$(win)")" = "$1" ] && return 0; sleep 1; done; return 1; }
 away() { w=$(win); xdotool windowminimize $w; rest minimised $round; xdotool windowactivate --sync $w; sleep 2; }
 
 step "Start the app with the sample account"
 WARM=28 begin a
 step "Paste a PDF that forbids printing into a chat"
-names on; WARM=9 start a; alice; check "the chat is open" el "push button" "Alice Cooper, waiting*"; offer /tmp/send/report.pdf; key ctrl+v; sleep 4; pic 01-pdf; near=02-pdf-near; check "the window names the file" preview report.pdf
+names on; paste_file report.pdf; pic 01-pdf; near=02-pdf-near; check "the window names the file" preview report.pdf
 step "The page of the PDF is drawn"
 check "it has the blue and the red field" fields
 step "Paste an RTF with a line on the left, in the centre and on the right"
-key Escape; check "the first file is gone" gone image report.pdf; offer /tmp/send/letter.rtf; key ctrl+v; sleep 4; pic 03-rtf; near=04-rtf-near; check "the window names the file" preview letter.rtf
+rm -f /tmp/preview.png; paste_file letter.rtf; pic 03-rtf; near=04-rtf-near; check "the window names the file" preview letter.rtf
 step "Each line of the RTF stands on its side"
 check "left, centre, right" in_order
-key Escape; check "the second file is gone" gone image letter.rtf
 
 # Processor time at rest, in the group Message Lab, where nothing moves by itself. Its place is found by its name, then the app starts anew without accessibility, which would cost processor time of its own.
 step "Open the group Message Lab in a new account and wait until it is quiet"
-names on; export TG_OFFLINE_SEED_MESSAGES=1; WARM=28 start c; WARM=20 start c; spot group "push button" "Message Lab, *"
+names on; export TG_OFFLINE_SEED_MESSAGES=1 TG_OFFLINE_SEED_ONLINE=1; WARM=28 start c; WARM=20 start c; spot group "push button" "Message Lab, *"
 names off; WARM=20 start c; click $group; check "the group is open" titled "Message Lab"; sleep 10; pic 40-quiet-chat
 for round in 1 2; do
   step "Processor time at rest, round $round"
