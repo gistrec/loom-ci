@@ -44,7 +44,7 @@ public struct OpenTypeFace {
     }
 
     public var names: (family: [String], style: [String], postScript: [String]) {
-        guard let file = table("name"), let count = file.uint(2, 2), let storage = file.uint(4, 2) else { return ([], [], []) }
+        guard let file = table("name"), let count = file.uint(2, 2), let storage = file.uint(4, 2) else { return ([], isSlanted == true ? ["Italic"] : [], []) }
         var budget = Self.maximumNameBytes
         let names = (0..<count).compactMap { record -> (id: Int, text: String)? in
             let at = 6 + record * 12
