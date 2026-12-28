@@ -4,14 +4,15 @@
 store.py take   finds a stored base that matches in every field and unpacks it, or says why there is none
 store.py pack   packs the base that was just built into ./store/pack
 store.py close  writes ./store/manifest.json, after the upload has given the artifact its id and digest
-store.py flags build.py|package.py   prints the arguments of one program, one per line"""
+store.py flags build.py|package.py   prints the arguments of one program, one per line
+store.py ios    prints the commit of telegram-ios that both sides are built with"""
 import hashlib, json, os, re, shutil, subprocess, sys, tarfile, urllib.error, urllib.request, zipfile
 from pathlib import Path
 
 FLAGS = {"build.py": ["--configuration", "debug"], "package.py": ["--configuration", "debug", "--tree", "packages/TelegramHost"]}
 WORKFLOW = ".github/workflows/real-app.yml"
 RECIPE = [WORKFLOW, "walk/build.sh", "walk/inputs.sh", "walk/store.py", "walk/tools.sh"]
-IOS = ("https://github.com/TelegramMessenger/Telegram-iOS.git", "loom-macos-pin", "submodules/telegram-ios")
+IOS = ("https://github.com/TelegramMessenger/Telegram-iOS.git", "loom-macos-pin", "submodules/telegram-ios", "a29c777861eef41587890c1e6ff81c40e7fad825")
 ENGINE = Path("source/packages/TelegramHost/.build/engine")
 STORE, PACK, BUILT = Path("store"), Path("store/pack"), Path("built/base")
 # What a manifest has besides the fields that are recomputed here. Every one has to be there and not null.
@@ -81,7 +82,7 @@ def expected():
     image = json.loads(Path("/host/image/imagedata.json").read_text())
     return {
         "repo": env["REPO"], "base": env["BASE"], "tree": api(f"{env['REPO']}/commits/{env['BASE']}")["commit"]["tree"]["sha"], "system": env["SYSTEM"],
-        "telegram_ios": text("git", "ls-remote", IOS[0], f"refs/heads/{IOS[1]}").split()[0],
+        "telegram_ios": IOS[3],
         "recipe": {path: text("git", "hash-object", path).strip() for path in RECIPE}, "flags": FLAGS,
         "container": re.search(r"^ *image: (\S+@sha256:[0-9a-f]{64})$", Path(WORKFLOW).read_text(), re.M)[1],
         "runner_image": " ".join(line for one in image for line in one["detail"].splitlines()),
@@ -224,7 +225,9 @@ def close():
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "flags":
+    if sys.argv[1] == "ios":
+        print(IOS[3])
+    elif sys.argv[1] == "flags":
         print(*FLAGS[sys.argv[2]], sep="\n")
     else:
         {"take": take, "pack": pack, "close": close}[sys.argv[1]]()

@@ -25,9 +25,11 @@ place() (
     git submodule update --init --recursive --force --depth 1 -- "$part"
   done
   # The pin of telegram-ios is not public. Its public copy is the branch loom-macos-pin, one commit for both sides.
+  # The commit is fixed in store.py: with the next one, 3c1574a8 of 28 December, stage.py of loom turns a closure called read into posix_read and nothing compiles.
   ios=submodules/telegram-ios
   if [ ! -d $ios/.git ]; then
     git clone --quiet --filter=blob:none --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git $ios
+    git -C $ios checkout --quiet --detach "$(python3 "$work/walk/store.py" ios)"
     git -C $ios submodule update --init --depth 1 -- third-party/mtproto-engine third-party/td/td
   fi
   if [ -z "$old" ] || ! git diff --quiet "$old" "$commit" -- tools/engine submodules packages/Loom packages/PlatformServices packages/WalletEngine core-xprojects; then
