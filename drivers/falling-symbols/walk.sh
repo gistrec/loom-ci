@@ -61,11 +61,9 @@ P
 names() { MAIN=$(win) python3 /tmp/names.py "$@"; }
 el() { names el "$@" 2>>/tmp/names.log; }              # el ROLE NAME [N] : x y width height
 mid() { echo $(( $1 + $3 / 2 )) $(( $2 + $4 / 2 )); }  # mid x y width height : its middle
-tap() { local b; if b=$(el "$@"); then click $(mid $b); else check "there is $1 $2" false; return 1; fi; } # tap ROLE NAME [N]
-said() { if "${@:2}"; then note "$1: yes"; else note "$1: no"; fi; } # writes down what is so, without judging
-find_() { local r; for r in "push button" "toggle button" "check box" "list item" "radio button" label; do names el "$r" "$1" 2>/dev/null && return; done; return 1; } # find_ NAME : its place, whatever its role
-go() { local b; if b=$(find_ "$1"); then click $(mid $b); else check "there is $1" false; echo "##### no $1"; names tree; echo "#####"; return 1; fi; } # go NAME
-gone() { ! names el slider "$1" 2>/dev/null; }
+go() { # go ROLE NAME : clicks the middle of that element. Without it the walk ends here
+  local b; b=$(el "$@") || { check "there is the $1 $2" false; look 99-missing; close; exit 1; }
+  click $(mid $b); note "clicked the $1 $2, found by its role and name"; }
 look() { pic "$1"; echo "##### $1"; names tree; echo "#####"; }
 
 step "Start the app with the sample account"
@@ -81,9 +79,11 @@ diff "$own" $page/premium.boarding.loom
 step "Open the page of Telegram Premium"
 export TG_LOOM_SOURCE_ROOT=/tmp/pages; WARM=12 start a --open premium.boarding; sleep 2; look 01-premium
 step "Open the page about uploads"
-go "Unlimited Cloud Storage"; sleep 4; look 02-uploads
-n=$(states 404 200 64 280 8 0.2); note "left of the phone: $n different pictures out of 8"; check "the symbols fall" [ "$n" -ge 5 ]
-zoom 05-symbols 404 200 64 160
-film 03-uploads 400 130 380 540 3 sleep 3
+b=$(el "push button" Close) || { check "there is the push button Close" false; close; exit 1; }
+set -- $b; left=$1; top=$2 # the cross stands in the upper left corner of the page: from it the areas are measured that the pictures show
+go "push button" "Unlimited Cloud Storage"; sleep 4; look 02-uploads
+n=$(states $((left - 6)) $((top + 54)) 64 280 8 0.2); note "left of the phone: $n different pictures out of 8"; check "the symbols fall" [ "$n" -ge 5 ]
+zoom 05-symbols $((left - 6)) $((top + 54)) 64 160
+film 03-uploads $((left - 10)) $((top - 16)) 380 540 3 sleep 3
 step "Go on without the accessibility bus"
 names off; at 1250 790; sleep 3; pic 04-end
