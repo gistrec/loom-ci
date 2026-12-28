@@ -44,16 +44,6 @@ def named(role, names, found):
 if sys.argv[1] == "tree":
     for e in elements(): print(" ", e[0], repr(e[1][:70]), *e[2:])
     sys.exit()
-if sys.argv[1] == "press":
-    # Prints everything below the element with its actions and does the first action of the first that has one, as a screen reader does.
-    pid = int(run("pgrep", "-ox", "Telegram.bin") or 0); desktop = Atspi.get_desktop(0); apps = [desktop.get_child_at_index(i) for i in range(desktop.get_child_count())]
-    top = next(n for a in apps if a and a.get_process_id() == pid for n in walk(a) if n.get_role_name() == sys.argv[2] and (n.get_name() or "").startswith(sys.argv[3]))
-    done = False
-    for n in walk(top):
-        act = n.get_action_iface(); names_ = [act.get_action_name(i) for i in range(act.get_n_actions())] if act else []
-        print(" ", n.get_role_name(), repr(n.get_name()), names_)
-        if names_ and not done: done = act.do_action(0); print("  did", names_[0], done)
-    sys.exit(not done)
 role, names, number = sys.argv[2], sys.argv[3], int((sys.argv[4:] or [1])[0])
 until, match = time.time() + 6, []
 while time.time() < until:
@@ -74,7 +64,7 @@ mid() { echo $(( $1 + $3 / 2 )) $(( $2 + $4 / 2 )); }  # mid x y width height : 
 tap() { local b; if b=$(el "$@"); then click $(mid $b); else check "there is $1 $2" false; return 1; fi; } # tap ROLE NAME [N]
 tree() { echo "##### $1"; names tree; echo "#####"; } # tree WHAT : the names of all elements, for the log
 
-# The files: text with fonts inside, a scan, Chinese letters whose font the system has to give, a damaged file and one with a password.
+# The files: text with fonts inside, a scan, a scan in JPEG 2000, which only the new reader draws, Chinese letters whose font the system has to give, a damaged file and one with a password.
 cat > /tmp/files.py <<'P'
 import random, sys
 def pdf(objects, more=b""):
@@ -89,6 +79,8 @@ def page(resources, content, more=(), end=b""):
                 b"<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<<%s>>>>" % resources, stream(content), *more], end)
 photo = open("/tmp/fix/photo.jpg", "rb").read()
 open("/tmp/send/scan.pdf", "wb").write(page(b"/XObject<</I 5 0 R>>", b"555 0 0 802 20 20 cm /I Do", [stream(photo, b"/Subtype/Image/Width 1280/Height 720/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode")]))
+jpx = open("/tmp/photo.jp2", "rb").read()
+open("/tmp/send/jpeg2000.pdf", "wb").write(page(b"/XObject<</I 5 0 R>>", b"555 0 0 802 20 20 cm /I Do", [stream(jpx, b"/Subtype/Image/Width 640/Height 360/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/JPXDecode")]))
 random.seed(1)
 lines = b"".join(b"<" + b"".join(b"%02x%02x" % (0xB0 + random.randrange(39), 0xA1 + random.randrange(94)) for _ in range(24)) + b"> Tj T*\n" for _ in range(36))
 font = b"/Font<</F<</Type/Font/Subtype/Type0/BaseFont/Song/Encoding/GBK-EUC-H/DescendantFonts[<</Type/Font/Subtype/CIDFontType0/BaseFont/Song/CIDSystemInfo<<>>/DW 1000>>]>>>>"
@@ -107,6 +99,7 @@ cat > /tmp/report.ps <<'P'
 P
 cat > /tmp/make.sh <<'P'
 gs -q -sDEVICE=pdfwrite -sPAPERSIZE=a4 -o /tmp/send/report.pdf /tmp/report.ps
+ffmpeg -loglevel error -y -i /tmp/fix/photo.jpg -vf scale=640:360 -pix_fmt rgb24 -c:v jpeg2000 -frames:v 1 -update 1 /tmp/photo.jp2; file /tmp/photo.jp2
 python3 /tmp/files.py
 cp /tmp/send/report.pdf /tmp/fix/document.pdf # the delivered file of the sample account
 P
@@ -118,33 +111,26 @@ offer() { printf 'file://%s\r\n' "$1" | xclip -selection clipboard -t text/uri-l
 seen() { local last= now i; for i in $(seq 20); do import -window root -crop "$4x$5+$2+$3" +repage /tmp/seen.png; now=$(convert /tmp/seen.png rgb:- | md5sum | cut -c1-12); [ "$now" = "$last" ] && break; last=$now; sleep 0.4; done
   COLORS=$(identify -format %k /tmp/seen.png); note "$1: $now, $COLORS colors"; }
 drawn() { [ "$COLORS" -gt 40 ]; }
+# drawn_in_part x y width height : the preview without the name beside it, so its colors are those of the page. The old reader leaves a scan in JPEG 2000 white
+drawn_in_part() { seen "the page of jpeg2000.pdf" $1 $2 $(( $4 * 4 / 5 )) $4; if [ "$SIDE" = head ]; then check "the scan in JPEG 2000 is drawn" drawn; else check "the scan in JPEG 2000 is white, as the old reader leaves it" eval '! drawn'; fi; }
 
 step "Start the app with the sample account"
 WARM=28 begin a
 names on; sleep 2
 step "Open the chat with Alice Cooper"
 stop; WARM=9 start a; tap "push button" "Alice Cooper, *"; sleep 1; check "the chat is open" el entry "Write a message..."; pic 01-chat
-for file in report scan chinese broken locked; do
+for file in report scan jpeg2000 chinese broken locked; do
   step "Paste $file.pdf and send it"
   offer /tmp/send/$file.pdf; key ctrl+v; sleep 3
-  if b=$(el image "$file.pdf"); then seen "the preview of $file.pdf" $b; case $file in report|scan|chinese) check "the page is drawn" drawn;; esac; else check "the send window shows $file.pdf" false; fi
+  if b=$(el image "$file.pdf"); then seen "the preview of $file.pdf" $b; case $file in report|scan|chinese) check "the page is drawn" drawn;; jpeg2000) drawn_in_part $b;; esac; else check "the send window shows $file.pdf" false; fi
   pic $file-send-window; key Return; sleep 2; check "$file.pdf is in the chat" el panel "$file.pdf, *"
 done
 pic all-in-the-chat
-step "Open the menu of the delivered report"
-stop; WARM=9 start a; tap "push button" "Saved Messages, *"; sleep 1.5; pic saved; tree saved
-if b=$(el panel "Quarterly Report.pdf, *"); then rclick $(mid $b); sleep 1.5; pic menu; tree menu; key Escape; else check "the report is there" false; fi
-windows() { xprop -root _NET_CLIENT_LIST; ps -eo comm | sort | uniq -c | sort -rn | head -30; ls -lt /tmp | head -8; }
-opened() { xprop -root _NET_CLIENT_LIST; ps -eo args | grep -iE 'sushi|thunar|previewer' | grep -v grep; tree "$1"; pic "$1"; }
-grep -l NautilusPreviewer /usr/share/dbus-1/services/*
-step "The files of the chat"
-tap "push button" "Saved Messages, waiting*"; sleep 2.5; pic profile; tree profile
-for tab in "radio button" "push button" "page tab"; do if b=$(el "$tab" "Files*"); then note "tab as $tab"; click $(mid $b); sleep 2; pic files; tree files; break; fi; done
-tap "push button" "Quarterly Report.pdf, *"; sleep 3; tree fetched
-step "The menu of the row"
-b=$(el "push button" "Quarterly Report.pdf, *") && { rclick $(mid $b); sleep 1.5; pic row-menu; tree row-menu; key Escape; }
-step "Open the report by the icon of its row"
+step "Open the delivered report"
+# The app gives a PDF to the previewer of the system as it is. This shows that the file still opens, not how the reader draws.
+stop; WARM=9 start a; tap "push button" "Saved Messages, *"; sleep 1.5; tap "push button" "Saved Messages, waiting*"; sleep 2.5
+tap "radio button" Files; sleep 2; tap "push button" "Quarterly Report.pdf, *"; sleep 3
 head_of() { echo $(( $1 + $4 / 2 )) $(( $2 + $4 / 2 )); } # head_of x y width height : the middle of the square at the left end of a row, where its icon is
-touch /tmp/before-open; b=$(el "push button" "Quarterly Report.pdf, *") && click $(head_of $b); sleep 10; opened icon; find / -xdev -newer /tmp/before-open \( -name '*.png' -o -name '*.pdf' \) -not -path '/proc/*' 2>/dev/null | head; key Escape
+if b=$(el "push button" "Quarterly Report.pdf, *"); then click $(head_of $b); sleep 10; pic opened; check "the previewer shows the report" bash -c 'wmctrl -l | grep -q "Quarterly Report.pdf"'; wmctrl -l; key Escape; else check "the report is in the list" false; fi
 step "Start again: the previews are still there"
-stop; WARM=9 start a; tap "push button" "Alice Cooper, *"; sleep 2; for file in report scan chinese; do check "$file.pdf is in the chat" el panel "$file.pdf, *"; done; pic again; tree again
+stop; WARM=9 start a; tap "push button" "Alice Cooper, *"; sleep 2; for file in report scan jpeg2000 chinese; do check "$file.pdf is in the chat" el panel "$file.pdf, *"; done; pic again
