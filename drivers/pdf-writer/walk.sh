@@ -31,6 +31,12 @@ P
 for kind in styled long arabic; do mkdir -p /tmp/$kind; cp /tmp/fix/* /tmp/$kind/; done
 python3 /tmp/files.py; ls -l /tmp/*/document.pdf
 look() { echo "##### $1"; names tree 2>&1; echo "#####"; pic $1; }
+page() { # page KIND : shows the first page of the PDF that the app wrote, drawn by Ghostscript, in a window of its own
+  gs -q -sDEVICE=png16m -r80 -dLastPage=1 -o /tmp/page.png /tmp/seen.pdf || { check "the PDF can be drawn" false; return 0; }
+  convert /tmp/page.png -crop 680x700+0+0 +repage /tmp/page.png
+  command display -geometry +300+40 -title "First page of the PDF" /tmp/page.png & local shown=$!
+  check "the page is shown" timeout 10 xdotool search --sync --onlyvisible --name '^First page of the PDF$' windowraise; sleep 1; pic $1-page
+  kill $shown; wait $shown 2>/dev/null; sleep 0.5; }
 document() { # document KIND ENDING : opens the document in an account of its own and keeps what the preview has made
   local kind=$1 ending=$2 box found i
   SAMPLE=/tmp/$kind WARM=28 start $kind; SAMPLE=/tmp/$kind WARM=9 start $kind; alice; look $kind-chat
@@ -38,13 +44,13 @@ document() { # document KIND ENDING : opens the document in an account of its ow
   set -- $box; touch /tmp/mark; sleep 0.1; click $(( $1 + 50 )) $(( $2 + 29 ))
   for i in $(seq 60); do found=$(find /tmp $HOME -maxdepth 3 \( -name '*-*-*-*-*.pdf' -o -name '*-*-*-*-*.txt' \) -newer /tmp/mark 2>/dev/null | head -1); [ -n "$found" ] && break; sleep 0.25; done
   check "the preview has made a document" test -n "$found"; [ -n "$found" ] || { look $kind-nothing; return 0; }
-  sleep 1; cp "$found" "$OUT/$kind.${found##*.}"
+  sleep 1; cp "$found" /tmp/seen.${found##*.}
   check "it is a $ending" test "${found##*.}" = $ending
   note "$kind: ${found##*.}, $(stat -c %s "$found") bytes, sha256 $(sha256sum < "$found" | cut -d' ' -f1)"
   sleep 2; pic $kind-open
   if [ $ending = pdf ]; then
     note "$kind: $(gs -q -dNODISPLAY -dNOSAFER -c "($found) (r) file runpdfbegin pdfpagecount = quit") pages"
-    gs -q -sDEVICE=jpeg -r80 -dLastPage=1 -o "$OUT/$kind-page.jpg" "$found" && echo $kind-page >> "$OUT/pictures.txt"
+    page $kind
   fi
   key Escape; sleep 1; }
 
