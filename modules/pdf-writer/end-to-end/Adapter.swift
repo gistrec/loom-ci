@@ -58,9 +58,14 @@ struct RustPDF {
         let key = unsized(font)
         if let known = requested[key] { return known }
         let named = file(fonts.fontFile(for: key))
-        plain.append((key, named, nil))
+        // A font that isn't there is replaced by the plain one, so its file is found right away. A font that is there but can't be used comes back as a question.
+        plain.append((key, named, named == nil ? .some(plainFile(key)) : nil))
         requested[key] = plain.count - 1
         return plain.count - 1
+    }
+
+    private mutating func plainFile(_ font: PlatformPDFFont) -> Int? {
+        file(fonts.fontFile(for: PlatformPDFFont(size: 1, isMonospaced: font.isMonospaced)))
     }
 
     private mutating func write(_ text: NSAttributedString, layout: PlatformPDFLayout, stores: Bool) -> Data? {
@@ -133,7 +138,11 @@ struct RustPDF {
             for place in stride(from: 0, to: questions.count, by: 3) {
                 let index = Int(questions[place + 1]), font = plain[index].font
                 if questions[place] == 0 {
-                    plain[index].file = .some(file(fonts.fontFile(for: PlatformPDFFont(size: 1, isMonospaced: font.isMonospaced))))
+                    // Every font of the same file needs the same answer, so one more pass is enough for all of them.
+                    for other in plain.indices where plain[other].named == plain[index].named && plain[other].file == nil {
+                        let found = plainFile(plain[other].font)
+                        plain[other].file = .some(found)
+                    }
                 } else if let scalar = Unicode.Scalar(UInt32(questions[place + 2])) {
                     fallbacks.append((questions[place + 2], index, file(fonts.fontFile(containing: scalar, for: font))))
                 }

@@ -133,6 +133,16 @@ def untouched(folder):
     return rows
 
 
+def crash_reports(program, path, crashes):
+    """The whole report of each process that ended, and five more tries from the same input: they tell if it always ends there."""
+    for crash in crashes:
+        index = crash.split(":")[0].removeprefix("input ")
+        tries = [subprocess.run([program, "answer", path, index], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=3600) for _ in range(5)]
+        report = "\n\n".join(f"try {number}: exit {done.returncode}, {len(done.stdout.splitlines()):,} answers\n{done.stderr[-20_000:]}" for number, done in enumerate(tries, 1))
+        (OUT / f"crash-{program.parents[2].name}-{path.stem}-{index}.txt").write_text(f"first: {crash}\n\n{report}\n")
+        print(f"{program.parents[2].name} {path.stem} {crash}\n{report[:12_000]}", flush=True)
+
+
 def compare(left, right, values):
     result, lines, are_same = {}, ["| Set | Inputs | A file from Swift | Different |", "|---|---:|---:|---:|"], True
     for title, count, seed, fixed in (("recorded", module.RECORDED_RANDOM, module.RECORDED_SEED, "fixed"), ("random", values["RANDOM_INPUTS"], values["SEED"], "only")):
@@ -140,6 +150,8 @@ def compare(left, right, values):
         module.run([left, "make", path, count, seed, fixed])
         names = module.names_of(path)
         (theirs, crashes), (ours, broken) = module.answers_of(left, path, len(names)), module.answers_of(right, path, len(names))
+        crash_reports(left, path, crashes)
+        crash_reports(right, path, broken)
         different = [index for index in range(len(names)) if theirs[index][:2] != ours[index][:2]]
         groups = collections.defaultdict(lambda: [0, 0, 0])
         for index, name in enumerate(names):
