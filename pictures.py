@@ -1,4 +1,4 @@
-"""PNG pictures of rust/png-writer at the base and at the commit: the same bytes, and the time in pairs."""
+"""PNG pictures of rust/png-writer at the base and at the commit: the same bytes, and the time in turns. The base runs twice in each turn, which shows the noise."""
 import hashlib
 import json
 import random
@@ -6,7 +6,7 @@ import statistics
 
 import rust_module as module
 
-WORK, OUT, PAIRS = module.WORK, module.OUT, 15
+WORK, OUT, PAIRS = module.WORK, module.OUT, 61
 
 
 def pictures():
@@ -28,7 +28,7 @@ def main():
         folder = WORK / side / "rust" / "png-writer"
         module.run(["cargo", "build", "--release", "--offline", "--locked", "--example", "measure"], cwd=folder, shown=True)
         programs[side] = WORK / side / "rust" / "target" / "release" / "examples" / "measure"
-    rows, wrong = [f"{module.machine()}", "", "| Picture | Threads | Base | Commit | Commit against base |", "|---|---|---:|---:|---:|"], []
+    rows, wrong = [f"{module.machine()}", "", "| Picture | Threads | Base | Commit | Commit against base | Base against itself |", "|---|---|---:|---:|---:|---:|"], []
     for number, (name, width, height, pixels) in enumerate(pictures()):
         data = WORK / f"{number}.rgba"
         data.write_bytes(pixels)
@@ -43,11 +43,13 @@ def main():
                 if files["base"] != files["crate"]:
                     wrong.append(name)
                 times = {side: [] for side in programs}
+                times["again"], turn = [], ["base", "crate", "again"]
                 for pair in range(PAIRS):
-                    for side in sorted(programs, reverse=pair % 2 == 0):
-                        times[side].append(int(module.run([programs[side], about, data, "time", workers]).split()[0]) / 1e6)
+                    for side in turn:
+                        times[side].append(int(module.run([programs["base" if side == "again" else side], about, data, "time", workers]).split()[0]) / 1e6)
+                    turn = turn[1:] + turn[:1]
                 middle = {side: statistics.median(found) for side, found in times.items()}
-                rows.append(f"| {name}{'' if compressed else ', stored'} | {workers} | {middle['base']:.3f} ms | {middle['crate']:.3f} ms | {middle['crate'] / middle['base'] * 100 - 100:+.1f} % |")
+                rows.append(f"| {name}{'' if compressed else ', stored'} | {workers} | {middle['base']:.3f} ms | {middle['crate']:.3f} ms | {middle['crate'] / middle['base'] * 100 - 100:+.1f} % | {middle['again'] / middle['base'] * 100 - 100:+.1f} % |")
                 print(rows[-1], flush=True)
     (OUT / "pictures.md").write_text("\n".join(rows) + "\n")
     if wrong:
