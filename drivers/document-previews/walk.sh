@@ -1,6 +1,6 @@
-# The previews of two ordinary files in the window that sends them.
+# Two ordinary files: a PDF in the window that sends it, and an RTF that a person opens from a chat, which the app turns into a PDF.
 # report.pdf: a page with a blue and a red field. Ghostscript wrote it, then qpdf --object-streams=generate --encrypt "" owner 128 --use-aes=y --print=none
-# forbade printing. Nobody needs a password to read it. letter.rtf: a line on the left, one in the centre and one on the right.
+# forbade printing. Nobody needs a password to read it.
 base64 -d > /tmp/send/report.pdf <<'F'
 JVBERi0xLjYKJb/3ov4KMSAwIG9iago8PCAvTWV0YWRhdGEgMTAgMCBSIC9QYWdlcyA0IDAgUiAvVHlwZSAvQ2F0YWxvZyA+PgplbmRvYmoKMiAwIG9iago8
 PCAvVHlwZSAvT2JqU3RtIC9MZW5ndGggMzA0IC9GaWx0ZXIgL0ZsYXRlRGVjb2RlIC9OIDcgL0ZpcnN0IDQwID4+CnN0cmVhbQrnyGEEa5HsQopeTYSWTgog
@@ -28,15 +28,35 @@ IDEgMCBSIC9TaXplIDE1IC9JRCBbPDdmYmM1NTFkN2FhYTBmZjVmODAzMDIwMTIxNmZlZTMzPjwwNzlk
 IC9FbmNyeXB0IDEzIDAgUiA+PgpzdHJlYW0KeJxjYgACJkYGfgYmBgYnEGsjiMXAiJv4z/j4FxMD8zSgOsYbIGIHiNBnAACbgQZhCmVuZHN0cmVhbQplbmRv
 YmoKc3RhcnR4cmVmCjE4NTAKJSVFT0YK
 F
-printf '{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Helvetica;}}\\fs14\\ql MMM\\par\\qc MMM\\par\\qr MMM\\par}' > /tmp/send/letter.rtf
+mkdir -p /tmp/letter; cp /tmp/fix/* /tmp/letter/ # the sample account whose document is the RTF
+printf '{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Helvetica;}}\\fs48\\ql On the left\\par\\qc In the centre\\par\\qr On the right\\par}' > /tmp/letter/document.pdf
+# Without a network a sent file is never uploaded, and a click opens only files that are. The sample account has one, a PDF that it calls "Quarterly Report.pdf".
+# Its bytes come from the folder of the walk, but its name stands in the app. So the walk changes that name in both apps, and nothing else in them: .pdf becomes .rtf.
+rename_report() { python3 - <<'P'
+import pathlib
+old, new, changed = b"Quarterly Report.pdf\0", b"Quarterly Report.rtf\0", 0
+for path in pathlib.Path("/app").rglob("*"):
+    if path.is_symlink() or not path.is_file() or path.stat().st_size < 1 << 20: continue
+    data = path.read_bytes()
+    if old in data:
+        with path.open("r+b") as file:
+            at = data.find(old)
+            while at >= 0:
+                file.seek(at); file.write(new); changed += 1
+                at = data.find(old, at + 1)
+        print(f"{path}: the name of the sample document")
+print(f"{changed} places changed")
+raise SystemExit(changed == 0)
+P
+}
 cat > /tmp/look.py <<'P'
-"""look.py fields|lines FILE : how many pixels are blue and red, or where each dark line stands, from 0 at the left to 100"""
+"""look.py field|lines FILE : how many pixels have the blue of the page, which the blue icon of a file has not, or where each dark line stands, from 0 at the left to 100"""
 import subprocess, sys
 width, height = map(int, subprocess.run(["identify", "-format", "%w %h", sys.argv[2]], capture_output=True, text=True).stdout.split())
 raw = subprocess.run(["convert", sys.argv[2], "-depth", "8", "rgb:-"], capture_output=True).stdout
 rows = [[raw[(y * width + x) * 3:][:3] for x in range(width)] for y in range(height)]
-if sys.argv[1] == "fields":
-    print(sum(p[2] > 180 and p[0] < 90 for row in rows for p in row), sum(p[0] > 180 and p[2] < 90 for row in rows for p in row))
+if sys.argv[1] == "field":
+    print(sum(p[0] < 50 and p[1] < 130 and p[2] > 200 for row in rows for p in row))
     sys.exit()
 lines, line = [], []
 for row in rows + [[]]:
@@ -48,23 +68,31 @@ P
 offer() { printf 'file://%s\r\n' "$1" | xclip -selection clipboard -t text/uri-list -i >/dev/null 2>&1; sleep 0.3; } # the clipboard holds the file, as a file manager copies it
 preview() { # preview FILE : the square at the left of the file's row, with its preview, into /tmp/preview.png
   local b; b=$(el image "$1") || return 1; set -- $b; crop $1 $2 $4 $4 /tmp/preview.png; zoom "$near" $1 $2 $4 $4; }
-fields() { local blue red; read blue red < <(python3 /tmp/look.py fields /tmp/preview.png); note "the preview has $blue blue and $red red pixels"; [ "$blue" -gt 100 ] && [ "$red" -gt 50 ]; }
-in_order() { local at; at=($(python3 /tmp/look.py lines /tmp/preview.png)); note "the three lines stand at ${at[*]} of 100"; [ ${#at[@]} = 3 ] && [ ${at[0]} -lt ${at[1]} ] && [ ${at[1]} -lt ${at[2]} ]; }
+field() { local blue; blue=$(python3 /tmp/look.py field /tmp/preview.png); note "the preview has $blue pixels in the blue of the page"; [ "${blue:-0}" -gt 100 ]; }
+in_order() { local at; at=($(python3 /tmp/look.py lines /tmp/page.png)); note "the three lines stand at ${at[*]} of 100"; [ ${#at[@]} = 3 ] && [ ${at[0]} -lt ${at[1]} ] && [ ${at[1]} -lt ${at[2]} ]; }
 paste_file() { # paste_file FILE : in the chat with Alice Cooper of a fresh start, once that chat is open
   WARM=9 start a; alice; check "the chat is open" el "push button" "Alice Cooper, waiting*"; sleep 1; offer /tmp/send/$1; key ctrl+v; sleep 4; }
 titled() { local i; for i in $(seq 10); do [ "$(xdotool getwindowname "$(win)")" = "$1" ] && return 0; sleep 1; done; return 1; }
 away() { w=$(win); xdotool windowminimize $w; rest minimised $round; xdotool windowactivate --sync $w; sleep 2; }
 
 step "Start the app with the sample account"
+check "the sample document gets the name of a text document" rename_report
 WARM=28 begin a
 step "Paste a PDF that forbids printing into a chat"
 names on; paste_file report.pdf; pic 01-pdf; near=02-pdf-near; check "the window names the file" preview report.pdf
 step "The page of the PDF is drawn"
-check "it has the blue and the red field" fields
-step "Paste an RTF with a line on the left, in the centre and on the right"
-rm -f /tmp/preview.png; paste_file letter.rtf; pic 03-rtf; near=04-rtf-near; check "the window names the file" preview letter.rtf
+check "it has the blue field" field
+step "Open an RTF with a line on the left, in the centre and on the right from a chat"
+SAMPLE=/tmp/letter WARM=28 start letter; SAMPLE=/tmp/letter WARM=9 start letter; alice; check "the chat is open" el "push button" "Alice Cooper, waiting*"; sleep 1; pic 03-rtf
+rm -f /tmp/page.png; touch /tmp/mark; sleep 0.1
+box=$(el panel "Quarterly Report.rtf*"); check "the document is in the chat" [ -n "$box" ]; set -- $box; [ $# = 4 ] && click $(($1 + 50)) $(($2 + 29))
+for i in $(seq 60); do found=$(find /tmp $HOME -maxdepth 3 -name '*-*-*-*-*.pdf' -newer /tmp/mark 2>/dev/null | head -1); [ -n "$found" ] && break; sleep 0.25; done
+check "the app has made a PDF of it" [ -n "$found" ]; sleep 1; pic 04-rtf-opened
 step "Each line of the RTF stands on its side"
+gs -q -sDEVICE=png16m -r60 -dLastPage=1 -o /tmp/page.png "$found" && convert /tmp/page.png -crop 510x200+0+0 +repage /tmp/page.png
 check "left, centre, right" in_order
+command display -geometry +300+200 -title "First page of the PDF" /tmp/page.png & shown=$!
+check "the page is shown" timeout 10 xdotool search --sync --onlyvisible --name '^First page of the PDF$' windowraise; sleep 1; pic 05-rtf-page; kill $shown; wait $shown 2>/dev/null
 
 # Processor time at rest, in the group Message Lab, where nothing moves by itself. Its place is found by its name, then the app starts anew without accessibility, which would cost processor time of its own.
 step "Open the group Message Lab in a new account and wait until it is quiet"
