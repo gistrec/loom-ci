@@ -36,10 +36,23 @@ start() { # start ROOT [args]
   local root=$1; shift
   touch /tmp/app.log; echo "=== start $root $*" >> /tmp/app.log
   (echo 0 > /app-cgroup/cgroup.procs; cd /tmp && exec setsid /app/Telegram/Telegram --root /tmp/roots/$root --sample ${SAMPLE:-/tmp/fix} --size ${SIZE:-1100x740} "$@" >>/tmp/app.log 2>&1) &
-  for i in $(seq 60); do sleep 1; win >/dev/null && break; done
+  for i in $(seq 60); do sleep 1; win >/dev/null 2>&1 && break; done
   sleep ${WARM:-6}; place
 }
-win() { xdotool search --onlyvisible --name '^Telegram$' 2>/dev/null | tail -1 | grep .; }
+win() { # the id of the main window, also of a minimised one. Its title is that of the open chat, so only the process says whose it is
+  local pids w about class='"org\.telegram\.(loom\.)?desktop"' found= many=0
+  pids=$(pgrep -x Telegram.bin); pids=${pids//$'\n'/|}
+  [ -n "$pids" ] || { echo "win: the app is not running" >&2; return 1; }
+  for w in $(xprop -root _NET_CLIENT_LIST | grep -oE '0x[0-9a-f]+'); do # pop-ups that the window manager leaves alone are not in this list
+    about=$(xprop -id $w _NET_WM_PID WM_CLASS WM_TRANSIENT_FOR _NET_WM_WINDOW_TYPE WM_NAME 2>/dev/null) || continue
+    if grep -q '^_NET_WM_PID(' <<< "$about"; then grep -qE "^_NET_WM_PID\(CARDINAL\) = ($pids)$" <<< "$about" || continue
+    else grep -qE "^WM_CLASS\(STRING\) = .*$class" <<< "$about" || continue; fi
+    # A dialog has an owner or a type of its own, a viewer without a frame has no name at all.
+    grep -qE '^WM_TRANSIENT_FOR\(|^_NET_WM_WINDOW_TYPE\(ATOM\) = .*_(DIALOG|UTILITY|NOTIFICATION|SPLASH|TOOLTIP|MENU|DND)|^WM_NAME: ' <<< "$about" && continue
+    found="$found $((w))"; many=$((many + 1))
+  done
+  [ $many = 1 ] || { echo "win: $many main windows instead of one:$found" >&2; return 1; }
+  echo $found; }
 place() { local w; w=$(win) && xdotool windowactivate --sync $w windowmove $w ${X:-40} ${Y:-30}; sleep 0.3; }
 stop() {
   pkill -x Telegram.bin 2>/dev/null

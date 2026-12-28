@@ -14,6 +14,7 @@ docker build -q -t walk walk || exit 1
 # Only the runner can make one. With --cgroupns host the container may move its processes there.
 group() { sudo mkdir -p "/sys/fs/cgroup/walk-$1" && echo "--cgroupns host -v /sys/fs/cgroup/walk-$1:/app-cgroup"; }
 docker run --rm --network none $(group test) -v "$PWD/walk:/walk-lib:ro" walk python3 /walk-lib/cpu_test.py || { echo "::error::cpu.py measures wrongly here"; exit 1; }
+docker run --rm --network none -v "$PWD/walk:/walk-lib:ro" walk python3 /walk-lib/win_test.py || { echo "::error::win finds the wrong window"; exit 1; }
 for side in base head; do
   raw=$PWD/raw/$side; mkdir -p "$raw" "$PWD/app-$side"
   package=apps/app-$side/Telegram.tar.gz

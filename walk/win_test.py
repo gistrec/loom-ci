@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Tries win of lib.sh, and what uses it, with made-up windows: xprop, xdotool and pgrep are faked. Runs before every walk."""
+import os, shlex, subprocess, sys, tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+faults = []
+
+
+def window(pid=77, name='"Telegram"', wm_class='"org.telegram.desktop", "org.telegram.desktop"', owner=None, kind=None, state=""):
+    line = lambda title, value, form: f"{title}{form}{value}" if value is not None else f"{title}:  not found."
+    return {"about": "\n".join((line("_NET_WM_PID", pid, "(CARDINAL) = "), line("WM_CLASS", wm_class, "(STRING) = "), line("WM_TRANSIENT_FOR", owner, "(WINDOW): window id # "),
+                                line("_NET_WM_WINDOW_TYPE", kind, "(ATOM) = "), line("WM_NAME", name, "(UTF8_STRING) = "))), "state": f"_NET_WM_STATE(ATOM) = {state}"}
+
+
+def attempt(title, command, windows, code, out, says="", pids="77", active=""):
+    ids = [f"0xa0000{number}" for number in range(1, len(windows) + 1)]
+    cases = [f"'-root _NET_CLIENT_LIST') echo '_NET_CLIENT_LIST(WINDOW): window id # {', '.join(ids)}';;"]
+    for one, about in zip(ids, windows):
+        for name in (one, str(int(one, 16))):
+            cases.append(f"'-id {name} _NET_WM_STATE') echo {shlex.quote(about['state'])};;")
+            cases.append(f"'-id {name} '*) " + (f"echo {shlex.quote(about['about'])};;" if about["about"] else "return 1;;"))
+    script = f"""set -u; SIDE=test; . "$HERE/lib.sh"; eval "$(grep -v '^fixtures; display' "$HERE/steps.sh")"
+pgrep() {{ [ -n "{pids}" ] && printf '%s\\n' {pids}; }}
+xprop() {{ case "$*" in {chr(10).join(cases)} *) echo "xprop $*" >&2; return 1;; esac; }}
+xdotool() {{ if [ "$1" = getactivewindow ]; then echo {active}; else echo "xdotool $*"; fi; }}
+sleep() {{ :; }}
+{command}"""
+    with tempfile.TemporaryDirectory() as folder:
+        done = subprocess.run(["bash", "-c", script], env={**os.environ, "OUT": folder, "HERE": str(HERE)}, capture_output=True, text=True)
+    good = (done.returncode, done.stdout.strip()) == (code, out) and (says in done.stderr if says else not done.stderr)
+    print("ok    " if good else "WRONG ", title, done.returncode, repr(done.stdout), repr(done.stderr), flush=True)
+    if not good:
+        faults.append(title)
+
+
+main, first, second = window(), str(0xa00001), str(0xa00002)
+chat = window(name='"Message Lab"')
+foreign = window(pid=5, name='"Telegram"', wm_class='"xmessage", "Xmessage"')
+attempt("the old title", "win", [main], 0, first)
+attempt("the title of a chat", "win", [chat], 0, first)
+attempt("a title that looks like a property", "win", [window(name='"a\\nWM_TRANSIENT_FOR(WINDOW): _NET_WM_WINDOW_TYPE_DIALOG"')], 0, first)
+attempt("another program is called Telegram", "win", [foreign, chat], 0, second)
+attempt("another program has the class but its own process", "win", [window(pid=5), chat], 0, second)
+attempt("a longer process id", "win", [window(pid=177), window(pid=770), chat], 0, str(0xa00003))
+attempt("no process id, the class counts", "win", [window(pid=None, wm_class='"xmessage", "Xmessage"'), window(pid=None, name='"Message Lab"')], 0, second)
+attempt("no process id, the earlier class", "win", [window(pid=None, wm_class='"org.telegram.loom.desktop", "org.telegram.loom.desktop"')], 0, first)
+attempt("a dialog with an owner", "win", [chat, window(owner="0xa00001")], 0, first)
+attempt("a dialog by its type", "win", [window(kind="_NET_WM_WINDOW_TYPE_DIALOG"), chat], 0, second)
+attempt("a normal type is no dialog", "win", [window(kind="_NET_WM_WINDOW_TYPE_NORMAL")], 0, first)
+attempt("a viewer without a name", "win", [chat, window(name=None)], 0, first)
+attempt("a window that closes meanwhile", "win", [{"about": "", "state": ""}, chat], 0, second)
+attempt("no window", "win", [], 1, "", "0 main windows")
+attempt("only windows of others", "win", [foreign], 1, "", "0 main windows")
+attempt("two main windows", "win", [main, chat], 1, "", f"2 main windows instead of one: {first} {second}")
+attempt("the app is not running", "win", [chat], 1, "", "not running", pids="")
+attempt("place takes that window", "place", [foreign, chat], 0, f"xdotool windowactivate --sync {second} windowmove {second} 40 30")
+attempt("place without a window moves nothing", "place", [foreign], 0, "", "0 main windows")
+attempt("minimised", "hidden", [foreign, window(name='"Message Lab"', state="_NET_WM_STATE_HIDDEN")], 0, "")
+attempt("another window is minimised", "hidden", [window(pid=5, state="_NET_WM_STATE_HIDDEN"), chat], 1, "")
+attempt("minimised without a window", "hidden", [], 1, "", "0 main windows")
+attempt("it has the focus", "focused", [foreign, chat], 0, "", active=second)
+attempt("another has the focus", "focused", [foreign, chat], 1, "", active=first)
+attempt("another has the focus, asked the other way", "unfocused", [foreign, chat], 0, "", active=first)
+attempt("without a window there is no answer about the focus", "unfocused", [foreign], 1, "", "0 main windows", active=first)
+sys.exit(bool(faults))
