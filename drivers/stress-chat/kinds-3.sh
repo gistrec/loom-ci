@@ -249,8 +249,8 @@ P
   mkdir -p /tmp/roots; SAMPLE=$SEED WARM=1 start $profile --open chat.screen --peer $PEER --day
   local i; for i in $(seq 60); do [ -s /tmp/roots/$profile/stress-peer ] && break; sleep 1; done
   # The mark comes before the window shows the chat, with many updates long before.
-  for i in $(seq 150); do [ "$(xdotool getwindowname "$(win)" 2>/dev/null)" = "Stress Lab" ] && break; sleep 1; done; note "the window shows the chat after $i s more"
-  check "the stress chat is open" [ "$(xdotool getwindowname "$(win)")" = "Stress Lab" ]; sleep ${REST:-10}; place; }
+  for i in $(seq 150); do [ "$(xdotool getwindowname "$(win)" 2>/dev/null)" = "${TITLE:-Stress Lab}" ] && break; sleep 1; done; note "the window shows the chat after $i s more"
+  check "the stress chat is open" [ "$(xdotool getwindowname "$(win)")" = "${TITLE:-Stress Lab}" ]; sleep ${REST:-10}; place; }
 # The pane of the messages, from the boxes of two elements that have names. It stays the same in every start.
 pane() {
   names on; sleep 1; local a b
