@@ -193,8 +193,8 @@ def native_libraries(part, tree):
 
 
 def built_before(listing, key, branch):
-    """The run of the newest artifact with these libraries, only from this repository and branch."""
-    found = [item for item in listing["artifacts"] if item["name"] == key and not item["expired"] and item["workflow_run"]["head_branch"] == branch
+    """The run of the newest artifact with these libraries, only from this repository, and from this branch or the reviewed one."""
+    found = [item for item in listing["artifacts"] if item["name"] == key and not item["expired"] and item["workflow_run"]["head_branch"] in (branch, "check-suites")
              and item["workflow_run"]["head_repository_id"] == item["workflow_run"]["repository_id"]]
     return max(found, key=lambda item: item["id"])["workflow_run"]["id"] if found else None
 
@@ -393,13 +393,18 @@ def objective_c_tests(folder):
 
 def objective_c_command(place, environment, names):
     """`swift test` can't select these tests, so xctest itself runs their classes."""
+    return xctest_command(place, environment, ",".join(sorted({name.split(".")[0] for name in names})))
+
+
+def xctest_command(place, environment, selection):
+    """The call of xctest on the Mac for the classes of a built package, and its environment."""
     folder = pathlib.Path(check.run(["swift", "build", "--show-bin-path", *place], env=environment).stdout.strip())
     bundles = sorted(folder.glob("*.xctest"))
     if len(bundles) != 1:
         raise SystemExit(f"check: {len(bundles)} test bundles in {folder}")
     platform_folder = check.run(["xcrun", "--sdk", "macosx", "--show-sdk-platform-path"]).stdout.strip()
     libraries = {"DYLD_FRAMEWORK_PATH": platform_folder + "/Developer/Library/Frameworks", "DYLD_LIBRARY_PATH": platform_folder + "/Developer/usr/lib"}
-    return [check.run(["xcrun", "--find", "xctest"]).stdout.strip(), "-XCTest", ",".join(sorted({name.split(".")[0] for name in names})), str(bundles[0])], {**environment, **libraries}
+    return [check.run(["xcrun", "--find", "xctest"]).stdout.strip(), "-XCTest", selection, str(bundles[0])], {**environment, **libraries}
 
 
 def timed(command, log, seconds, **options):
@@ -411,10 +416,18 @@ def timed(command, log, seconds, **options):
             return TIMED_OUT
 
 
-def steady(first, second):
-    """What went wrong in both runs of a test target. A test that went wrong in one of them is unsteady and counts as passed."""
+def only_failures(result, text):
+    """Every test ended, and what went wrong says so itself. A test that took the process down is also in `failed`, and has no such line."""
+    said = {f"{match[1] or match[3]}.{match[2] or match[4]}" for match in map(check.XCTEST.search, plain_log(text).splitlines()) if match and match[5] == "failed"}
+    return not result["not_run"] and set(result["failed"]) <= said
+
+
+def steady(first, second, texts=("", "")):
+    """What went wrong in both runs of a test target. A test that went wrong in one of them is unsteady and counts as passed here: check_unsteady.py measures how often it fails on either side.
+
+    When the runs share nothing, both have to be failures alone. After a crash nobody knows what the tests behind it would say."""
     once, twice = ({*result["failed"], *result["not_run"]} for result in (first, second))
-    if once and twice and not once & twice:
+    if once and twice and not once & twice and not all(map(only_failures, (first, second), texts)):
         raise SystemExit(f"check: two runs of the tests went wrong in different places, so nobody knows what they say: {', '.join(sorted(once)[:3])}, then {', '.join(sorted(twice)[:3])}")
     wrong = {key: sorted(set(first[key]) & twice) for key in ("failed", "not_run")}
     unsteady = sorted(once ^ twice)
@@ -422,8 +435,8 @@ def steady(first, second):
     return {**first, **wrong, "passed": passed, "unsteady": unsteady, "exits": [first["exit"], second["exit"]]}
 
 
-def run_suite(tree, label, build_flags=(), environment=None, repeat=False):
-    """Build a package with its tests and run every test target in a process of its own. With `repeat`, a target that goes wrong runs twice."""
+def build_suite(tree, label, build_flags=(), environment=None):
+    """Build a package with its tests and list them: the suite without results, the place of the build, and the tests by target."""
     scratch = pathlib.Path(f"build-{label}").resolve()
     place = ["--package-path", str(tree.package), "--scratch-path", str(scratch), *build_flags]
     environment = {**os.environ, **(environment or {})}
@@ -434,11 +447,11 @@ def run_suite(tree, label, build_flags=(), environment=None, repeat=False):
     suite = {"build_exit": code, "targets": {}}
     if code:
         suite["build_errors"] = build_errors(log.read_text(errors="replace"))
-        return suite
+        return suite, place, {}
     declared = [target for target in dumped(tree.package, environment)["targets"] if target["type"] == "test"]
     suite["declared"] = [target["name"] for target in declared]
     if not declared:
-        return suite  # `swift test list` may refuse a package without tests
+        return suite, place, {}  # `swift test list` may refuse a package without tests
     listing = check.run(["swift", "test", "list", "--skip-build", *place], cwd=tree.root, env=environment, check=False)
     (tree.out / f"{label}-list.log").write_text(listing.stdout + listing.stderr)
     if listing.returncode:
@@ -448,6 +461,13 @@ def run_suite(tree, label, build_flags=(), environment=None, repeat=False):
         names = objective_c_tests(tree.package / (target.get("path") or f"Tests/{target['name']}")) if sys.platform == "darwin" else set()
         if names and target["name"] not in targets:
             targets[target["name"]] = {"xctest": names, "swift_testing": 0, "objective_c": True}
+    return suite, place, targets
+
+
+def run_suite(tree, label, build_flags=(), environment=None, repeat=False):
+    """Build a package with its tests and run every test target in a process of its own. With `repeat`, a target that goes wrong runs twice."""
+    suite, place, targets = build_suite(tree, label, build_flags, environment)
+    environment = {**os.environ, **(environment or {})}
     for name, listed in sorted(targets.items()):
         log = tree.out / f"{label}-{name}.log"
         command, variables = ["swift", "test", "--skip-build", *place, "--filter", f"^{name}\\."], environment
@@ -458,7 +478,8 @@ def run_suite(tree, label, build_flags=(), environment=None, repeat=False):
         if repeat and (result["failed"] or result["not_run"]):
             again = tree.out / f"{label}-{name}-again.log"
             code = timed(command, again, TEST_SECONDS, cwd=tree.root, env=variables)
-            result = steady(result, target_result(listed, again.read_text(errors="replace"), code))
+            texts = [path.read_text(errors="replace") for path in (log, again)]
+            result = steady(result, target_result(listed, texts[1], code), texts)
         suite["targets"][name] = result
         print(f"check: {label} {name}: exit {code}, " + ", ".join(f"{len(result[key])} {key}" for key in ("passed", "failed", "skipped", "not_run")), flush=True)
     return suite

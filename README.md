@@ -45,11 +45,21 @@ gh workflow run check-suites.yml -R gistrec/loom-ci --ref check-suites -f id=NAM
 
 - With `red` or `mutant` the tests run on the head and on these commits, on Linux. Both must have the head as their only parent.
 - Without them the tests run on the base and the head, on Linux and with `mac=true` on the Mac too.
-- A test target that goes wrong runs twice. `failed` and `not_run` have what went wrong both times, `unsteady` the rest. `failed_twice` has only the tests that both runs name as failed.
+- A test target that goes wrong runs twice. `failed` and `not_run` have what went wrong both times, `unsteady` the rest, which says nothing yet: `check-unsteady.yml` measures those. `failed_twice` has only the tests that both runs name as failed.
 - Nothing here builds the call engine of `TelegramCallsCore`. A package that links it gets an empty `libcall_engine.so` in which every function returns zero of its type, or an empty text, the same one on all sides. `call_engine_stand_in` and `links_calls` say so. No call works in such a run, and `TelegramCallsCore` itself is refused.
 - A job is green when it knows the outcomes, also when tests fail or a file of the code does not compile. It is red when a submodule can't be fetched or a build fails without an error in the code, takes too long or meets a fault of the machine.
 
 `part-linux` and `part-mac` have the result as `linux.json` and `mac.json`, with the logs.
+
+`check-unsteady.yml` on the same branch measures how often tests fail that do so only now and then. It takes classes of XCTest in packages that SwiftPM tests.
+
+```sh
+gh workflow run check-unsteady.yml -R gistrec/loom-ci --ref check-suites -f id=NAME -f base=SHA -f head=SHA -f package=PlatformServices -f classes="PlatformServicesTests.PlatformTimerTests" -f system=mac
+```
+
+- Five jobs run 160 pairs of passes for every class. A pass is one process with one class. Both sides are built first, and then take turns, also in who starts.
+- `part-mac-1` and the others have the outcome and the time of every test in every pass. Nothing is judged here.
+- The number of passes is no input. The same commit as `base` and `head` is a control, which has to show no difference.
 
 ## A package that becomes complete on Linux
 

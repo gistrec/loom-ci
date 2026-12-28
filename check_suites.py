@@ -86,7 +86,7 @@ def alone(tree, label, name, result, flags, environment):
         result["alone"][group] = [run["exit"] for run in runs]
         if cp.TIMED_OUT in result["alone"][group]:
             continue
-        found = cp.steady(*runs) if len(runs) == 2 else runs[0]
+        found = cp.steady(*runs, [log.read_text(errors="replace") for log in logs]) if len(runs) == 2 else runs[0]
         if check.PROCESS in found["failed"]:
             continue  # every test ended and the process still failed, so nobody knows whose fault it is
         for key in ("passed", "failed", "skipped"):
@@ -247,8 +247,8 @@ def xcode_suite(tree, label, scheme):
         for name, (text, code) in said.items():
             result = xcode_result(names[name], text, code)
             if result["failed"] or result["not_run"]:
-                again, _, _, text = tests(name, "-again")
-                result = cp.steady(result, xcode_result(names[name], text, again))
+                again, _, _, second = tests(name, "-again")
+                result = cp.steady(result, xcode_result(names[name], second, again), (text, second))
             suite["targets"][name] = result
             print(f"check: {label} {name}: exit {code}, " + ", ".join(f"{len(result[key])} {key}" for key in ("passed", "failed", "skipped", "not_run")), flush=True)
         return {}
@@ -313,14 +313,15 @@ def stand_in_for_calls(tree):
     return {"functions": count, "sha256": hashlib.sha256(text.encode()).hexdigest()}
 
 
-def linux(part, tree):
+def linux_prepare(part, tree):
+    """What has to be there before a side can be built on Linux: a function that checks it out and gives the flags and the environment."""
     if sys.platform != "linux":
         raise SystemExit("check: this job needs Linux")
     if tree.values["package"] == CALLS:
         raise SystemExit("check: the tests of the calls need the real call engine, which nothing builds here")
     part.data.update(tree.clone(), absent={}, uses_engine={}, links_calls={}, call_engine_stand_in=None, rust_library={})
     folder = cp.unpack_engine()
-    environment = {**os.environ, "TELEGRAM_ENGINE": str(folder)}
+    environment, pins = {**os.environ, "TELEGRAM_ENGINE": str(folder)}, []
 
     def prepare(label):
         tree.checkout(label)
@@ -328,7 +329,9 @@ def linux(part, tree):
         absent = part.data["absent"][label] = tree.submodules(without=("submodules/tgcalls",))
         if absent:
             raise SystemExit(f"check: submodules can't be fetched, so an error in the build says nothing: {', '.join(absent)}")
-        if label == sides(tree.values)[0] or tree.git("rev-parse", f"{tree.values['base']}:{native.IOS}") != tree.git("rev-parse", f"HEAD:{native.IOS}"):
+        pin = tree.git("rev-parse", f"HEAD:{native.IOS}")
+        if pins[-1:] != [pin]:
+            pins.append(pin)
             part.data["telegram_ios"] = tree.ios()
         library = cp.rust_library(tree, label)
         part.data["rust_library"][label] = cp.rust_said(library)
@@ -342,10 +345,15 @@ def linux(part, tree):
             return flags, environment
         return flags, {**environment, "LD_LIBRARY_PATH": ":".join(filter(None, [str(cp.native_engine(folder)), environment.get("LD_LIBRARY_PATH")]))}
 
-    run_sides(part, tree, prepare)
+    return prepare
 
 
-def mac(part, tree):
+def linux(part, tree):
+    run_sides(part, tree, linux_prepare(part, tree))
+
+
+def mac_prepare(part, tree):
+    """The same on the Mac, for a package that SwiftPM tests there."""
     if sys.platform != "darwin":
         raise SystemExit("check: this job needs a Mac")
     part.data.update(tree.clone(), rust_library={})
@@ -357,7 +365,11 @@ def mac(part, tree):
         native.update(tree.root, ["submodules/libprisma"])
         return native.build_flags(tree.root), None
 
-    scheme = xcode_scheme(tree)
+    return prepare
+
+
+def mac(part, tree):
+    prepare, scheme = mac_prepare(part, tree), xcode_scheme(tree)
 
     def prepare_xcode(label):
         cp.prepare_mac(tree, label)

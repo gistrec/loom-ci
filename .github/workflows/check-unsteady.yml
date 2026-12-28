@@ -1,0 +1,170 @@
+name: check-unsteady
+run-name: ${{ inputs.id || 'check-unsteady' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        required: true
+      base:
+        description: Full hash of a commit of TelegramMessenger/telegram-macos@loom, an ancestor of the head or the head itself, which is a control
+        required: true
+      head:
+        description: Full hash of a commit in TelegramMessenger/telegram-macos or gistrec/telegram-macos
+        required: true
+      package:
+        description: Folder name under packages/
+        required: true
+      classes:
+        description: Test classes as Target.Class, sorted, separated by one space
+        required: true
+      system:
+        type: choice
+        options: [mac, linux]
+        required: true
+  # A workflow outside the default branch can only be started by hand once it has run. This push does that and runs no job.
+  push:
+    branches: [check-suites, check-suites-unsteady]
+    paths: [.github/workflows/check-unsteady.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  ID: ${{ inputs.id }}
+  BASE_SHA: ${{ inputs.base }}
+  HEAD_SHA: ${{ inputs.head }}
+  PACKAGE: ${{ inputs.package }}
+  CLASSES: ${{ inputs.classes }}
+  SYSTEM: ${{ inputs.system }}
+
+jobs:
+  inputs:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 check_unsteady.py values
+
+  engine:
+    needs: inputs
+    if: inputs.system == 'linux'
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: apt-get update -qq && apt-get install -y -qq python3 curl unzip zstd xz-utils ca-certificates patch
+      - run: git config --global --add safe.directory '*'
+      - run: python3 -u check_unsteady.py engine
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: engine
+          path: out/engine.tar.gz
+          compression-level: 0
+          retention-days: 3
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: part-engine
+          path: |
+            out/*.json
+            out/*.log
+
+  native:
+    needs: inputs
+    if: inputs.system == 'mac'
+    runs-on: xcode-27
+    timeout-minutes: 240
+    outputs:
+      name: ${{ steps.libraries.outputs.name }}
+      run: ${{ steps.libraries.outputs.run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - id: libraries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -u check_unsteady.py native
+      - if: steps.libraries.outputs.build != ''
+        env:
+          NATIVE: chat
+        run: |
+          brew install --quiet meson ninja nasm yasm autoconf automake libtool pkg-config
+          python3 -u native.py build
+      - if: steps.libraries.outputs.build != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.libraries.outputs.name }}
+          path: native/native.tar
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: part-native
+          path: out/
+
+  linux:
+    name: linux-${{ matrix.shard }}
+    needs: engine
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    env:
+      SHARD: ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: apt-get update -qq && apt-get install -y -qq python3 curl ca-certificates gcc g++ make nasm pkg-config libasound2-dev zlib1g-dev
+      - run: git config --global --add safe.directory '*'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: engine
+          path: artifact/engine
+      - run: python3 -u check_unsteady.py linux
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: part-linux-${{ matrix.shard }}
+          path: out/
+
+  mac:
+    name: mac-${{ matrix.shard }}
+    needs: native
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    env:
+      SHARD: ${{ matrix.shard }}
+    runs-on: xcode-27
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: ${{ needs.native.outputs.name }}
+          run-id: ${{ needs.native.outputs.run }}
+          github-token: ${{ github.token }}
+          path: artifact/libraries
+      - run: python3 -u check_unsteady.py mac
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: part-mac-${{ matrix.shard }}
+          path: out/

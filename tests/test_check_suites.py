@@ -238,9 +238,15 @@ class RunTests(unittest.TestCase):
     def test_two_runs_that_go_wrong_in_different_places(self):
         good = "".join(f"Test Case '-[T.A {name}]' started.\nTest Case '-[T.A {name}]' passed (0.1 seconds).\n" for name in ("one", "two"))
         between = f"{cs.BUILT}\n{good}{cs.RESTART}\n"
+        one = {"listed": ("T/A/one()", "T/A/two()"), "declared": ("T",)}
         for first in (self.said(("T.A one", "failed"), ("T.A two", "passed")), between):
             with self.assertRaisesRegex(SystemExit, "in different places.*, then A.two"):
-                self.xcode((65, first), (65, self.said(("T.A one", "passed"), ("T.A two", ""))), listed=("T/A/one()", "T/A/two()"), declared=("T",))
+                self.xcode((65, first), (65, self.said(("T.A one", "passed"), ("T.A two", ""))), **one)
+        with self.assertRaisesRegex(SystemExit, "in different places"):
+            self.xcode((65, between), (65, self.said(("T.A one", "passed"), ("T.A two", "failed"))), **one)
+        # Two plain failures are two unsteady tests, and nothing is lost.
+        suite, _, _ = self.xcode((65, self.said(("T.A one", "failed"), ("T.A two", "passed"))), (65, self.said(("T.A one", "passed"), ("T.A two", "failed"))), **one)
+        self.assertEqual([suite["targets"]["T"][key] for key in ("passed", "failed", "not_run", "unsteady", "exits")], [["A.one", "A.two"], [], [], ["A.one", "A.two"], [65, 65]])
 
     def test_a_target_with_its_own_scheme_runs_with_it(self):
         row = '<BuildableReference\n BlueprintIdentifier = "{}"\n BlueprintName = "{}"\n ReferencedContainer = "container:packages/{}">\n</BuildableReference>'
