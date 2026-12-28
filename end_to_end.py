@@ -119,7 +119,9 @@ def checks():
         print(f"== {folder.name}: {' '.join(command)}: exit {done.returncode}\n{done.stdout[-12_000:]}", flush=True)
         if done.returncode:
             failed.append(" ".join(command))
-    if failed:
+    # A fault in the writing is reported at the end, so that the comparison still runs.
+    (WORK / "failed.json").write_text(json.dumps(failed))
+    if any("check --offline" in command or "test" in command for command in failed):
         raise SystemExit(f"checks: {failed}")
 
 
@@ -234,6 +236,8 @@ def run():
         file.write("\n".join(text) + "\n")
     if not same_files or not same_large:
         raise SystemExit("end-to-end: the files differ")
+    if failed := json.loads((WORK / "failed.json").read_text()):
+        raise SystemExit(f"checks: {failed}")
 
 
 def systems():
