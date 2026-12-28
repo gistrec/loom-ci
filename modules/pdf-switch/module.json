@@ -160,7 +160,7 @@
           "path": "packages/DocumentXPC/Sources/DocumentIcons/PortableSVG.swift",
           "after": {
             "old": "import DocumentPDF\ntypealias SystemFonts = SvgFonts\nlet systemFonts: SystemFonts = PortableFonts.fonts\nextension PDFDocument {\n    func picture(ofPage page: Int, width: Int, height: Int) -> Data? {\n        guard var pixels = pixels(ofPage: page, width: width, height: height) else { return nil }\n        for i in stride(from: 0, to: pixels.count, by: 4) { pixels.swapAt(i, i + 2) }\n        return Data(pixels)\n    }\n}",
-            "new": "import DocumentPDF\ntypealias SystemFonts = PDFFonts\nlet systemFonts = PDFFonts(PortableFonts.fontFiles)\nextension PDFDocument {\n    func picture(ofPage page: Int, width: Int, height: Int) -> Data? { bgraPixels(ofPage: page, width: width, height: height).map { Data($0) } }\n}"
+            "new": "import DocumentPDF\ntypealias SystemFonts = PDFFonts\nlet systemFonts = PDFFonts(PortableFonts.fontFiles)\nextension PDFDocument {\n    func picture(ofPage page: Int, width: Int, height: Int) -> Data? { bgraPixels(ofPage: page, width: width, height: height) }\n}"
           }
         }
       ]
