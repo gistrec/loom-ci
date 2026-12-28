@@ -17,7 +17,10 @@ tap "push button" "Send media"; check "the menu has the line Photo Or Video" the
 step "Open the video in the viewer and close it"
 b=$(el panel "Your video, *") && set -- $b && click $(($1 + $3 - 150)) $(($2 + $4 / 2)); check "the viewer is open" viewer_opens; sleep 2; pic 07-viewer
 w=$(viewer) && xdotool windowactivate --sync $w; key Escape; check "the viewer is closed" viewer_closes; pic 08-closed
-step "Processor time at rest, with the window minimised"
-names off; WARM=20 start a; w=$(win) && xdotool windowminimize $w; rest minimised 1; xdotool windowactivate --sync $w; sleep 2
+# How much an app costs that has once seen accessibility on: the same chat, opened without it and then with grp.
+step "Processor time at rest, in an app that never saw accessibility on"
+spot lab "push button" "Lab Group, *"; names off; WARM=20 start a; click $lab; pic 10-group; rest open 1; w=$(win) && xdotool windowminimize $w; rest minimised 1
+step "Processor time at rest, in an app that saw it while grp opened the chat"
+WARM=20 start a; grp; pic 11-group; rest open-after-grp 1
 step "The end"
 pic 09-end

@@ -43,6 +43,7 @@ rest() { # rest NAME ROUND : processor time over 60 seconds in which nobody touc
   n=$(python3 /walk-lib/cpu.py 60) || n='{"wall": 0, "cpu": 0, "processes": 0, "counted": {}, "parts": {}, "unread": ["cpu.py ended with an error"]}'
   [[ $n = *'"unread": []'* ]] || ok=false
   if [ "$1" = minimised ]; then hidden || { ok=false; say "  the window is not minimised"; }; fi
+  [ "$(python3 /walk-lib/names.py state)" = off ] || { ok=false; say "  accessibility is not off, it costs processor time of its own"; }
   alive || { ok=false; there=false; }
   say "$(N="$n" OK=$ok THERE=$there python3 - "$1" "$2" "$OUT/rest.jsonl" <<'P'
 import json, os, sys

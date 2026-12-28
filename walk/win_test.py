@@ -86,4 +86,6 @@ attempt("no chat without a window", "alice", [], 1, "chats can be opened: NO", "
 attempt("a click by role and text", 'tap "push button" "Lab Channel, *"', [chat], 0, click("280 155"))
 attempt("a role and text that is not there", 'tap "menu item" "New Story"', [chat], 1, 'there is menu item "New Story": NO', 'there is menu item "New Story": NO')
 attempt("accessibility needs no window", "names off", [], 0, "names off")
+attempt("a place kept in a variable called b", 'spot b "push button" "Lab Channel, *"; echo $b', [chat], 0, "280 155")
+attempt("alice does not scroll", "alice 5", [chat], 1, "alice takes no number, it does not scroll: NO", "alice takes no number")
 sys.exit(bool(faults))

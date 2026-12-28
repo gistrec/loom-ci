@@ -5,7 +5,7 @@ names.py on|off               turns accessibility on or off for the session
 names.py state                prints on or off
 names.py tree                 prints role, text and place of every visible element
 names.py el ROLE TEXT [N]     waits for the Nth visible element and prints x, y, width, height. A|B is either text, A* a text that starts with A
-names.py gone ROLE TEXT       waits until no such element is visible
+names.py gone ROLE TEXT       waits until no such element is visible, but others are
 WINDOW is the X window, WAIT the seconds to wait"""
 import os, re, subprocess, sys, time
 import gi
@@ -50,9 +50,10 @@ def elements():
     left, top, width, height = (int(re.search(rf"{word}: +(-?\d+)", info)[1]) for word in ("Absolute upper-left X", "Absolute upper-left Y", "Width", "Height"))
     known = run("xprop", "-id", window, "_NET_WM_PID", "_NET_WM_NAME")
     pid, title = int(re.search(r"PID\(CARDINAL\) = (\d+)", known)[1]), re.search(r'_NAME\(\w+\) = "(.*)"', known)
-    desktop, found = Atspi.get_desktop(0), []
+    desktop, found, on_bus = Atspi.get_desktop(0), [], False
     for app in filter(None, map(desktop.get_child_at_index, range(desktop.get_child_count()))):
         if app.get_process_id() != pid: continue
+        on_bus = True
         app.clear_cache()
         frames = [one for one in map(app.get_child_at_index, range(app.get_child_count())) if one]
         if len(frames) > 1: # the media viewer and others are windows of their own
@@ -63,6 +64,7 @@ def elements():
                 x, y, w, h = place(node)
                 if node.get_name() and w > 0 and h > 0 and 0 <= x + w // 2 < width and 0 <= y + h // 2 < height:
                     found.append((node.get_role_name(), node.get_name(), left + x, top + y, w, h))
+    if not on_bus: raise LookupError("the app is not on the accessibility bus")
     return found
 
 
@@ -79,12 +81,12 @@ while True:
     try:
         seen, why = elements(), ""
         match = [one for one in seen if one[0] == role and fits(one[1], wanted)]
-        if what == "gone" and not match: sys.exit()
+        if what == "gone" and seen and not match: sys.exit() # who sees nothing at all knows nothing
         if what == "el" and len(match) >= number:
             print(*match[number - 1][2:])
             sys.exit()
     except (GLib.Error, LookupError, TypeError) as reason: why = f" ({reason})"
     if time.time() > until: break
     time.sleep(0.2)
-print(f"{role} {wanted!r} {number} {'is still there' if what == 'gone' else 'is not there'}{why}. Visible are:", *(show(seen) or ["  nothing with a text"]), sep="\n", file=sys.stderr)
+print(f"{role} {wanted!r} {number} {'is still there, or nothing is visible' if what == 'gone' else 'is not there'}{why}. Visible are:", *(show(seen) or ["  nothing with a text"]), sep="\n", file=sys.stderr)
 sys.exit(1)

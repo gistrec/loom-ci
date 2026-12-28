@@ -107,10 +107,10 @@ names() { # names on|off|state|tree|el|gone ... : see names.py. In the main wind
 mid() { echo $(( $1 + $3 / 2 )) $(( $2 + $4 / 2 )); } # mid X Y W H : its middle
 el() { names el "$@"; } # el ROLE TEXT [N] : X Y W H, once it is there. A|B is either text, A* a text that starts with A
 gone() { names gone "$@"; } # gone ROLE TEXT : it is not there any more
-spot() { local b; if b=$(el "${@:2}"); then printf -v "$1" %s "$(mid $b)"; else check "there is $2 \"$3\"" false; return 1; fi; } # spot VARIABLE ROLE TEXT [N] : keeps the middle, for a click that may not wait
-tap() { local p; spot p "$@" && click $p; } # tap ROLE TEXT [N]
-rtap() { local p; spot p "$@" && rclick $p; }
-over() { local p; spot p "$@" && hover $p; }
+spot() { local spot_box; if spot_box=$(el "${@:2}"); then printf -v "$1" %s "$(mid $spot_box)"; else check "there is $2 \"$3\"" false; return 1; fi; } # spot VARIABLE ROLE TEXT [N] : keeps the middle, for a click that may not wait
+tap() { local tap_at; spot tap_at "$@" && click $tap_at; } # tap ROLE TEXT [N]
+rtap() { local tap_at; spot tap_at "$@" && rclick $tap_at; }
+over() { local tap_at; spot tap_at "$@" && hover $tap_at; }
 open_chats() { # open_chats NAME... : one after the other. Turns accessibility on only meanwhile, unless it is on. Uses none of the names above, which a step file may define anew
   local name box was id code=0
   id=$(win) && was=$(python3 /walk-lib/names.py state) || { check "chats can be opened" false; return 1; }
@@ -121,7 +121,7 @@ open_chats() { # open_chats NAME... : one after the other. Turns accessibility o
   done
   [ "$was" = on ] || python3 /walk-lib/names.py off
   sleep 0.8; return $code; }
-alice() { open_chats "Lab Channel" "Alice Cooper"; } # from another chat, so that it opens anew
+alice() { [ $# = 0 ] || { check "alice takes no number, it does not scroll" false; return 1; }; open_chats "Lab Channel" "Alice Cooper"; } # from another chat, so that it opens anew
 grp() { open_chats "Lab Group"; }
 
 item() { rclick $1 $2; click $3 $4; }
