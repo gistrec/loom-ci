@@ -34,3 +34,15 @@ story; add /tmp/send/moving.mp4; check "the video plays" plays; pic 20-moving
 sleep 10; check "the video still plays" plays
 step "Save the moving video"
 save 21-save /tmp/moving-film.mp4; pic 22-end
+
+# Processor time at rest, in the group Message Lab, where nothing moves by itself. Its place is found by its name, then the app starts anew without accessibility, which would cost processor time of its own.
+titled() { local i; for i in $(seq 10); do [ "$(xdotool getwindowname "$(win)")" = "$1" ] && return 0; sleep 1; done; return 1; }
+away() { w=$(win); xdotool windowminimize $w; rest minimised $round; xdotool windowactivate --sync $w; sleep 2; }
+step "Open the group Message Lab in a new account and wait until it is quiet"
+names on; export TG_OFFLINE_SEED_MESSAGES=1; WARM=28 start c; WARM=20 start c; spot group "push button" "Message Lab, *"
+names off; WARM=20 start c; click $group; check "the group is open" titled "Message Lab"; sleep 10; pic 40-quiet-chat
+for round in 1 2; do
+  step "Processor time at rest, round $round"
+  rest open $round; away
+done
+pic 41-end
