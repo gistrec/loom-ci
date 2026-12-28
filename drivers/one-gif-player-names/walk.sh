@@ -58,7 +58,7 @@ else:
     for e in found:
         if e[2] > x and y <= e[3] + e[5] / 2 <= y + h: print(" ", e[0], repr(e[1][:70]), *e[2:])
 P
-names() { MAIN=$(win) python3 /tmp/names.py "$@"; }
+names() { local id=; case $1 in on|off) ;; *) id=$(win);; esac; MAIN=$id python3 /tmp/names.py "$@"; }
 el() { names el "$@" 2>>/tmp/names.log; }              # el ROLE NAME [N] : x y width height
 mid() { echo $(( $1 + $3 / 2 )) $(( $2 + $4 / 2 )); }  # mid x y width height : its middle
 tap() { local b; if b=$(el "$@"); then click $(mid $b); else check "there is $1 $2" false; return 1; fi; } # tap ROLE NAME [N]
@@ -214,7 +214,7 @@ VStack(spacing: 0) {
 L
   } > $folder/entertainment.sidebar.loom; }
 docked() { # docked ROOT : the app in the wide window, with the GIF tab of the docked panel open
-  SIZE=1400x740 WARM=9 start $1; tap "push button" "Lab Channel, *"; tap "push button" "Alice Cooper, the album*"; sleep 1; el "radio button" GIFs >/dev/null || tap "push button" "$BUTTON"; sleep 1.5; tap "radio button" GIFs; sleep 3; at 640 600; cells; }
+  SIZE=1400x740 WARM=9 start $1; tap "push button" "Lab Channel, *"; tap "push button" "Alice Cooper, *"; sleep 1; el "radio button" GIFs >/dev/null || tap "push button" "$BUTTON"; sleep 1.5; tap "radio button" GIFs; sleep 3; at 640 600; cells; }
 wide() { check "GIF $1 is $2 points wide" [ "$(echo $3 | cut -d' ' -f3)" = "$2" ]; } # wide NUMBER WIDTH "X Y W H"
 rested() { other; sleep 8; check "Telegram has no focus" unfocused; check "GIF 1 rests" still "GIF 1" $A; check "GIF 2 rests" still "GIF 2" $B; crop $A /tmp/$1-1.png; crop $B /tmp/$1-2.png; }
 alike() { local n; n=$(compare -metric AE -fuzz 2% /tmp/narrowed-$1.png /tmp/drawn-$1.png null: 2>&1); note "GIF $1: ${n%% *} pixels differ from the picture that is drawn at this width at once"; [ "${n%% *}" = 0 ]; }
