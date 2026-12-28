@@ -66,18 +66,12 @@ jobs:
           echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
       - run: python3 -u rust_switch.py fetch
       - run: python3 -u rust_switch.py build
-      - run: python3 -u rust_switch.py compare
-      - name: Page faults of the text of a scan
+      - name: The time of every recorded input
         if: always()
         run: |
-          mkdir -p out large; lscpu | grep 'Model name'
-          work/old/.build/release/Measure large large; file=$(ls large/* | tail -1)
-          for round in 1 2 3 4 5; do for tune in none keep; do for side in old new; do
-            [ $tune = keep ] && export MALLOC_TRIM_THRESHOLD_=67108864 MALLOC_MMAP_THRESHOLD_=67108864 || unset MALLOC_TRIM_THRESHOLD_ MALLOC_MMAP_THRESHOLD_
-            /usr/bin/time -f 'faults %R seconds %e' work/$side/.build/release/Measure time $file 5 100000000 > t.txt 2>&1
-            echo "$round $tune $side $(tr '\n' ' ' < t.txt)" | tee -a out/faults.txt
-          done; done; done
-      - run: python3 -u rust_switch.py measure
+          mkdir -p out; work/old/.build/release/Measure make fixed.bin 0 1 fixed; work/old/.build/release/Measure make random.bin 6000 2 only
+          for set in fixed random; do for side in old new; do work/$side/.build/release/Measure answer $set.bin 0 > out/$set-$side.txt; done; done
+          python3 -c "import rust_module as c, json; json.dump(c.names_of(__import__('pathlib').Path('fixed.bin')), open('out/names.json', 'w'))"
       - if: ${{ !cancelled() }}
         run: python3 -u rust_switch.py check
       - if: ${{ !cancelled() }}
