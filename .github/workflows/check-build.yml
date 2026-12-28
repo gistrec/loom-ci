@@ -1,0 +1,42 @@
+name: check-build
+run-name: ${{ inputs.id || 'check-build' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        required: true
+      base:
+        description: Full hash of a commit of TelegramMessenger/telegram-macos@loom, an ancestor of the head
+        required: true
+      head:
+        description: Full hash of a commit in TelegramMessenger/telegram-macos or gistrec/telegram-macos
+        required: true
+  # A workflow outside the default branch can only be started by hand once it has run. This push does that and runs no job.
+  push:
+    branches: [check-build]
+    paths: [.github/workflows/check-build.yml]
+
+permissions:
+  contents: read
+
+env:
+  ID: ${{ inputs.id }}
+  BASE_SHA: ${{ inputs.base }}
+  HEAD_SHA: ${{ inputs.head }}
+
+jobs:
+  linux:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 -u check_build.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: result-check-build
+          path: out/
