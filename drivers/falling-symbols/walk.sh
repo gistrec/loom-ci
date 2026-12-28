@@ -1,5 +1,3 @@
-# A trial on an app that was built for something else: on the side "head" the two pictures are linked to where the program looks for them.
-if [ "$SIDE" = head ]; then for f in /app/Telegram/matrix/*; do ln -s "$f" /app/Telegram/; done; fi
 # Everything is found by role and name, over the accessibility bus that screen readers use. The mouse then clicks the middle of the element.
 cat > /tmp/names.py <<'P'
 """names.py on|off                 turns accessibility on or off for the session
@@ -70,27 +68,22 @@ go() { local b; if b=$(find_ "$1"); then click $(mid $b); else check "there is $
 gone() { ! names el slider "$1" 2>/dev/null; }
 look() { pic "$1"; echo "##### $1"; names tree; echo "#####"; }
 
-reach() { # reach NAME X Y : turns the wheel at X Y until NAME is in sight, and clicks it
-  local b i; for i in 1 2 3 4 5 6 7 8; do
-    b=$(find_ "$1") || { check "there is $1" false; echo "##### no $1"; names tree; echo "#####"; return 1; }
-    set -- "$1" "$2" "$3" $b; [ $(( $5 + $7 / 2 )) -lt 690 ] && { click $(mid $b); return; }
-    scroll "$2" "$3" 3; sleep 1; done; check "$1 comes into sight" false; }
 step "Start the app with the sample account"
 WARM=28 begin a
 names on
 # The offers of Telegram Premium and the order of its features come from the server, and without them the page stays empty in the sample account.
 # A debug build reads its pages from this folder first. Here it finds its own page of Telegram Premium with one offer and two features filled in.
 page=/tmp/pages/packages/PremiumUI/Sources/PremiumUI/Loom; mkdir -p $page
-find /app -name 'premium.boarding*' -exec ls -la {} +
 own=$(find /app -name premium.boarding.loom | head -1)
 sed -e 's|data.periods ?? \[\]|data.periods ?? [["months": 12, "amount": 3499, "currency": "USD"]]|' \
     -e 's|filter(data.perkOrder, |filter(data.perkOrder ?? [["id": "double_limits", "business": false], ["id": "more_upload", "business": false]], |' "$own" > $page/premium.boarding.loom
 diff "$own" $page/premium.boarding.loom
 step "Open the page of Telegram Premium"
-export TG_LOOM_SOURCE_ROOT=/tmp/pages; WARM=12 start a --open premium.boarding; sleep 2; look 09-premium
+export TG_LOOM_SOURCE_ROOT=/tmp/pages; WARM=12 start a --open premium.boarding; sleep 2; look 01-premium
 step "Open the page about uploads"
-go "Unlimited Cloud Storage*|Increased Upload Size*|4 GB*|Upload*"; sleep 4; look 10-uploads
-check "the symbols fall" moves "the page" 400 150 380 340 8 0.2
-film 11-uploads 400 130 380 540 3 sleep 3
+go "Unlimited Cloud Storage"; sleep 4; look 02-uploads
+n=$(states 404 200 64 280 8 0.2); note "left of the phone: $n different pictures out of 8"; check "the symbols fall" [ "$n" -ge 5 ]
+zoom 05-symbols 404 200 64 160
+film 03-uploads 400 130 380 540 3 sleep 3
 step "Go on without the accessibility bus"
-names off; at 1250 790; sleep 3; pic 12-end; cat /tmp/app.log | tail -20
+names off; at 1250 790; sleep 3; pic 04-end
