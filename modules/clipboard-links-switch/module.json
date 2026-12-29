@@ -1,0 +1,21 @@
+{
+  "crate": "clipboard-links",
+  "targets": [
+    {
+      "name": "PlatformServices",
+      "files": [
+        {
+          "path": "packages/PlatformServices/Sources/PlatformServices/PlatformPasteboard.swift",
+          "keep": [["^import Foundation", "^public struct PlatformPasteboardItem"]]
+        }
+      ]
+    },
+    {
+      "name": "Measure",
+      "files": [
+        "packages/PlatformServices/Sources/PlatformLinux/DesktopFileURI.swift",
+        "packages/PlatformServices/Sources/PlatformLinux/DesktopClipboardFormat.swift"
+      ]
+    }
+  ]
+}
