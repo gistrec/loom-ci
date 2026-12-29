@@ -45,7 +45,7 @@ GROUPS = {
 }
 SUBMODULES = ["packages/Loom", "submodules/libprisma", "third-party/twidget", "third-party/widget-sandbox", "submodules/tinyasr", "tools/agent-harness"]
 IOS_URL = native.IOS_URL
-IOS_BRANCH = "loom-macos-pin"
+LOOM_URL, LOOM_BRANCH = "https://github.com/TelegramMessenger/telegram-macos.git", "loom"
 # Folders of telegram-ios that portable manifests name directly. linked_folders adds those that links of the packages point to; the rest comes from the staged engine.
 IOS_FOLDERS = ["submodules/Utils/RangeSet", "submodules/TelegramUI/Components/PeerInfo/ProfileMusicAnalysis"]
 TESTS = ["-Xcxx", "-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"]
@@ -114,25 +114,24 @@ def fetch():
         file.write(f"key=windows-engine-1-{ios[:12]}-{tree[:12]}-{os.environ['SWIFT']}\nios={ios}\n")
 
 
+def loom_base():
+    """A repository with the newest commit of loom in COMMIT, and that commit. A run knows only one commit, and one of ours is later than its base, but both sides have to get the same engine."""
+    folder = W / "loom-commits"
+    run(["git", "init", "--quiet", "--bare", str(folder)])
+    # Only the commits, without a single file.
+    run(["git", "fetch", "--quiet", "--filter=tree:0", LOOM_URL, f"{LOOM_BRANCH}:{LOOM_BRANCH}"], folder, 4)
+    run(["git", "fetch", "--quiet", "--filter=tree:0", output(["git", "remote", "get-url", "origin"], ROOT), os.environ["COMMIT"]], folder, 4)
+    return folder, output(["git", "merge-base", LOOM_BRANCH, os.environ["COMMIT"]], folder)
+
+
 def ios_commit():
-    """The commit of telegram-ios that the Linux checks take too: the pinned one when it is public, otherwise the substitute."""
+    """The commit of telegram-ios that the Linux checks take too: the pinned one when it is public, otherwise the public one of the day of the base."""
     pinned = output(["git", "rev-parse", "HEAD:" + native.IOS], ROOT)
     # In a repository of its own, because the filter stays in the settings of the one that fetches.
     asked = W / "ios-commit"
     run(["git", "init", "--quiet", "--bare", str(asked)])
     run(["git", "remote", "add", "origin", IOS_URL], asked)
-    for commit in (pinned, native.IOS_SUBSTITUTE):
-        for attempt in range(4):
-            done = subprocess.run(["git", "fetch", "--quiet", "--depth", "1", "--filter=tree:0", "origin", commit], cwd=asked, stderr=subprocess.PIPE, text=True)
-            if not done.returncode:
-                return commit
-            print(done.stderr, flush=True)
-            if "not our ref" in done.stderr:
-                break
-            time.sleep(10 * (attempt + 1))
-        else:
-            raise SystemExit("check_windows: GitHub did not say whether it has a commit of telegram-ios")
-    raise SystemExit("check_windows: neither the pinned telegram-ios commit nor the substitute can be fetched")
+    return native.choose_ios(asked, pinned, lambda: native.ios_of_the_day(*loom_base()), "--depth", "1", "--filter=tree:0")
 
 
 def links():
@@ -188,7 +187,7 @@ def engine():
     ios = ROOT / "submodules/telegram-ios"
     if ios.is_dir():
         ios.rmdir()
-    run(["git", "clone", "--quiet", "--filter=blob:none", "--single-branch", "--branch", IOS_BRANCH, IOS_URL, str(ios)], tries=2)
+    run(["git", "clone", "--quiet", "--filter=blob:none", "--single-branch", "--branch", native.IOS_BRANCH, IOS_URL, str(ios)], tries=2)
     run(["git", "fetch", "--quiet", "--filter=blob:none", "origin", os.environ["IOS"]], ios, 4)
     run(["git", "checkout", "--quiet", "--detach", os.environ["IOS"]], ios)
     run(["git", "submodule", "update", "--init", "--", "third-party/mtproto-engine"], ios, 3)

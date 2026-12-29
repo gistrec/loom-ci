@@ -159,17 +159,40 @@ class LinkTests(Case):
         self.assertEqual(len(windows.FAULTS), 1)
         self.assertTrue(windows.FAULTS[0].startswith("broken link: "))
 
+    def test_our_commit_gets_the_engine_of_its_base(self):
+        loom, fork = self.log.parent / "loom", self.log.parent / "fork"
+        loom.mkdir()
+        self.git("init", "-q", "-b", "loom", cwd=loom)
+        base = self.dated(loom, "2026-12-28T10:00:00Z")
+        self.git("clone", "-q", str(loom), str(fork), cwd=loom)
+        ours = self.dated(fork, "2026-12-29T10:00:00Z")
+        self.dated(loom, "2026-12-28T12:00:00Z")
+        for folder in (loom, fork):
+            self.git("config", "uploadpack.allowAnySHA1InWant", "true", cwd=folder)
+            self.git("config", "uploadpack.allowFilter", "true", cwd=folder)
+        for name, remote, commit in (("a", loom, base), ("b", fork, ours)):
+            with self.subTest(name), patch.object(windows, "W", self.log.parent / name), patch.object(windows, "LOOM_URL", loom.as_uri()), patch.dict(os.environ, {"COMMIT": commit}), \
+                    patch.object(windows, "output", lambda command, cwd=None, real=windows.output: remote.as_uri() if "get-url" in command else real(command, cwd)):
+                folder, found = windows.loom_base()
+                self.assertEqual(found, base)
+                self.assertEqual(self.git("show", "--no-patch", "--format=%ct", found, cwd=folder), "1798452000")
+
+    def dated(self, folder, date):
+        with patch.dict(os.environ, {"GIT_COMMITTER_DATE": date}):
+            self.git("commit", "-q", "--allow-empty", "-m", date, cwd=folder)
+        return self.git("rev-parse", "HEAD", cwd=folder)
+
     def test_the_commit_is_the_one_of_the_linux_checks(self):
         places = (patch.object(windows, "W", self.log.parent / name) for name in ("one", "two", "three"))
-        with next(places), patch.object(windows.native, "IOS_SUBSTITUTE", self.tip):
+        with next(places), patch.object(windows.native, "ios_of_the_day", lambda *base: self.tip), patch.object(windows, "loom_base", lambda: ("folder", "base")):
             self.assertEqual(windows.ios_commit(), self.tip)
         self.git("commit", "-q", "--allow-empty", "-m", "newer", cwd=self.ios)
         pinned = self.git("rev-parse", "HEAD", cwd=self.ios)
         self.commit(pinned)
-        with next(places), patch.object(windows.native, "IOS_SUBSTITUTE", self.tip):
+        with next(places), patch.object(windows.native, "ios_of_the_day", lambda *base: self.tip), patch.object(windows, "loom_base", lambda: ("folder", "base")):
             self.assertEqual(windows.ios_commit(), pinned)
         # Without an answer nobody knows whether the pinned commit is public.
-        with next(places), patch.object(windows, "IOS_URL", str(self.log.parent / "nothing")), patch.object(windows.time, "sleep"), self.assertRaisesRegex(SystemExit, "did not say"):
+        with next(places), patch.object(windows, "IOS_URL", str(self.log.parent / "nothing")), patch.object(windows.native, "ios_of_the_day", lambda *base: self.tip), patch.object(windows, "loom_base", lambda: ("folder", "base")), patch.object(windows.time, "sleep"), self.assertRaisesRegex(SystemExit, "did not say"):
             windows.ios_commit()
 
 
