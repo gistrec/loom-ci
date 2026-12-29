@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Joins ./raw and the built.json files into ./result: result.json, walk.log and the pictures."""
+"""Joins ./raw and the built.json files into ./result: result.json, walk.log, the pictures and the recordings."""
 import hashlib, json, os, shutil
 from pathlib import Path
 
@@ -16,6 +16,16 @@ for side, word in (("base", "before"), ("head", "after")):
         if (raw / f"{name}.jpg").is_file():
             shutil.copy(raw / f"{name}.jpg", result / f"{word}-{name}.jpg")
             pictures.append(f"{word}-{name}.jpg")
+    films = []
+    for film in map(json.loads, lines("films.jsonl")):
+        name, kept = f"{word}-{film['name']}.mp4", raw / f"{film['name']}.mp4"
+        if name in [one["name"] for one in films]:
+            errors.append(f"the {side} has two recordings {film['name']}")
+        elif not kept.is_file() or hashlib.sha256(kept.read_bytes()).hexdigest() != film["sha256"]:
+            errors.append(f"the {side} has no recording {film['name']} as the step made it")
+        else:
+            shutil.copy(kept, result / name)
+            films.append({"name": name, "sha256": film["sha256"], "seconds": film["seconds"]})
     for name in ("app.log", "output.txt"):
         if (raw / name).is_file():
             shutil.copy(raw / name, result / f"{word}-{name}")
@@ -32,7 +42,7 @@ for side, word in (("base", "before"), ("head", "after")):
             rest.setdefault(one["name"], []).append({key: one[key] for key in ("wall", "cpu", "processes", "counted", "parts", "unread")})
     elif rounds and side == "head":
         errors.append("the head was not measured at rest: it ended or its window was not minimised")
-    sides[side] = {"commit": build.get("commit"), "build_exit": build.get("build_exit"), "build_run": build.get("run"), "telegram_ios": build.get("telegram_ios"), "started": (raw / "started").is_file(), "steps": steps, "pictures": pictures, "rest": rest, "outlived": lines("outlived.txt")}
+    sides[side] = {"commit": build.get("commit"), "build_exit": build.get("build_exit"), "build_run": build.get("run"), "telegram_ios": build.get("telegram_ios"), "started": (raw / "started").is_file(), "steps": steps, "pictures": pictures, "films": films, "rest": rest, "outlived": lines("outlived.txt")}
     log += [f"[{side}] commit {build.get('commit')}, build exit {build.get('build_exit')}"] + lines("walk.txt") + [""]
     whole = whole and (raw / "done").is_file()
     if build.get("commit") != env["BASE" if side == "base" else "HEAD"]:

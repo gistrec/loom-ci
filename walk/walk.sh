@@ -16,6 +16,7 @@ group() { sudo mkdir -p "/sys/fs/cgroup/walk-$1" && echo "--cgroupns host -v /sy
 docker run --rm --network none $(group test) -v "$PWD/walk:/walk-lib:ro" walk python3 /walk-lib/cpu_test.py || { echo "::error::cpu.py measures wrongly here"; exit 1; }
 docker run --rm --network none -v "$PWD/walk:/walk-lib:ro" walk python3 /walk-lib/win_test.py || { echo "::error::lib.sh finds the wrong window or clicks a wrong place"; exit 1; }
 docker run --rm --network none -v "$PWD/walk:/walk-lib:ro" walk python3 /walk-lib/names_test.py || { echo "::error::names.py finds the wrong element"; exit 1; }
+docker run --rm --network none -v "$PWD/walk:/walk-lib:ro" walk python3 /walk-lib/film_test.py || { echo "::error::film keeps no recording, or one that does not move"; exit 1; }
 for side in base head; do
   raw=$PWD/raw/$side; mkdir -p "$raw" "$PWD/app-$side"
   package=apps/app-$side/Telegram.tar.gz
