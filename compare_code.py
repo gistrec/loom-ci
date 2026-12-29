@@ -185,10 +185,13 @@ def collect(name, bundle, scratch, out, images=None):
     missing = sorted(set(WATCHED) - objects.keys())
     if missing:
         raise SystemExit(f"check: the build has no {', '.join(missing)}")
-    programs = sorted((bundle / "Contents/MacOS").iterdir())
-    if len(programs) != 1:
-        raise SystemExit(f"check: {len(programs)} programs in {bundle.name}")
-    program, symbols = program_facts(programs[0], watched)
+    main = bundle / "Contents/MacOS" / bundle.stem
+    # The first run found a second entry beside the program (52476560767), and nothing may lie there unseen.
+    beside = {path.relative_to(bundle).as_posix(): [path.stat().st_size, hashlib.sha256(path.read_bytes()).hexdigest()] for path in sorted(bundle.rglob("*")) if path.is_file() and path != main}
+    print(f"check: {bundle.name} has {main.name} and {beside}", flush=True)
+    if not main.is_file():
+        raise SystemExit(f"check: no program {main.name} in {bundle.name}")
+    program, symbols = program_facts(main, watched)
     if not program["functions"] or not program["objects"]:
         raise SystemExit("check: the program names no function of the watched files or none of its objects")
     (folder / "symbols.txt.gz").write_bytes(gzip.compress("".join(f"{address:x} {section} {symbol}\n" for address, section, symbol in symbols).encode(), mtime=0))
@@ -197,7 +200,7 @@ def collect(name, bundle, scratch, out, images=None):
         if path.is_file() and not path.is_symlink():
             facts, _ = object_facts(path)
             libraries[plain(path.relative_to(scratch.parent))] = {"mapped": None if images is None else os.path.realpath(path) in images, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), **facts}
-    return {"objects": objects, "program": program, "mapped": None if images is None else [plain(image) for image in images], "available": libraries}
+    return {"objects": objects, "program": program, "beside": beside, "mapped": None if images is None else [plain(image) for image in images], "available": libraries}
 
 
 def first_apart(one, other):
@@ -220,6 +223,7 @@ def compare(one, other):
             "objects_with_other_code": {key: rows[0] for key, rows in objects.items() if rows[0]}, "objects_only_about": [key for key, rows in objects.items() if rows[1] and not rows[0]],
             "functions": functions, "functions_moved": sum("address" in found for found in functions.values()), "moved_by": sorted({second["functions"][name]["address"] - first["functions"][name]["address"] for name in functions if name in first["functions"] and name in second["functions"]}),
             "program_sections": sections([first["sections"], second["sections"]]), "order_of_objects": first_apart(first["objects"], second["objects"]), "libraries_named": first_apart(first["libraries"], second["libraries"]),
+            "beside_the_program": {name: [side["beside"].get(name) for side in (one, other)] for name in sorted({*one["beside"], *other["beside"]}) if one["beside"].get(name) != other["beside"].get(name)},
             "mapped": "no whole list from dyld" if one["mapped"] is None or other["mapped"] is None else first_apart(one["mapped"], other["mapped"]),
             # These lie in the folders of the build. Only `mapped` tells whether the test has one of them in its process.
             "available": {name: "only in one" if name not in one["available"] or name not in other["available"] else {"mapped": [side["available"][name]["mapped"] for side in (one, other)], "same_file": one["available"][name]["sha256"] == other["available"][name]["sha256"], "run": sections([side["available"][name]["run"] for side in (one, other)])} for name in sorted({*one["available"], *other["available"]})}}

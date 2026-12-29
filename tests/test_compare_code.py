@@ -78,14 +78,14 @@ class CompareTests(unittest.TestCase):
     def setUp(self):
         code = lambda value: {"run": {"__TEXT,__text": [[8, 4, value, ""]]}, "about": {"__DWARF,__debug_info": [[1, 1, "d", ""]]}}
         function = {"address": 8, "size": 8, "line": 8, "page": 8, "bytes": "x", "before": "_a", "after": "_c"}
-        self.one = {"objects": {**{key: code("x") for key in cc.WATCHED}, "Other.build/A.swift.o": code("y")}, "mapped": ["/usr/lib/a", "/w/lib.dylib"], "available": {"lib.dylib": {"mapped": True, "sha256": "1", **code("r")}},
+        self.one = {"objects": {**{key: code("x") for key in cc.WATCHED}, "Other.build/A.swift.o": code("y")}, "beside": {"x": [1, "a"], "y": [1, "b"]}, "mapped": ["/usr/lib/a", "/w/lib.dylib"], "available": {"lib.dylib": {"mapped": True, "sha256": "1", **code("r")}},
                     "program": {"sections": {"__TEXT,__text": [0, 16, "p"]}, "libraries": ["/usr/lib/a"], "objects": ["x.o", "y.o"], "functions": {"_b": function}}}
         self.other = copy.deepcopy(self.one)
 
     def test_two_equal_builds(self):
         found = cc.compare(self.one, self.other)
         self.assertTrue(found["watched_code_equal"] and found["order_of_objects"]["equal"] and found["libraries_named"]["equal"])
-        self.assertEqual((found["objects_with_other_code"], found["functions"], found["functions_moved"], found["program_sections"], found["available"], found["mapped"]["equal"]), ({}, {"_b": []}, 0, [], {"lib.dylib": {"mapped": [True, True], "same_file": True, "run": []}}, True))
+        self.assertEqual((found["objects_with_other_code"], found["functions"], found["functions_moved"], found["program_sections"], found["available"], found["mapped"]["equal"], found["beside_the_program"]), ({}, {"_b": []}, 0, [], {"lib.dylib": {"mapped": [True, True], "same_file": True, "run": []}}, True, {}))
 
     def test_every_difference_has_its_own_place(self):
         self.other["objects"][cc.WATCHED[0]]["run"]["__TEXT,__text"][0][2] = "z"
@@ -95,12 +95,13 @@ class CompareTests(unittest.TestCase):
         self.other["program"]["objects"] = ["y.o", "x.o", "z.o"]
         self.other["available"]["lib.dylib"].update(sha256="2", mapped=None)
         self.other["mapped"] = None
+        self.other["beside"] = {"x": [2, "c"], "y": [1, "b"]}
         found = cc.compare(self.one, self.other)
         self.assertFalse(found["watched_code_equal"])
         self.assertEqual(sorted(found["objects_with_other_code"]), ["New.build/B.swift.o", "Other.build/A.swift.o", cc.WATCHED[0]])
         self.assertEqual((found["objects_only_about"], found["functions"], found["moved_by"], found["functions_moved"]), ([cc.WATCHED[1]], {"_b": ["address", "line"]}, [16], 1))
         self.assertEqual(found["order_of_objects"], {"equal": False, "same_until": 0, "of": [2, 3], "only_first": [], "only_second": ["z.o"]})
-        self.assertEqual((found["available"], found["mapped"]), ({"lib.dylib": {"mapped": [True, None], "same_file": False, "run": []}}, "no whole list from dyld"))
+        self.assertEqual((found["available"], found["mapped"], found["beside_the_program"]), ({"lib.dylib": {"mapped": [True, None], "same_file": False, "run": []}}, "no whole list from dyld", {"x": [[1, "a"], [2, "c"]]}))
 
 
 class MappedTests(unittest.TestCase):
@@ -134,6 +135,7 @@ class CollectTests(unittest.TestCase):
                 (debug / key).write_bytes(mach_o(CODE, ["_a", "_b"]))
             bundle = debug / "P.xctest"
             (bundle / "Contents/MacOS").mkdir(parents=True)
+            (bundle / "Contents/MacOS/P.other").write_text("x")
             (bundle / "Contents/MacOS/P").write_bytes(mach_o(CODE, ["_a", "_b"], ["/w/x.o"], kind=8))
             rust.mkdir(parents=True)
             for place in (debug / "lib.dylib", rust / "lib.dylib"):
@@ -142,6 +144,7 @@ class CollectTests(unittest.TestCase):
             with mock.patch.object(cc, "listing", lambda path: b""):
                 facts = cc.collect("head", bundle, scratch, root / "out", [str(rust / "lib.dylib"), "/usr/lib/lib.dylib"])
         self.assertEqual({name: row["mapped"] for name, row in facts["available"].items()}, {"build-side/debug/lib.dylib": False, "source/rust/app/build/lib.dylib": True})
+        self.assertEqual({name: row[0] for name, row in facts["beside"].items()}, {"Contents/MacOS/P.other": 1})
         self.assertTrue(facts["mapped"][0].endswith("/side-side/source/rust/app/build/lib.dylib"))
 
 
