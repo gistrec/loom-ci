@@ -245,7 +245,7 @@ fixtures.prepare(pathlib.Path("/tmp/lab"), fixtures.history(a.count, a.only, a.w
 P
   unset TG_OFFLINE_SEED_TABS
   export TG_ISOLATED_PROFILE=$profile TG_OFFLINE_SEED=$SEED TG_OFFLINE_SEED_STRESS=300 TG_OFFLINE_SEED_STRESS_RATE=$rate TG_OFFLINE_SEED_STRESS_PEER=$PEER TG_OFFLINE_SEED_STRESS_ROOT=/tmp/roots \
-    TG_OFFLINE_SEED_STRESS_THEME=classic TG_OFFLINE_SEED_ONLINE=1 TG_RUST_ONLY=1 SWIFT_DETERMINISTIC_HASHING=1
+    TG_OFFLINE_SEED_STRESS_THEME=classic TG_OFFLINE_SEED_ONLINE=1 SWIFT_DETERMINISTIC_HASHING=1
   mkdir -p /tmp/roots; SAMPLE=$SEED WARM=1 start $profile ${OPEN:---open chat.screen} --peer $PEER --day
   local i; for i in $(seq 60); do [ -s /tmp/roots/$profile/stress-peer ] && break; sleep 1; done
   # The mark comes before the window shows the chat, with many updates long before.
@@ -280,7 +280,7 @@ WARM=20 begin a
 list_lab() {
   local chat=$1; shift
   OPEN="--open settings.appearance" TITLE=Telegram REST=3 lab 0 "$@"; names on; sleep 1
-  tap "toggle button" "Bubble Mode"; tap "push button" "$chat, *"; names off; sleep 8
+  tap "toggle button" "Bubble Mode"; tap "push button" "$chat*"; names off; sleep 8
   check "the chat is open without bubbles" [ "$(xdotool getwindowname "$(win)")" = "$chat" ]; at $AT; }
 used() { awk '$1 == "usage_usec" { print $2 }' /app-cgroup/cpu.stat; }
 turns() { at $AT; local from=$(used); turn 4 120 0.05; turn 5 60 0.05; turn 4 60 0.05; sleep 2; note "$1: $(( ($(used) - from) / 1000 )) ms of processor"; }
