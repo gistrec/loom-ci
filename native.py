@@ -13,11 +13,12 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 
 IOS = "submodules/telegram-ios"
 IOS_URL = "https://github.com/TelegramMessenger/Telegram-iOS.git"
-# telegram-macos pins a telegram-ios commit that is not public. This is the tip of the public branch loom-macos-pin.
-IOS_SUBSTITUTE = "9dc6a9106a16162e6935e90f8ee39864e4bfd2b1"
+# telegram-macos pins a telegram-ios commit that is not public. This public branch has what the maintainers published of it.
+IOS_BRANCH = "loom-macos-pin"
 HTTPS = ["-c", "url.https://github.com/.insteadOf=git@github.com:"]
 SWIFT_SUBMODULES = ["packages/Loom", "submodules/Sparkle", "submodules/tgcalls", "submodules/tlottie", "submodules/tinyasr", "third-party/twidget", "third-party/widget-sandbox", "tools/agent-harness"]
 SCRIPTS = ["scripts/configure_frameworks.sh", "scripts/framework-inputs.sh", "scripts/sync-headers.sh", "scripts/xcode27.sh", "scripts/flatc",
@@ -54,24 +55,37 @@ def update(folder, paths):
         run(["git", *HTTPS, "submodule", "update", "--init", "--force", "--recursive", "--depth", "1", "--jobs", "4", "--", *paths], folder)
 
 
-def fetch_ios(root):
-    """The pinned telegram-ios commit when it is public, otherwise the substitute. Returns the commit used."""
+def ios_of_the_day(root, base):
+    """The newest public commit of telegram-ios at the time of the base, as the walk through the app takes it. An older base gets the engine of its own day, and nobody has to raise anything."""
+    date, moment = output(["git", "show", "--no-patch", "--format=%cI %ct", base], root).split()
+    with tempfile.TemporaryDirectory() as folder:
+        # Only the commits, without a single file.
+        run(["git", "clone", "--quiet", "--bare", "--filter=tree:0", "--single-branch", "--branch", IOS_BRANCH, IOS_URL, folder], root)
+        found = output(["git", "log", "-1", f"--before={date}", "--format=%H %ct", IOS_BRANCH], folder).split()
+    if len(found) != 2 or int(found[1]) > int(moment):
+        raise SystemExit(f"native: {IOS_BRANCH} has no commit for a base of {date}")
+    print(f"telegram-ios {found[0]} for a base of {date}", flush=True)
+    return found[0]
+
+
+def fetch_ios(root, base):
+    """The pinned telegram-ios commit when it is public, otherwise the public one of the day of the base. Returns the commit used."""
     folder = root / IOS
     if not (folder / ".git").exists():
         folder.mkdir(parents=True, exist_ok=True)
         run(["git", "init", "--quiet"], folder)
         run(["git", "remote", "add", "origin", IOS_URL], folder)
     pinned = output(["git", "rev-parse", "HEAD:" + IOS], root).strip()
-    for commit in (pinned, IOS_SUBSTITUTE):
+    for commit in (pinned, ios_of_the_day(root, base)):
         if subprocess.run(["git", "fetch", "--quiet", "--depth", "1", "origin", commit], cwd=folder).returncode == 0:
             run(["git", "checkout", "--quiet", "--force", "--detach", commit], folder)
             return commit
-    raise SystemExit("native: neither the pinned telegram-ios commit nor the substitute can be fetched")
+    raise SystemExit("native: neither the pinned telegram-ios commit nor the public one of its day can be fetched")
 
 
-def sources(root, level):
+def sources(root, level, base):
     """Everything `level` needs next to the commit checked out in root."""
-    ios = fetch_ios(root)
+    ios = fetch_ios(root, base)
     update(root, SWIFT_SUBMODULES + LEVELS[level]["top"])
     update(root / IOS, LEVELS[level]["ios"])
     finish_checkout(root)
@@ -83,7 +97,7 @@ def finish_checkout(root):
     manifest = root / IOS / "submodules/TelegramCore/Package.swift"
     text = manifest.read_text()
     if "ImplicitStrongCapture" not in text:
-        # xcode27.sh makes this edit too, but it does not know the layout of the substitute commit.
+        # xcode27.sh makes this edit too, but it does not know the layout of the public commits.
         manifest.write_text(text.replace('.unsafeFlags(["-warnings-as-errors"])', '.unsafeFlags(["-warnings-as-errors", "-Wwarning", "ImplicitStrongCapture"])'))
     run(["bash", "scripts/xcode27.sh", "apply"], root)
     # The script also drops the .metal resources, for Xcode's sake. Without them SwiftPM's own build system makes no Bundle.module.

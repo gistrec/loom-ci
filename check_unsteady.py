@@ -102,7 +102,7 @@ def built_side(part, values, label, out):
             if cs.xcode_scheme(types.SimpleNamespace(values={**values, "red": "", "mutant": ""}, git=tree.git)):
                 raise SystemExit("check: Xcode tests this package, and this measurement knows only packages that SwiftPM tests")
             tree.checkout("base")
-            native.sources(tree.root, cp.LEVEL)
+            native.sources(tree.root, cp.LEVEL, values["base"])
             native.run(["tar", "-xf", str(pathlib.Path("artifact/libraries/native.tar").resolve())], tree.root)
         flags, environment = (cs.mac_prepare if values["system"] == "mac" else cs.linux_prepare)(said, tree)(label)
         environment = {**os.environ, **(environment or {})}

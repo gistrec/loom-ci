@@ -187,7 +187,7 @@ def fetch_sources():
     """The native libraries are built from the base, so code of the commit under test never reaches the cache."""
     values, tree = set_up()
     tree.git("checkout", "--quiet", "--force", "--detach", values["BASE_SHA"])
-    ios = native.sources(tree.root, tree.level)
+    ios = native.sources(tree.root, tree.level, values["BASE_SHA"])
     key = native.key(tree.root, tree.level, values["BASE_SHA"], ios)
     if key != native.key(tree.root, tree.level, values["HEAD_SHA"], ios):
         raise SystemExit("check: the commit changes the inputs of the native libraries, which are built from the base")
