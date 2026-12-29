@@ -12,7 +12,7 @@ SECS=30
 motion() { # motion 1|0
   local home; for home in "$HOME" "$(getent passwd "$(id -u)" | cut -d: -f6)"; do
     mkdir -p "$home/.config/gtk-3.0"; printf '[Settings]\ngtk-enable-animations=%s\n' "$1" > "$home/.config/gtk-3.0/settings.ini"; done; }
-SEEN="40 60 1000 330" # the upper part of the window, with the photo and the gifts
+SEEN="540 34 400 164" # the photo and the gifts, without the icon above the chat list that turns while the app connects
 step "Round $ROUND: start with six different gifts"
 motion 1
 check "the six files are there" [ $n = 6 -a -s /tmp/fix/gift6.tgs ]
