@@ -19,6 +19,9 @@ git fetch -q --depth 1 origin "$commit"
 git checkout -q --detach FETCH_HEAD
 [ "$(git rev-parse HEAD)" = "$commit" ]
 for part in packages/Loom submodules/tlottie third-party/twidget; do git submodule update --init --recursive --force --depth 1 -- $part; done
+cargo fetch --locked --manifest-path rust/app/Cargo.toml
+rust/app/build.sh
+ls -la rust/app/build
 (cd packages/Loom/Devkit/gpui && rustup toolchain install)
 (cd packages/Loom/Devkit/desktop && LOOM_HOST_AVX2=0 CARGO_PROFILE_RELEASE_LTO=false ./package.sh)
 desktop=$PWD/packages/Loom/Devkit/desktop/dist/LoomDesktop/LoomDesktop; [ -x "$desktop" ] || { ls -R packages/Loom/Devkit/desktop/dist | head -30; exit 1; }
