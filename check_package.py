@@ -132,17 +132,12 @@ class Tree:
             check.run(["git", "apply", "--whitespace=nowarn", str(WHERE / "breakages" / (name + ".patch"))], cwd=self.root)
 
     def ios(self):
-        """telegram-ios with its history, which stage.py reads. Both sides get the one of the base. Returns the commit used and whether it is the pinned one."""
+        """telegram-ios with its history, which stage.py reads. Both sides get the one that the run was given. Returns the commit used and whether it is the pinned one."""
         folder = self.root / native.IOS
         shutil.rmtree(folder, ignore_errors=True)
         check.run(["git", "clone", "--quiet", "--filter=blob:none", "--no-checkout", "--single-branch", "--branch", native.IOS_BRANCH, native.IOS_URL, str(folder)])
-        pinned = self.git("rev-parse", "HEAD:" + native.IOS).strip()
-        for commit in (pinned, native.ios_of_the_day(self.root, self.values["base"])):
-            known = check.run(["git", "cat-file", "-e", commit + "^{commit}"], cwd=folder, check=False).returncode == 0
-            if known or check.run(["git", "fetch", "--quiet", "--filter=blob:none", "origin", commit], cwd=folder, check=False).returncode == 0:
-                check.run(["git", "checkout", "--quiet", "--force", "--detach", commit], cwd=folder)
-                return {"commit": commit, "pinned": commit == pinned}
-        raise SystemExit("check: no telegram-ios commit can be fetched")
+        commit = native.take_ios(folder, "--filter=blob:none")
+        return {"commit": commit, "pinned": commit == self.git("rev-parse", "HEAD:" + native.IOS).strip()}
 
 
 # --- engine
@@ -180,7 +175,7 @@ def native_libraries(part, tree):
     """Name the libraries of the base and find an earlier run that built them. They never come from the head."""
     part.data.update(tree.clone())
     tree.checkout("base")
-    ios = native.sources(tree.root, LEVEL, tree.values["base"])
+    ios = native.sources(tree.root, LEVEL)
     key = native.key(tree.root, LEVEL, tree.values["base"], ios)
     if key != native.key(tree.root, LEVEL, tree.values["head"], ios):
         raise SystemExit("check: the commit changes the inputs of the native libraries, which are built from the base")
@@ -202,7 +197,7 @@ def libraries(tree):
     """The sources the libraries were built next to, and the libraries."""
     tree.clone()
     tree.checkout("base")
-    native.sources(tree.root, LEVEL, tree.values["base"])
+    native.sources(tree.root, LEVEL)
     archive = pathlib.Path("artifact/libraries/native.tar").resolve()
     native.run(["tar", "-xf", str(archive)], tree.root)
     archive.unlink()
@@ -931,6 +926,9 @@ def combine(values, needs, parts, run):
             target += [{"job": job, **row} for row in rows]
         if conclusion != ("failure" if any(found) else "success"):
             refuse("conclusion", f"the job is {conclusion} with {len(found[0])} errors and {len(found[1])} upstream errors")
+    engines = {part.get("ios") for part in parts.values() if part}
+    if len(engines) > 1:
+        errors.append({"job": "verdict", "code": "other_engine", "text": f"the jobs used different commits of telegram-ios: {sorted(map(str, engines))}"})
     leftovers, used = (parts.get("lint") or {}).get("leftovers"), (parts.get("linux") or {}).get("modules")
     if not isinstance(leftovers, list):
         if parts.get("lint"):
@@ -976,7 +974,7 @@ def main(command):
     if command == "libraries":
         return libraries(tree)
     part = Part(command, values, out)
-    part.data["machine"] = platform.platform()
+    part.data.update(machine=platform.platform(), ios=native.named_ios())
     with part.running():
         {"engine": engine, "native": native_libraries, "lint": lint, "linux": linux, "mac": mac}[command](part, tree)
     part.exit()

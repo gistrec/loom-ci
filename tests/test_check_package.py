@@ -489,6 +489,12 @@ class VerdictTests(unittest.TestCase):
 
     def test_red_job_without_a_reason_and_green_job_with_one(self):
         self.assertEqual(self.codes(self.combine(needs={"mac": {"result": "failure"}})), [("mac", "conclusion")])
+
+    def test_all_jobs_used_one_engine(self):
+        same = {job: {"ios": "a" * 40} for job in cp.JOBS}
+        self.assertEqual(self.combine(**same)["verdict"], "pass")
+        for other in ("b" * 40, None):
+            self.assertEqual(self.codes(self.combine(**{**same, "mac": {"ios": other}})), [("verdict", "other_engine")])
         self.assertEqual(self.codes(self.combine(needs={"mac": {"result": "skipped"}})), [("mac", "conclusion")])
         self.assertIn(("lint", "conclusion"), self.codes(self.combine(lint={"errors": [{"code": "a", "text": "b"}]}, needs={"lint": {"result": "success"}})))
 

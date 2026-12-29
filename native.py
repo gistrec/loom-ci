@@ -14,9 +14,11 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 
 IOS = "submodules/telegram-ios"
 IOS_URL = "https://github.com/TelegramMessenger/Telegram-iOS.git"
+LOOM_URL = "https://github.com/TelegramMessenger/telegram-macos.git"
 # telegram-macos pins a telegram-ios commit that is not public. This public branch has what the maintainers published of it.
 IOS_BRANCH = "loom-macos-pin"
 HTTPS = ["-c", "url.https://github.com/.insteadOf=git@github.com:"]
@@ -68,24 +70,70 @@ def ios_of_the_day(root, base):
     return found[0]
 
 
-def fetch_ios(root, base):
-    """The pinned telegram-ios commit when it is public, otherwise the public one of the day of the base. Returns the commit used."""
+def is_public(folder, commit, *options):
+    """Fetch a commit into this repository. False only when GitHub says that it does not have it. Without an answer nobody knows, so the run stops there."""
+    for attempt in range(4):
+        done = subprocess.run(["git", "fetch", "--quiet", *options, "origin", commit], cwd=folder, stderr=subprocess.PIPE, text=True)
+        if not done.returncode:
+            return True
+        print(done.stderr, flush=True)
+        if "not our ref" in done.stderr:
+            return False
+        time.sleep(10 * (attempt + 1))
+    raise SystemExit(f"native: GitHub did not say whether it has telegram-ios {commit}")
+
+
+def choose_ios(folder, pinned, of_the_day, *options):
+    """The pinned commit when it is public, otherwise what `of_the_day` finds. That is asked only then. The commit is fetched into the folder."""
+    if is_public(folder, pinned, *options):
+        return pinned
+    commit = of_the_day()
+    if not is_public(folder, commit, *options):
+        raise SystemExit("native: neither the pinned telegram-ios commit nor the public one of its day can be fetched")
+    return commit
+
+
+def resolve_ios(base):
+    """The commit of telegram-ios for a base of loom. One job asks and names it to all others, because upstream may rewrite the public branch between two questions."""
+    with tempfile.TemporaryDirectory() as box:
+        loom, ios = pathlib.Path(box, "loom"), pathlib.Path(box, "ios")
+        run(["git", "clone", "--quiet", "--bare", "--filter=blob:none", "--single-branch", "--branch", "loom", LOOM_URL, str(loom)], box)
+        pinned = output(["git", "rev-parse", "--verify", f"{base}:{IOS}"], loom).strip()
+        run(["git", "init", "--quiet", "--bare", str(ios)], box)
+        run(["git", "remote", "add", "origin", IOS_URL], ios)
+        return choose_ios(ios, pinned, lambda: ios_of_the_day(loom, base), "--depth", "1", "--filter=tree:0")
+
+
+def named_ios():
+    """The commit that the first job of the run found."""
+    commit = os.environ.get("IOS", "")
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise SystemExit("native: no commit of telegram-ios was named")
+    return commit
+
+
+def take_ios(folder, *options):
+    """Check out the named commit in this repository of telegram-ios. Returns it."""
+    commit = named_ios()
+    if not is_public(folder, commit, *options):
+        raise SystemExit(f"native: telegram-ios {commit} is not public any more")
+    run(["git", "checkout", "--quiet", "--force", "--detach", commit], folder)
+    return commit
+
+
+def fetch_ios(root):
+    """The named telegram-ios commit, next to the packages. Returns it."""
     folder = root / IOS
     if not (folder / ".git").exists():
         folder.mkdir(parents=True, exist_ok=True)
         run(["git", "init", "--quiet"], folder)
         run(["git", "remote", "add", "origin", IOS_URL], folder)
-    pinned = output(["git", "rev-parse", "HEAD:" + IOS], root).strip()
-    for commit in (pinned, ios_of_the_day(root, base)):
-        if subprocess.run(["git", "fetch", "--quiet", "--depth", "1", "origin", commit], cwd=folder).returncode == 0:
-            run(["git", "checkout", "--quiet", "--force", "--detach", commit], folder)
-            return commit
-    raise SystemExit("native: neither the pinned telegram-ios commit nor the public one of its day can be fetched")
+    return take_ios(folder, "--depth", "1")
 
 
-def sources(root, level, base):
+def sources(root, level):
     """Everything `level` needs next to the commit checked out in root."""
-    ios = fetch_ios(root, base)
+    ios = fetch_ios(root)
     update(root, SWIFT_SUBMODULES + LEVELS[level]["top"])
     update(root / IOS, LEVELS[level]["ios"])
     finish_checkout(root)
@@ -200,6 +248,13 @@ def build_flags(root):
 
 
 def main():
+    if sys.argv[1:] == ["ios"]:
+        base = os.environ["BASE_SHA"]
+        if not re.fullmatch(r"[0-9a-f]{40}", base):
+            raise SystemExit("native: the base must be a full commit hash")
+        with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
+            stream.write(f"ios={resolve_ios(base)}\n")
+        return
     root, level = pathlib.Path("source").resolve(), os.environ["NATIVE"]
     archive = pathlib.Path("native").resolve() / "native.tar"
     if sys.argv[1:] == ["build"]:
@@ -211,7 +266,7 @@ def main():
         run(["tar", "-xf", str(archive)], root)
         archive.unlink()
     else:
-        raise SystemExit("native: build or unpack")
+        raise SystemExit("native: ios, build or unpack")
 
 
 if __name__ == "__main__":

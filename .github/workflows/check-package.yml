@@ -40,8 +40,24 @@ env:
   BREAKAGE: ${{ inputs.breakage }}
 
 jobs:
-  engine:
+  # Asks once for the commit of telegram-ios. Upstream may rewrite its public branch while the other jobs run.
+  ios:
     if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      ios: ${{ steps.ios.outputs.ios }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - id: ios
+        run: python3 -u native.py ios
+
+  engine:
+    needs: ios
+    env:
+      IOS: ${{ needs.ios.outputs.ios }}
     runs-on: ubuntu-24.04
     container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
     timeout-minutes: 60
@@ -67,7 +83,9 @@ jobs:
             out/*.log
 
   native:
-    if: github.event_name == 'workflow_dispatch'
+    needs: ios
+    env:
+      IOS: ${{ needs.ios.outputs.ios }}
     runs-on: xcode-27
     timeout-minutes: 240
     outputs:
@@ -101,7 +119,9 @@ jobs:
           path: out/
 
   lint:
-    needs: [engine, native]
+    needs: [ios, engine, native]
+    env:
+      IOS: ${{ needs.ios.outputs.ios }}
     runs-on: xcode-27
     timeout-minutes: 150
     steps:
@@ -140,7 +160,9 @@ jobs:
           path: out/
 
   linux:
-    needs: engine
+    needs: [ios, engine]
+    env:
+      IOS: ${{ needs.ios.outputs.ios }}
     runs-on: ubuntu-24.04
     container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
     timeout-minutes: 300
@@ -162,7 +184,9 @@ jobs:
           path: out/
 
   mac:
-    needs: native
+    needs: [ios, native]
+    env:
+      IOS: ${{ needs.ios.outputs.ios }}
     runs-on: xcode-27
     timeout-minutes: 240
     steps:
