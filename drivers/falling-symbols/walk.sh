@@ -90,7 +90,15 @@ go "push button" "Unlimited Cloud Storage"; sleep 4; look 02-uploads
 n=$(states $((left - 6)) $((top + 54)) 64 280 8 0.2); note "left of the phone: $n different pictures out of 8"; check "the symbols fall" [ "$n" -ge 5 ]
 zoom 03-symbols $((left - 6)) $((top + 54)) 64 160
 film 03-falling $((left - 10)) $((top - 16)) 380 540 3 sleep 3
-unset TG_LOOM_SOURCE_ROOT
+# The app can also draw its pages with Swift. The same page once more that way, to tell a fault of the pages from one of the symbols.
+step "Open the page about uploads, drawn by Swift"
+export TG_RUST_UI_PAGES=0; WARM=12 start a --open premium.boarding; sleep 2
+b=$(el "push button" Close) || { check "there is the push button Close" false; close; exit 1; }
+set -- $b; left=$1; top=$2
+go "push button" "Unlimited Cloud Storage"; sleep 4; look 06-uploads-swift
+n=$(states $((left - 6)) $((top + 54)) 64 280 8 0.2); note "left of the phone, page by Swift: $n different pictures out of 8"; check "the symbols fall" [ "$n" -ge 5 ]
+film 07-falling-swift $((left - 10)) $((top - 16)) 380 540 3 sleep 3
+unset TG_LOOM_SOURCE_ROOT TG_RUST_UI_PAGES
 
 # Processor time at rest, in the group Message Lab, which has no animation of its own. The place of the group is found by its role and name.
 # Then the app starts anew without the accessibility bus, which would cost processor time of its own.
