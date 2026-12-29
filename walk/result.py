@@ -44,7 +44,9 @@ if sides["base"]["build_run"] != (from_store["base_run"] or int(env["BUILD_RUN"]
 if not head["telegram_ios"] or head["telegram_ios"] != sides["base"]["telegram_ios"]: errors.append("the two sides have another telegram-ios")
 if head["build_exit"] != 0: errors.append("the head did not build")
 if not head["started"]: errors.append("the head did not start")
-errors += [f"the head failed: {step['name']}" for step in head["steps"] if not step["ok"]]
+# Here both sides are measured, so a check that fails on the base counts as well: gifts that go on moving in "still" would make it "playing" again.
+errors += [f"the {side} failed: {step['name']}" for side in ("base", "head") for step in sides[side]["steps"] if not step["ok"]]
+if sides["base"]["build_exit"] != 0: errors.append("the base did not build")
 if [step["name"] for step in head["steps"]] != [step["name"] for step in sides["base"]["steps"]]: errors.append("the two sides did not do the same steps")
 base = sides["base"]
 base_ran = base["started"] and all(step["ok"] for step in base["steps"])
