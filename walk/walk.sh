@@ -29,6 +29,8 @@ for round in $(seq "${rounds:-1}"); do
   for side in $order; do
     timeout 1500 docker exec -e SIDE=$side -e ROUND=$round -e OUT=/out "walk-$side" bash -c ". /walk-lib/lib.sh; . /walk-lib/steps.sh; . /walk-steps.sh; finish" >> "raw/$side/output.txt" 2>&1
     echo $? >> "raw/$side/exit"
+    # Every round has to reach its end, not only one of them.
+    sudo mv "raw/$side/done" "raw/$side/done-$round" 2>/dev/null || touch "raw/$side/broken"
   done
 done
 for side in base head; do
@@ -36,4 +38,5 @@ for side in base head; do
   docker rm -f "walk-$side" >/dev/null
 done
 sudo chown -R "$(id -u)" raw
+for side in base head; do [ -e "raw/$side/broken" ] || touch "raw/$side/done"; done
 exit 0
