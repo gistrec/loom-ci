@@ -1,0 +1,100 @@
+name: compare-code
+run-name: ${{ inputs.id || 'compare-code' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        required: true
+      base:
+        description: Full hash of a commit of TelegramMessenger/telegram-macos@loom, an ancestor of the head
+        required: true
+      head:
+        description: Full hash of a commit in TelegramMessenger/telegram-macos or gistrec/telegram-macos
+        required: true
+      image:
+        description: Version of the runner image on which the measurement ran
+        required: true
+  # A workflow outside the default branch can only be started by hand once it has run. This push does that and runs no job.
+  push:
+    branches: [compare-code]
+    paths: [.github/workflows/compare-code.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  ID: ${{ inputs.id }}
+  BASE_SHA: ${{ inputs.base }}
+  HEAD_SHA: ${{ inputs.head }}
+  IMAGE: ${{ inputs.image }}
+  PACKAGE: PlatformServices
+  CLASSES: PlatformServicesTests.PlatformTimerTests
+  SYSTEM: mac
+
+jobs:
+  inputs:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 compare_code.py values
+
+  native:
+    needs: inputs
+    runs-on: xcode-27
+    timeout-minutes: 240
+    outputs:
+      name: ${{ steps.libraries.outputs.name }}
+      run: ${{ steps.libraries.outputs.run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - id: libraries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -u compare_code.py native
+      - if: steps.libraries.outputs.build != ''
+        env:
+          NATIVE: chat
+        run: |
+          brew install --quiet meson ninja nasm yasm autoconf automake libtool pkg-config
+          python3 -u native.py build
+      - if: steps.libraries.outputs.build != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.libraries.outputs.name }}
+          path: native/native.tar
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: part-native
+          path: out/
+
+  mac:
+    needs: native
+    runs-on: xcode-27
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: ${{ needs.native.outputs.name }}
+          run-id: ${{ needs.native.outputs.run }}
+          github-token: ${{ github.token }}
+          path: artifact/libraries
+      - run: python3 -u compare_code.py mac
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: part-mac
+          path: out/
