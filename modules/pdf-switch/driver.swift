@@ -99,6 +99,36 @@ private let predicted: [(String, [UInt8])] = {
     return files
 }()
 
+/// Pictures of 16 bits whose colors differ only in the lower 8, and ASCII85 in all its forms: two faults that the old Swift had until #7922 and #7908.
+private func picture(_ space: String, _ width: Int, _ more: String, _ bytes: [UInt8]) -> [UInt8] {
+    file(head + [("<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</XObject<</I 5 0 R>>>>>>", nil), ("<<", Array("180 0 0 180 10 10 cm /I Do".utf8)), ("<</Subtype/Image/Width \(width)/Height 1/ColorSpace/Device\(space)\(more)", bytes)])
+}
+
+private func low(_ random: inout Random) -> [UInt8] {
+    let (space, count) = random.of([("RGB", 3), ("CMYK", 4), ("Gray", 1)]), width = 1 + random.below(12), top = random.below(256)
+    let decode = random.below(2) == 0 ? "" : "/Decode[\(String(repeating: "0 257 ", count: count))]"
+    let bytes: [UInt8] = (0 ..< width * count).flatMap { _ -> [UInt8] in [UInt8(decode.isEmpty ? top : 0), random.of([0, 255, UInt8(random.below(256))])] }
+    return picture(space, width, "/BitsPerComponent 16\(decode)", bytes)
+}
+
+private func written(_ random: inout Random) -> [UInt8] {
+    let text = (0 ..< random.below(40)).map { _ in random.below(6) == 0 ? "z" : String(UnicodeScalar(UInt8(33 + random.below(85)))) }.joined()
+    return picture("Gray", 1 + random.below(24), "/BitsPerComponent 8/Filter/ASCII85Decode", Array((text + random.of(["~>", ""])).utf8))
+}
+
+private let repaired: [(String, [UInt8])] = {
+    let far = "/BitsPerComponent 16/Decode[0 257 0 257 0 257]", black = [UInt8](repeating: 0, count: 6), white: [UInt8] = [0, 255, 0, 255, 0, 255]
+    let inks: [UInt8] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 0, 255, 0, 255, 0, 255], near: [UInt8] = [16, 0, 16, 0, 16, 0, 16, 255, 16, 255, 16, 255]
+    var files: [(String, [UInt8])] = []
+    files.append(("16 bits, low bits", picture("RGB", 2, far, black + white)))
+    files.append(("16 bits, one color again", picture("RGB", 3, far, black + white + black)))
+    files.append(("16 bits, neighbours", picture("RGB", 2, "/BitsPerComponent 16", near)))
+    files.append(("16 bits, inks", picture("CMYK", 2, "/BitsPerComponent 16/Decode[0 257 0 257 0 257 0 257]", inks)))
+    files.append(("16 bits, all inks", picture("CMYK", 1, "/BitsPerComponent 16", [UInt8](repeating: 255, count: 8))))
+    for text in ["z", "!!!!!", "!!", "z!!!!", "z!!", "9jqo^", "9jqo^~>z", ""] { files.append(("ASCII85 \(text)", picture("Gray", 4, "/BitsPerComponent 8/Filter/ASCII85Decode", Array(text.utf8)))) }
+    return files
+}()
+
 private func asian(_ encoding: String, _ codes: [Int]) -> [UInt8] {
     let font = "/Font<</F<</Type/Font/Subtype/Type0/BaseFont/Song/Encoding/\(encoding)/DescendantFonts[<</Type/Font/Subtype/CIDFontType0/BaseFont/Song/CIDSystemInfo<<>>/DW 1000>>]>>>>"
     var text = "BT /F 12 Tf 14 TL 20 800 Td "
@@ -152,7 +182,7 @@ enum Driver: Module {
             for (width, height) in [(40, 20), (130, 97)] { put(.ordinary, page("sample \(index) of the crate", file, 0, width, height)) }
             put(.ordinary, text("sample \(index) of the crate", file))
         }
-        for (name, file) in predicted + [("RC4", locked[0]), ("AES", locked[1])] {
+        for (name, file) in predicted + repaired + [("RC4", locked[0]), ("AES", locked[1])] {
             put(.ordinary, page(name, file, 0, 200, 200))
             put(.ordinary, text(name, file))
         }
@@ -177,7 +207,7 @@ enum Driver: Module {
 
     static func random(_ random: inout Random) -> Input {
         var file: [UInt8], count = 1
-        let kind = random.below(6)
+        let kind = random.below(7)
         if kind == 0 {
             var index = random.below(samples.count)
             while slow.contains(index), random.below(8) > 0 { index = random.below(samples.count) }
@@ -186,6 +216,8 @@ enum Driver: Module {
             file = random.of(predicted.map(\.1) + locked)
         } else if kind == 2 {
             file = asian(random.of(encodings), (0 ..< random.below(60)).map { _ in random.below(3) == 0 ? 1 + random.below(255) : 0x8100 + random.below(0x7E00) })
+        } else if kind == 6 {
+            file = random.below(3) == 0 ? written(&random) : low(&random)
         } else if kind == 3 {
             let found = random.of(files)
             (file, count) = (found.1, found.2)
