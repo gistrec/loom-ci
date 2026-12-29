@@ -8,23 +8,16 @@
           "path": "packages/PlatformServices/Sources/PathRaster/BlendMode.swift"
         },
         {
-          "path": "packages/PlatformServices/Sources/PathRaster/CFF.swift",
-          "only": "old"
+          "path": "packages/PlatformServices/Sources/PathRaster/CFF.swift"
         },
         {
-          "path": "packages/PlatformServices/Sources/PathRaster/CFFCharset.swift",
-          "only": "old"
+          "path": "packages/PlatformServices/Sources/PathRaster/CFFCharset.swift"
         },
         {
           "path": "packages/PlatformServices/Sources/PathRaster/PathRaster.swift"
         },
         {
-          "path": "packages/PlatformServices/Sources/PathRaster/TrueTypeOutlines.swift",
-          "only": "old"
-        },
-        {
-          "path": "packages/PlatformServices/Sources/PathRaster/FontBytes.swift",
-          "only": "new"
+          "path": "packages/PlatformServices/Sources/PathRaster/TrueTypeOutlines.swift"
         }
       ]
     },
@@ -71,13 +64,7 @@
       "name": "Svg",
       "files": [
         {
-          "path": "packages/Svg/Sources/Svg/SvgFont.swift",
-          "keep": [
-            [
-              "^import Foundation",
-              "^struct SvgLetterLook"
-            ]
-          ]
+          "path": "packages/Svg/Sources/Svg/SvgFont.swift"
         }
       ]
     },
