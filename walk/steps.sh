@@ -48,9 +48,9 @@ rest() { # rest NAME ROUND : processor time and memory over SECS (60) seconds in
   [ "$(python3 /walk-lib/names.py state)" = off ] || { ok=false; say "  accessibility is not off, it costs processor time of its own"; }
   alive || { ok=false; there=false; }
   say "$(N="$n" M="$m" OK=$ok THERE=$there python3 - "$1" "$2" "$OUT/rest.jsonl" <<'P'
-import json, os, sys
+import json, os, sys, time
 n, ok, (name, number, file) = json.loads(os.environ["N"]), os.environ["OK"] == "true", sys.argv[1:]
-open(file, "a").write(json.dumps({"name": name, "round": int(number), "ok": ok, "there": os.environ["THERE"] == "true", "memory": json.loads(os.environ["M"]), **n, "unread": n["unread"] + (json.loads(os.environ["M"]) or {"unread": ["the memory could not be read"]})["unread"]}) + "\n")
+open(file, "a").write(json.dumps({"name": name, "round": int(number), "at": round(time.time()), "ok": ok, "there": os.environ["THERE"] == "true", "memory": json.loads(os.environ["M"]), **n, "unread": n["unread"] + (json.loads(os.environ["M"]) or {"unread": ["the memory could not be read"]})["unread"]}) + "\n")
 print(f"rest {name} {number}: {n['cpu']:.2f} s of processor in {n['wall']:.1f} s, {n['processes']} processes")
 if m := json.loads(os.environ["M"]):
     n["unread"] += m["unread"]

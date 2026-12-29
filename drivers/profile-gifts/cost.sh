@@ -1,5 +1,5 @@
 # Processor time and memory of a profile with six gifts: playing, still (motion reduced in the settings of the desktop), offscreen (scrolled until the photo is gone), minimised, and the chat alone.
-# rounds: 4
+# rounds: 8
 # The six files stand in the app itself, each has 180 pictures at 60 a second. The seed reads them as gift1.tgs to gift6.tgs.
 n=0; for name in diamond ton_gift_blue ton_gift_green ton_gift_red premium_gift_3 premium_gift_12; do
   n=$((n + 1)); file=$(find /app/Telegram -name "$name.tgs" | head -1); [ -n "$file" ] && cp "$file" /tmp/fix/gift$n.tgs; done

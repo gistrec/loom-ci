@@ -29,7 +29,7 @@ for side, word in (("base", "before"), ("head", "after")):
     if rounds and all(one["ok"] for one in rounds):
         rest = {}
         for one in rounds:
-            rest.setdefault(one["name"], []).append({key: one[key] for key in ("wall", "cpu", "processes", "counted", "parts", "unread", "memory")})
+            rest.setdefault(one["name"], []).append({key: one[key] for key in ("round", "at", "wall", "cpu", "processes", "counted", "parts", "unread", "memory")})
     elif rounds and side == "head":
         errors.append("the head was not measured at rest: it ended or its window was not minimised")
     sides[side] = {"commit": build.get("commit"), "build_exit": build.get("build_exit"), "build_run": build.get("run"), "telegram_ios": build.get("telegram_ios"), "started": (raw / "started").is_file(), "steps": steps, "pictures": pictures, "rest": rest, "outlived": lines("outlived.txt")}
