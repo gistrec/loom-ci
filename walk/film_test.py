@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Tries film of steps.sh with a small moving picture on a screen of its own, and what result.py makes of the recording. Runs before every walk."""
+import hashlib, json, os, subprocess, sys, tempfile, time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+faults = []
+
+
+def expect(title, good, told=""):
+    print("ok    " if good else "WRONG ", title, told, flush=True)
+    if not good:
+        faults.append(title)
+
+
+def film(folder, command, before=""):
+    script = f"""SIDE=test; . "$HERE/lib.sh"; eval "$(grep -v '^fixtures; display' "$HERE/steps.sh")"; {before}
+{command}
+echo "code $? step $STEP_OK" """
+    done = subprocess.run(["bash", "-c", script], env={**os.environ, "OUT": str(folder), "HERE": str(HERE)}, capture_output=True, text=True, timeout=120)
+    return done.stdout + done.stderr
+
+
+def probe(path):
+    told = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,pix_fmt,width,height", "-of", "json", path], capture_output=True, text=True).stdout
+    return json.loads(told or "{}").get("streams") or [{}]
+
+
+def pictures(path):
+    lines = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-fps_mode", "passthrough", "-f", "framemd5", "-"], capture_output=True, text=True).stdout.splitlines()
+    return [line.rpartition(",")[2] for line in lines if not line.startswith("#")]
+
+
+def refused(title, command, says, before=""):
+    with tempfile.TemporaryDirectory() as folder:
+        told = film(folder, command, before)
+        left = sorted(one.name for one in Path(folder).iterdir() if one.name.startswith("films") or one.suffix == ".mp4")
+        expect(title, "code 1 step false" in told and says in told and not left, f"{told!r} {left}")
+
+
+screen = subprocess.Popen(["Xvfb", ":99", "-screen", "0", "640x400x24"], stderr=subprocess.DEVNULL)
+time.sleep(1.5)
+player = subprocess.Popen(["ffplay", "-loglevel", "error", "-noborder", "-left", "0", "-top", "0", "-f", "lavfi", "-i", "testsrc2=s=320x240:r=30"],
+                          env={**os.environ, "DISPLAY": ":99", "SDL_VIDEODRIVER": "x11", "SDL_AUDIODRIVER": "dummy"}, stdin=subprocess.DEVNULL)
+time.sleep(3)
+try:
+    expect("the moving picture is there", player.poll() is None)
+    with tempfile.TemporaryDirectory() as folder:
+        place = Path(folder)
+        raw = place / "raw/head"
+        raw.mkdir(parents=True)
+        told = film(raw, "film moving 20 20 161 121 2 true")
+        kept = raw / "moving.mp4"
+        expect("the step goes on", "code 0 step true" in told, repr(told))
+        expect("the recording is kept", kept.is_file() and kept.stat().st_size > 0)
+        if kept.is_file():
+            found = probe(kept)
+            expect("H.264 in 4:2:0 with even sides", found == [{"codec_name": "h264", "width": 160, "height": 120, "pix_fmt": "yuv420p"}], found)
+            shown = pictures(kept)
+            expect("30 pictures a second", 54 <= len(shown) <= 66, len(shown))
+            expect("it moves, and more often than ten times a second", len(set(shown)) > 21, len(set(shown)))
+            data = kept.read_bytes()
+            expect("the index stands before the pictures", 0 < data.find(b"moov") < data.find(b"mdat"))
+        # Twenty pictures of 360x270, five in a row, four points between them.
+        sheet = probe(raw / "moving.jpg")[0]
+        expect("the sheet has ten pictures a second", (sheet.get("width"), sheet.get("height")) == (1816, 1092), sheet)
+        env = {**os.environ, **{name: "0" for name in ("BASE", "HEAD", "ID", "GITHUB_RUN_ID", "CI_SHA", "REPO", "SYSTEM", "BUILD_RUN")}, "STEPS": str(HERE / "steps.sh")}
+        joined = lambda: subprocess.run([sys.executable, HERE / "result.py"], cwd=place, env=env, capture_output=True, text=True) and json.loads((place / "result/result.json").read_text())
+        sides = joined()["sides"]
+        beside, films = place / "result/after-moving.mp4", sides["head"]["films"]
+        expect("result.json names the recording", beside.is_file() and [(one["name"], one["sha256"]) for one in films] == [("after-moving.mp4", hashlib.sha256(beside.read_bytes()).hexdigest())] and 1.8 <= films[0]["seconds"] <= 2.2, films)
+        expect("a side without a recording has an empty list", sides["base"]["films"] == [])
+        kept.unlink(missing_ok=True)
+        after = joined()
+        expect("a recording that is gone is an error", after["sides"]["head"]["films"] == [] and "the head has no recording moving, though a step has made one" in after["errors"])
+    refused("an area outside the screen", "film outside 600 20 160 120 1 true", "NO RECORDING outside: ffmpeg could not record the area")
+    refused("a recording that is too large", "film large 20 20 160 120 1 true", "NO RECORDING large: it has 10000001 bytes", "bytes() { echo 10000001; }")
+    refused("a recording with too few pictures", "film slow 20 20 160 120 1 true", "it should have 30 pictures a second", 'ffmpeg() { local all=("$@") i; for i in "${!all[@]}"; do [ "${all[$i]}" = -framerate ] && all[$((i + 1))]=10; done; command ffmpeg "${all[@]}"; }')
+    refused("ffmpeg ends with an error after it has written something", "film broken 20 20 160 120 1 true", "NO RECORDING broken: ffmpeg could not keep the recording", 'ffmpeg() { command ffmpeg "$@"; [[ "$*" != *faststart* ]]; }')
+finally:
+    player.kill()
+    screen.kill()
+sys.exit(bool(faults))

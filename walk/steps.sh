@@ -17,12 +17,26 @@ states() { # states X Y W H [SHOTS] [PAUSE] : how many different pictures this a
   local i; for i in $(seq ${5:-6}); do import -window root -crop "$3x$4+$1+$2" +repage rgb:- | md5sum; sleep ${6:-0.3}; done | sort -u | wc -l; }
 moves() { local n; n=$(states "${@:2}"); note "$1: $n different pictures of the area $2,$3 $4x$5"; [ "$n" -gt 1 ]; } # moves WHAT X Y W H [SHOTS] [PAUSE]
 still() { local n; n=$(states "${@:2}"); note "$1: $n different pictures of the area $2,$3 $4x$5"; [ "$n" -eq 1 ]; }
-film() { # film NAME X Y W H SECONDS COMMAND... : records an area while the command runs, ten pictures a second in one sheet
-  local n=$1 area="$4x$5" at="$2,$3" t=$6; shift 6
-  ffmpeg -loglevel error -y -f x11grab -framerate 10 -video_size $area -i "$DISPLAY+$at" -t $t -c:v libx264 -qp 0 -preset ultrafast /tmp/film.mkv </dev/null & local pid=$!
-  sleep 0.5; "$@"; wait $pid
-  ffmpeg -loglevel error -y -i /tmp/film.mkv -vf "scale=360:-2,tile=5x$(( (t * 10 + 4) / 5 )):padding=4:color=red" -frames:v 1 -q:v 3 "$OUT/$n.jpg" </dev/null
-  echo "$n" >> "$OUT/pictures.txt"; say "  picture $n: $t seconds, ten pictures a second"; }
+film() { # film NAME X Y W H SECONDS COMMAND... : records an area while the command runs. Keeps the recording, and ten pictures a second of it in one sheet
+  local n=$1 area="$4x$5" at="$2,$3" t=$6 raw=/tmp/film.mkv kept="$OUT/$1.mp4" told pid; shift 6; rm -f $raw "$kept"
+  ffmpeg -loglevel error -y -f x11grab -framerate 30 -video_size $area -i "$DISPLAY+$at" -t $t -c:v libx264 -qp 0 -preset ultrafast $raw </dev/null & pid=$!
+  sleep 0.5; "$@"; wait $pid && [ -s $raw ] || { unfilmed "$n" "ffmpeg could not record the area"; return 1; }
+  ffmpeg -loglevel error -y -i $raw -vf "fps=10,scale=360:-2,tile=5x$(( (t * 10 + 4) / 5 )):padding=4:color=red" -frames:v 1 -q:v 3 "$OUT/$n.jpg" </dev/null || { unfilmed "$n" "ffmpeg could not make the sheet"; return 1; }
+  echo "$n" >> "$OUT/pictures.txt"; say "  picture $n: $t seconds, ten pictures a second"
+  # H.264 in 4:2:0 needs an even width and height, so an odd area loses its last row or column. The first recording has the colours of BT.601.
+  ffmpeg -loglevel error -y -i $raw -vf "crop=trunc(iw/2)*2:trunc(ih/2)*2,scale=in_color_matrix=bt601:out_color_matrix=bt709,format=yuv420p" -fps_mode vfr -c:v libx264 -crf 18 -preset veryfast \
+    -colorspace bt709 -color_primaries bt709 -color_trc bt709 -movflags +faststart "$kept" </dev/null && [ -s "$kept" ] || { unfilmed "$n" "ffmpeg could not keep the recording"; return 1; }
+  [ "$(bytes "$kept")" -le 10000000 ] || { unfilmed "$n" "it has $(bytes "$kept") bytes, 10 MB are allowed: a smaller area or fewer seconds"; return 1; }
+  told=$(ffprobe -v error -count_packets -select_streams v:0 -show_entries stream=nb_read_packets:format=duration -of json "$kept" | python3 -c '
+import json, sys
+name, asked, film = sys.argv[1], int(sys.argv[2]), json.load(sys.stdin)
+pictures, seconds = int(film["streams"][0]["nb_read_packets"]), round(float(film["format"]["duration"]), 2)
+print(f"{pictures} pictures in {seconds} seconds")
+if pictures < 27 * asked: sys.exit(1)
+open(sys.argv[3], "a").write(json.dumps({"name": name, "seconds": seconds}) + "\n")' "$n" $t "$OUT/films.jsonl") || { unfilmed "$n" "it should have 30 pictures a second for $t seconds, it has ${told:-none that can be counted}"; return 1; }
+  say "  recording $n: $told"; }
+unfilmed() { say "  NO RECORDING $1: $2"; STEP_OK=false; rm -f "$OUT/$1.mp4"; }
+bytes() { stat -c %s "$1"; }
 press() { at $1 $2; xdotool mousedown 1; sleep ${3:-0.06}; xdotool mouseup 1; } # a click without a pause after it
 other() { # another window takes the focus
   pgrep -x xmessage >/dev/null || { xmessage -geometry 160x60+1110+20 "Another window" & sleep 1; }
