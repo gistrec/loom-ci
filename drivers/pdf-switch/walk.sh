@@ -48,6 +48,14 @@ shows() { # shows FILE COLORS : pastes the file into the open chat, looks at its
   seen "the preview of $1" $b; pic ${1%.pdf}; [ -z "${2:-}" ] || check "the page is drawn" [ "$COLORS" -gt $2 ]
   key Return; sleep 2; check "$1 is in the chat" el panel "$1, *"; }
 
+lab() { # opens the group Message Lab by keyboard: the search, its name, Return. If the search has no answer without a network, by role and name
+  key ctrl+k; text "Message Lab"; sleep 3; key Return
+  if titled "Message Lab"; then note "opened by keyboard"; return 0; fi
+  key Escape; key Escape; note "the search did not open it, so by its name in the list of chats"
+  open_chats "Message Lab"; titled "Message Lab"; }
+titled() { local i; for i in $(seq 10); do [ "$(xdotool getwindowname "$(win)")" = "$1" ] && return 0; sleep 1; done; return 1; }
+away() { w=$(win); xdotool windowminimize $w; rest minimised $round; xdotool windowactivate --sync $w; sleep 2; }
+
 step "Start the app with the sample account"
 WARM=28 begin a; names on; WARM=9 start a; alice; check "the chat is open" el "push button" "Alice Cooper, waiting*"; sleep 1
 step "Send a PDF with text and colors"
@@ -65,3 +73,13 @@ step "Send a PDF with a scanned page in JPEG 2000"
 shows jpeg2000.pdf 40
 step "Start again: the chat still has the files"
 WARM=9 start a; alice; for file in report scan chinese jpeg2000; do check "$file.pdf is in the chat" el panel "$file.pdf, *"; done; sleep 2; pic again
+
+# Processor time at rest, in the group Message Lab, where nothing moves by itself. The app starts anew without accessibility, which would cost processor time of its own.
+step "Open the group Message Lab in a new account and wait until it is quiet"
+names on; export TG_OFFLINE_SEED_MESSAGES=1 TG_OFFLINE_SEED_ONLINE=1; WARM=28 start c; WARM=20 start c; check "the group is in the list" el "push button" "Message Lab, *"
+names off; WARM=20 start c; check "the group is open" lab; sleep 10; pic 40-quiet-chat
+for round in 1 2; do
+  step "Processor time at rest, round $round"
+  rest open $round; away
+done
+pic 41-end
