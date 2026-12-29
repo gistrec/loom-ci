@@ -60,6 +60,11 @@ def digest(data):
     return hashlib.sha256(FOLDER.sub(rb"\1-side", data)).hexdigest()[:16]
 
 
+def plain(path):
+    """A path without the name of its side."""
+    return FOLDER.sub(rb"\1-side", str(path).encode()).decode()
+
+
 class Image:
     """What a Mach-O file for arm64 holds: its sections, relocations, symbols, the objects it was linked from in their order, and the libraries it loads."""
 
@@ -150,14 +155,19 @@ def listing(path):
 
 
 def mapped(command, environment, folder):
-    """The images that dyld maps for this bundle, in its order, with a class that does not exist, so no test runs. None when dyld says nothing."""
+    """The images that dyld maps for this bundle, in its order, with a class that does not exist, so no test runs. None when the program of the bundle is not among them or xctest did not get to its end: such a list would only look complete."""
     selection = command.index("-XCTest") + 1
     command = [*command[:selection], "PlatformServicesTests.NoSuchClass", *command[selection + 1:]]
     done = subprocess.run(command, cwd=folder, env={**environment, "DYLD_PRINT_LIBRARIES": "1"}, capture_output=True, text=True, timeout=600)
-    text = FOLDER.sub(rb"\1-side", (done.stdout + done.stderr).encode()).decode()
+    text = done.stdout + done.stderr
     if "PlatformTimerTests" in text:
         raise SystemExit("check: a test ran, and this comparison may not run any")
-    return MAPPED.findall(text) or None
+    images, bundle = [os.path.realpath(path) for path in MAPPED.findall(text)], os.path.realpath(command[-1])
+    whole = done.returncode == 0 or "Executed 0 tests" in text
+    if not whole or not any(path.startswith(f"{bundle}/Contents/MacOS/") for path in images):
+        print(f"check: no list of images, xctest exited {done.returncode}: {text.strip()[-300:]}", flush=True)
+        return None
+    return images
 
 
 def collect(name, bundle, scratch, out, images=None):
@@ -186,8 +196,8 @@ def collect(name, bundle, scratch, out, images=None):
     for path in sorted({*debug.rglob("*.dylib"), *(scratch.parent / "source/rust/app/build").glob("*.dylib")}):
         if path.is_file() and not path.is_symlink():
             facts, _ = object_facts(path)
-            libraries[path.name] = {"mapped": None if images is None else any(image.rpartition("/")[2] == path.name for image in images), "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), **facts}
-    return {"objects": objects, "program": program, "mapped": images, "available": libraries}
+            libraries[plain(path.relative_to(scratch.parent))] = {"mapped": None if images is None else os.path.realpath(path) in images, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), **facts}
+    return {"objects": objects, "program": program, "mapped": None if images is None else [plain(image) for image in images], "available": libraries}
 
 
 def first_apart(one, other):
@@ -210,7 +220,7 @@ def compare(one, other):
             "objects_with_other_code": {key: rows[0] for key, rows in objects.items() if rows[0]}, "objects_only_about": [key for key, rows in objects.items() if rows[1] and not rows[0]],
             "functions": functions, "functions_moved": sum("address" in found for found in functions.values()), "moved_by": sorted({second["functions"][name]["address"] - first["functions"][name]["address"] for name in functions if name in first["functions"] and name in second["functions"]}),
             "program_sections": sections([first["sections"], second["sections"]]), "order_of_objects": first_apart(first["objects"], second["objects"]), "libraries_named": first_apart(first["libraries"], second["libraries"]),
-            "mapped": "dyld said nothing" if one["mapped"] is None or other["mapped"] is None else first_apart(one["mapped"], other["mapped"]),
+            "mapped": "no whole list from dyld" if one["mapped"] is None or other["mapped"] is None else first_apart(one["mapped"], other["mapped"]),
             # These lie in the folders of the build. Only `mapped` tells whether the test has one of them in its process.
             "available": {name: "only in one" if name not in one["available"] or name not in other["available"] else {"mapped": [side["available"][name]["mapped"] for side in (one, other)], "same_file": one["available"][name]["sha256"] == other["available"][name]["sha256"], "run": sections([side["available"][name]["run"] for side in (one, other)])} for name in sorted({*one["available"], *other["available"]})}}
 
@@ -281,6 +291,8 @@ def main(command):
     with part.running():
         if command == "native":
             cp.native_libraries(part, cp.Tree(values, out))
+            if part.data["libraries"]["telegram_ios"] != MEASURED_IOS:
+                raise SystemExit(f"check: the libraries come from telegram-ios {part.data['libraries']['telegram_ios']}, and those of the measurement from {MEASURED_IOS}")
         elif command == "mac":
             mac(part, values, out)
         else:

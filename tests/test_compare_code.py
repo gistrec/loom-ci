@@ -1,4 +1,6 @@
+import contextlib
 import copy
+import io
 import pathlib
 import struct
 import tempfile
@@ -98,23 +100,49 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(sorted(found["objects_with_other_code"]), ["New.build/B.swift.o", "Other.build/A.swift.o", cc.WATCHED[0]])
         self.assertEqual((found["objects_only_about"], found["functions"], found["moved_by"], found["functions_moved"]), ([cc.WATCHED[1]], {"_b": ["address", "line"]}, [16], 1))
         self.assertEqual(found["order_of_objects"], {"equal": False, "same_until": 0, "of": [2, 3], "only_first": [], "only_second": ["z.o"]})
-        self.assertEqual((found["available"], found["mapped"]), ({"lib.dylib": {"mapped": [True, None], "same_file": False, "run": []}}, "dyld said nothing"))
+        self.assertEqual((found["available"], found["mapped"]), ({"lib.dylib": {"mapped": [True, None], "same_file": False, "run": []}}, "no whole list from dyld"))
 
 
 class MappedTests(unittest.TestCase):
     COMMAND = ["/x/xctest", "-XCTest", "PlatformServicesTests.PlatformTimerTests", "/w/side-head/a.xctest"]
 
-    def asked(self, said):
-        with mock.patch.object(cc.subprocess, "run", return_value=types.SimpleNamespace(stdout="", stderr=said)) as run:
+    def asked(self, said, code=0):
+        with mock.patch.object(cc.subprocess, "run", return_value=types.SimpleNamespace(stdout="", stderr=said, returncode=code)) as run, contextlib.redirect_stdout(io.StringIO()):
             return cc.mapped(self.COMMAND, {"A": "1"}, "/w"), run.call_args
 
     def test_no_test_runs_and_every_image_is_named(self):
-        found, call = self.asked("dyld[12]: <9C2D-AB> /w/side-head/a.xctest/Contents/MacOS/a\ndyld[12]: /usr/lib/b.dylib\nExecuted 0 tests\n")
-        self.assertEqual(found, ["/w/side-side/a.xctest/Contents/MacOS/a", "/usr/lib/b.dylib"])
+        whole = "dyld[12]: <9C2D-AB> /w/side-head/a.xctest/Contents/MacOS/a\ndyld[12]: /usr/lib/b.dylib\n"
+        found, call = self.asked(whole)
+        self.assertEqual(found, ["/w/side-head/a.xctest/Contents/MacOS/a", "/usr/lib/b.dylib"])
         self.assertEqual((call.args[0], call.kwargs["env"]), (["/x/xctest", "-XCTest", "PlatformServicesTests.NoSuchClass", "/w/side-head/a.xctest"], {"A": "1", "DYLD_PRINT_LIBRARIES": "1"}))
-        self.assertIsNone(self.asked("Executed 0 tests\n")[0])
+        self.assertEqual(self.asked(whole + "Executed 0 tests\n", 1)[0], found)
+        # The launcher alone, another bundle, a crash, and an xctest that did not get to its end.
+        for said, code in (("dyld[12]: /usr/lib/b.dylib\n", 0), (whole.replace("side-head", "side-base"), 0), (whole, -11), (whole, 1), ("", 0)):
+            self.assertIsNone(self.asked(said, code)[0])
         with self.assertRaisesRegex(SystemExit, "a test ran"):
             self.asked("Test Case '-[T.PlatformTimerTests testX]' started\n")
+
+
+class CollectTests(unittest.TestCase):
+    def test_a_library_counts_as_mapped_by_its_path(self):
+        with tempfile.TemporaryDirectory() as box:
+            root = pathlib.Path(box).resolve()
+            scratch = root / "side-head/build-head"
+            debug, rust = scratch / "debug", root / "side-head/source/rust/app/build"
+            for key in cc.WATCHED:
+                (debug / key).parent.mkdir(parents=True, exist_ok=True)
+                (debug / key).write_bytes(mach_o(CODE, ["_a", "_b"]))
+            bundle = debug / "P.xctest"
+            (bundle / "Contents/MacOS").mkdir(parents=True)
+            (bundle / "Contents/MacOS/P").write_bytes(mach_o(CODE, ["_a", "_b"], ["/w/x.o"], kind=8))
+            rust.mkdir(parents=True)
+            for place in (debug / "lib.dylib", rust / "lib.dylib"):
+                place.write_bytes(mach_o(CODE, ["_r"], kind=6))
+            (root / "out").mkdir()
+            with mock.patch.object(cc, "listing", lambda path: b""):
+                facts = cc.collect("head", bundle, scratch, root / "out", [str(rust / "lib.dylib"), "/usr/lib/lib.dylib"])
+        self.assertEqual({name: row["mapped"] for name, row in facts["available"].items()}, {"build-side/debug/lib.dylib": False, "source/rust/app/build/lib.dylib": True})
+        self.assertTrue(facts["mapped"][0].endswith("/side-side/source/rust/app/build/lib.dylib"))
 
 
 class SideTests(unittest.TestCase):
@@ -149,6 +177,14 @@ class SideTests(unittest.TestCase):
             with mock.patch.object(cc, "machine", lambda: {"image": "1"}), mock.patch.dict(cc.os.environ, {"IMAGE": "1"}), mock.patch.object(cc, "side_of", lambda commit: mock.MagicMock()), mock.patch.object(cc.cu, "built_side", return_value={}), \
                     mock.patch.object(cc.check, "run", lambda command, cwd: types.SimpleNamespace(stdout=ios if str(cwd).endswith("telegram-ios") else there)), self.assertRaisesRegex(SystemExit, words):
                 cc.mac(part, values, pathlib.Path("out"))
+
+    def test_libraries_of_another_engine_are_refused(self):
+        for ios, words in ((cc.MEASURED_IOS, None), ("d" * 40, "come from telegram-ios d")):
+            with tempfile.TemporaryDirectory() as box, contextlib.chdir(box) if hasattr(contextlib, "chdir") else mock.patch.object(cc.pathlib.Path, "resolve", lambda path: pathlib.Path(box, path)), contextlib.redirect_stdout(io.StringIO()):
+                values = {"BASE_SHA": "b" * 40, "HEAD_SHA": "c" * 40, "PACKAGE": "PlatformServices", "CLASSES": "PlatformServicesTests.PlatformTimerTests", "SYSTEM": "mac", "ID": "x", "GITHUB_RUN_ID": "1", "GITHUB_SHA": "s"}
+                with mock.patch.dict(cc.os.environ, values), mock.patch.object(cc.cp, "native_libraries", lambda part, tree: part.data.update(libraries={"telegram_ios": ios})), self.assertRaises(SystemExit) as end:
+                    cc.main("native")
+                self.assertIn(words or "0", str(end.exception))
 
     def test_another_image_stops_before_the_first_build(self):
         for image, wanted in (("2", "1"), ("", "1"), ("1", "")):
