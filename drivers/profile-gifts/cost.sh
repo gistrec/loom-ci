@@ -8,8 +8,10 @@ SIZE=1000x700
 profile() { # opens the profile of Alice Cooper from the header of the chat, with accessibility on only meanwhile
   open_chats "Lab Channel" "Alice Cooper"; names on; sleep 1; tap "push button" "Alice Cooper, waiting*"; sleep 1; names off; sleep 3; }
 SECS=30
-# The app reads this file at its start and again whenever it changes.
-motion() { mkdir -p "$HOME/.config/gtk-3.0"; printf '[Settings]\ngtk-enable-animations=%s\n' "$1" > "$HOME/.config/gtk-3.0/settings.ini"; sleep 3; } # motion 1|0
+# The app reads this file at its start and again when it changes, at the latest after ten seconds. It looks in the home of the account, not in $HOME.
+motion() { # motion 1|0
+  local home; for home in "$HOME" "$(getent passwd "$(id -u)" | cut -d: -f6)"; do
+    mkdir -p "$home/.config/gtk-3.0"; printf '[Settings]\ngtk-enable-animations=%s\n' "$1" > "$home/.config/gtk-3.0/settings.ini"; done; }
 SEEN="40 60 1000 330" # the upper part of the window, with the photo and the gifts
 step "Round $ROUND: start with six different gifts"
 motion 1
@@ -18,8 +20,8 @@ WARM=28 begin g$ROUND; open_chats "Lab Channel" "Alice Cooper"; pic $ROUND-0-cha
 step "Round $ROUND: playing"
 profile; pic $ROUND-1-profile; check "the gifts move" moves "gifts" $SEEN; rest playing $ROUND; pic $ROUND-2-after
 step "Round $ROUND: still"
-motion 0; pic $ROUND-3-still; check "nothing moves" still "gifts" $SEEN; rest still $ROUND
-motion 1; check "the gifts move again" moves "gifts" $SEEN
+motion 0; sleep 14; pic $ROUND-3-still; check "nothing moves" still "gifts" $SEEN; rest still $ROUND
+motion 1; sleep 14; check "the gifts move again" moves "gifts" $SEEN
 step "Round $ROUND: offscreen"
 scroll 540 550 30; sleep 3; pic $ROUND-4-offscreen; rest offscreen $ROUND
 step "Round $ROUND: back at the top, then minimised"
