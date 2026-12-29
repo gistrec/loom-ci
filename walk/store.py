@@ -9,7 +9,7 @@ store.py ios    prints the commit of telegram-ios that take chose for both sides
 import hashlib, json, os, re, shutil, subprocess, sys, tarfile, urllib.error, urllib.request, zipfile
 from pathlib import Path
 
-FLAGS = {"build.py": ["--configuration", "debug"], "package.py": ["--configuration", "debug", "--tree", "packages/TelegramHost"]}
+FLAGS = {"build.py": ["--configuration", "release", "--sample-account"], "package.py": ["--configuration", "release", "--tree", "packages/TelegramHost"]}
 WORKFLOW = ".github/workflows/real-app.yml"
 RECIPE = [WORKFLOW, "walk/build.sh", "walk/inputs.sh", "walk/store.py", "walk/tools.sh"]
 # The public copy of telegram-ios. Both sides are built with its newest commit at the time of the newest commit of loom in the base.

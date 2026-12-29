@@ -47,11 +47,15 @@ place() (
 make() (
   set -euxo pipefail
   cd source
+  # package.py builds again and has no option for the sample account. Without it the app would be compiled a second time, without the account.
+  sed -i 's/"--configuration", configuration, "--engine", engine/"--configuration", configuration, "--sample-account", "--engine", engine/' tools/package-app/package.py
+  grep -q '"--sample-account", "--engine", engine' tools/package-app/package.py
   python3 -u -B packages/TelegramHost/build.py --engine "$engine" "${build_flags[@]}"
   # Without TELEGRAM_ENGINE: with it, packages/TelegramRust leaves out the library that a helper has to link. package.py finds the engine in the tree.
   python3 -u -B tools/package-app/package.py "${package_flags[@]}" "$out/Telegram"
-  nm -n --defined-only packages/TelegramHost/.build/debug/Telegram | zstd -q -o "$out/names.zst"
+  nm -n --defined-only packages/TelegramHost/.build/release/Telegram | zstd -q -o "$out/names.zst"
   rm -rf "$out/Telegram" "$out/Telegram-symbols"
+  git checkout -q -- tools/package-app/package.py
 )
 
 # Not "place && make": bash ignores set -e inside a command that && follows.
