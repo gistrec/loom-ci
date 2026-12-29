@@ -14,6 +14,7 @@ docker build -q -t walk walk || exit 1
 # Only the runner can make one. With --cgroupns host the container may move its processes there.
 group() { sudo mkdir -p "/sys/fs/cgroup/walk-$1" && echo "--cgroupns host -v /sys/fs/cgroup/walk-$1:/app-cgroup"; }
 docker run --rm --network none $(group test) -v "$PWD/walk:/walk-lib:ro" walk python3 /walk-lib/cpu_test.py || { echo "::error::cpu.py measures wrongly here"; exit 1; }
+docker run --rm --network none $(group test) -v "$PWD/walk:/walk-lib:ro" walk python3 /walk-lib/memory_test.py || { echo "::error::memory.py measures wrongly here"; exit 1; }
 docker run --rm --network none -v "$PWD/walk:/walk-lib:ro" walk python3 /walk-lib/win_test.py || { echo "::error::lib.sh finds the wrong window or clicks a wrong place"; exit 1; }
 docker run --rm --network none -v "$PWD/walk:/walk-lib:ro" walk python3 /walk-lib/names_test.py || { echo "::error::names.py finds the wrong element"; exit 1; }
 # Both containers stay, and the sides take turns: base head, head base, base head. Only one app runs at a time.

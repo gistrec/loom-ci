@@ -1,42 +1,29 @@
 #!/usr/bin/env python3
-"""usage: memory.py SECONDS   memory of the app and its helpers over this time, looked at twice a second
+"""usage: memory.py SECONDS   memory of the app and its helpers over this time, looked at five times a second
 
-PSS: pages that several processes share are counted once. In MB of 2^20 bytes.
-A process whose memory can't be read goes into "unread", and then the measurement does not count. One that has ended is no such process."""
+It comes from the cgroup in which lib.sh starts the app: anon + shmem, what the processes hold for themselves and what they share with each other.
+Every page is counted once, also those of the helpers, which let nobody read their /proc files. Programs and other files that are only mapped don't count.
+In MB of 2^20 bytes."""
 import json, statistics, sys, time
 
-GROUP, EVERY = "/app-cgroup/cgroup.procs", 0.5
-unread = set()
+STAT, EVERY = "/app-cgroup/memory.stat", 0.2
 
 
 def look():
-    parts = {}
-    for pid in open(GROUP).read().split():
-        try:
-            name, state = open(f"/proc/{pid}/stat").read().split("(", 1)[1].rsplit(")", 1)
-            if state.split()[0] in "ZX":
-                continue  # it has ended, and its parent has not asked for it yet
-            found = [line for line in open(f"/proc/{pid}/smaps_rollup") if line.startswith("Pss:")]
-        except (FileNotFoundError, ProcessLookupError):
-            continue  # it has ended
-        except OSError as reason:
-            unread.add(f"memory of process {pid} ({name}): {reason.strerror}")
-            continue
-        if len(found) != 1:
-            unread.add(f"memory of process {pid} ({name}): {len(found)} lines with its size")
-            continue
-        parts[name] = parts.get(name, 0) + int(found[0].split()[1]) / 1024
-    return parts
+    size = dict(line.split() for line in open(STAT))
+    return (int(size["anon"]) + int(size["shmem"])) / 2**20
 
 
-start, looks, spent = time.monotonic(), [], 0
-while time.monotonic() < start + float(sys.argv[1]) or not looks:
-    before = time.monotonic()
-    looks.append(look())
-    spent += time.monotonic() - before
-    time.sleep(max(0, EVERY - (time.monotonic() - before)))
-totals = [sum(one.values()) for one in looks]
-if not min(totals):
-    unread.add("memory: at one look no process of the app was there")
-print(json.dumps({"median": round(statistics.median(totals), 1), "highest": round(max(totals), 1), "looks": len(looks), "look_ms": round(1000 * spent / len(looks), 1),
-                  "parts": {name: round(value, 1) for name, value in looks[-1].items()}, "unread": sorted(unread)}))
+start, looks, spent, unread = time.monotonic(), [], 0, []
+try:
+    while time.monotonic() < start + float(sys.argv[1]) or not looks:
+        before = time.monotonic()
+        looks.append(look())
+        spent += time.monotonic() - before
+        time.sleep(max(0, EVERY - (time.monotonic() - before)))
+except (OSError, KeyError) as reason:
+    unread.append(f"memory of the app's cgroup: {reason!r}")
+if not looks or min(looks) < 1:
+    unread.append("memory: at one look the app held none")
+print(json.dumps({"median": round(statistics.median(looks), 1) if looks else None, "highest": round(max(looks), 1) if looks else None, "looks": len(looks),
+                  "look_ms": round(1000 * spent / max(len(looks), 1), 2), "unread": unread}))
