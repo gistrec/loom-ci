@@ -67,6 +67,10 @@ jobs:
       - name: Make room and install the tools
         if: ${{ !inputs.build }}
         run: bash walk/tools.sh
+      # Not with the inputs, because the container has no Python before the tools. Without a build the walk checks it first.
+      - name: The rounds of the step file
+        if: ${{ !inputs.build }}
+        run: python3 walk/rounds.py "$STEPS"
       - name: Take the base from the store
         id: store
         if: ${{ !inputs.build }}
