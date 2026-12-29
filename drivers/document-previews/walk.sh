@@ -30,7 +30,7 @@ YmoKc3RhcnR4cmVmCjE4NTAKJSVFT0YK
 F
 mkdir -p /tmp/letter; cp /tmp/fix/* /tmp/letter/ # the sample account whose document is the RTF
 printf '{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Helvetica;}}\\fs48\\ql On the left\\par\\qc In the centre\\par\\qr On the right\\par}' > /tmp/letter/document.pdf
-# Without a network a sent file is never uploaded, and a click opens only files that are. The sample account has one, a PDF that it calls "Quarterly Report.pdf".
+# Without a network a sent file is never uploaded, and the app opens only files that are. The sample account has one, a PDF that it calls "Quarterly Report.pdf".
 # Its bytes come from the folder of the walk, but its name stands in the app. So the walk changes that name in both apps, and nothing else in them: .pdf becomes .rtf.
 rename_report() { python3 - <<'P'
 import pathlib
@@ -65,6 +65,37 @@ for row in rows + [[]]:
     elif line: lines, line = [*lines, round(100 * sum(line) / len(line) / width)], []
 print(*lines)
 P
+cat > /tmp/press.py <<'P'
+"""press.py ROLE START : the one visible element of the app with this role, whose name starts so, does its own action, as when a screen reader presses it"""
+import subprocess, sys, time
+import gi
+gi.require_version("Atspi", "2.0")
+from gi.repository import Atspi, GLib
+role, start = sys.argv[1:]
+pid = int(subprocess.run(["pgrep", "-o", "-x", "Telegram.bin"], capture_output=True, text=True).stdout)
+def walk(node):
+    yield node
+    for index in range(node.get_child_count()):
+        child = node.get_child_at_index(index)
+        if child: yield from walk(child)
+def matches():
+    desktop = Atspi.get_desktop(0)
+    for app in filter(None, map(desktop.get_child_at_index, range(desktop.get_child_count()))):
+        if app.get_process_id() != pid: continue
+        app.clear_cache()
+        yield from (node for node in walk(app) if node.get_role_name() == role and (node.get_name() or "").startswith(start))
+found, why = [], ""
+for _ in range(50):
+    try: found, why = list(matches()), ""
+    except GLib.Error as reason: found, why = [], f" ({reason})"
+    if len(found) == 1: break
+    time.sleep(0.2)
+if len(found) != 1: sys.exit(f"{len(found)} elements are a {role} {start!r}{why}")
+action = found[0].get_action_iface()
+if not action or not action.get_n_actions(): sys.exit(f"{found[0].get_name()!r} has no action")
+print(f"  {role} {found[0].get_name()!r} does its action {action.get_action_name(0)!r}")
+sys.exit(not action.do_action(0))
+P
 offer() { printf 'file://%s\r\n' "$1" | xclip -selection clipboard -t text/uri-list -i >/dev/null 2>&1; sleep 0.3; } # the clipboard holds the file, as a file manager copies it
 preview() { # preview FILE : the square at the left of the file's row, with its preview, into /tmp/preview.png
   local b; b=$(el image "$1") || return 1; set -- $b; crop $1 $2 $4 $4 /tmp/preview.png; zoom "$near" $1 $2 $4 $4; }
@@ -72,6 +103,11 @@ field() { local blue; blue=$(python3 /tmp/look.py field /tmp/preview.png); note 
 in_order() { local at; at=($(python3 /tmp/look.py lines /tmp/page.png)); note "the three lines stand at ${at[*]} of 100"; [ ${#at[@]} = 3 ] && [ ${at[0]} -lt ${at[1]} ] && [ ${at[1]} -lt ${at[2]} ]; }
 paste_file() { # paste_file FILE : in the chat with Alice Cooper of a fresh start, once that chat is open
   WARM=9 start a; alice; check "the chat is open" el "push button" "Alice Cooper, waiting*"; sleep 1; offer /tmp/send/$1; key ctrl+v; sleep 4; }
+lab() { # opens the group Message Lab by keyboard: the search, its name, Return. If the search has no answer without a network, by role and name
+  key ctrl+k; text "Message Lab"; sleep 3; key Return
+  if titled "Message Lab"; then note "opened by keyboard"; return 0; fi
+  key Escape; key Escape; note "the search did not open it, so by its name in the list of chats"
+  open_chats "Message Lab"; titled "Message Lab"; }
 titled() { local i; for i in $(seq 10); do [ "$(xdotool getwindowname "$(win)")" = "$1" ] && return 0; sleep 1; done; return 1; }
 away() { w=$(win); xdotool windowminimize $w; rest minimised $round; xdotool windowactivate --sync $w; sleep 2; }
 
@@ -83,9 +119,10 @@ names on; paste_file report.pdf; pic 01-pdf; near=02-pdf-near; check "the window
 step "The page of the PDF is drawn"
 check "it has the blue field" field
 step "Open an RTF with a line on the left, in the centre and on the right from a chat"
-SAMPLE=/tmp/letter WARM=28 start letter; SAMPLE=/tmp/letter WARM=9 start letter; alice; check "the chat is open" el "push button" "Alice Cooper, waiting*"; sleep 1; pic 03-rtf
+SAMPLE=/tmp/letter WARM=28 start letter; SAMPLE=/tmp/letter WARM=9 start letter; alice; check "the chat is open" el "push button" "Alice Cooper, waiting*"; sleep 1
+tap "push button" "Alice Cooper, waiting*"; tap "radio button" Files; check "the document is among the files of the chat" el "push button" "Quarterly Report.rtf, *"; sleep 2; pic 03-rtf
 rm -f /tmp/page.png; touch /tmp/mark; sleep 0.1
-box=$(el panel "Quarterly Report.rtf*"); check "the document is in the chat" [ -n "$box" ]; set -- $box; [ $# = 4 ] && click $(($1 + 50)) $(($2 + 29))
+check "the document takes the press" python3 /tmp/press.py "push button" "Quarterly Report.rtf, "
 for i in $(seq 60); do found=$(find /tmp $HOME -maxdepth 3 -name '*-*-*-*-*.pdf' -newer /tmp/mark 2>/dev/null | head -1); [ -n "$found" ] && break; sleep 0.25; done
 check "the app has made a PDF of it" [ -n "$found" ]; sleep 1; pic 04-rtf-opened
 step "Each line of the RTF stands on its side"
@@ -94,10 +131,10 @@ check "left, centre, right" in_order
 command display -geometry +300+200 -title "First page of the PDF" /tmp/page.png & shown=$!
 check "the page is shown" timeout 10 xdotool search --sync --onlyvisible --name '^First page of the PDF$' windowraise; sleep 1; pic 05-rtf-page; kill $shown; wait $shown 2>/dev/null
 
-# Processor time at rest, in the group Message Lab, where nothing moves by itself. Its place is found by its name, then the app starts anew without accessibility, which would cost processor time of its own.
+# Processor time at rest, in the group Message Lab, where nothing moves by itself. The app starts anew without accessibility, which would cost processor time of its own.
 step "Open the group Message Lab in a new account and wait until it is quiet"
-names on; export TG_OFFLINE_SEED_MESSAGES=1 TG_OFFLINE_SEED_ONLINE=1; WARM=28 start c; WARM=20 start c; spot group "push button" "Message Lab, *"
-names off; WARM=20 start c; click $group; check "the group is open" titled "Message Lab"; sleep 10; pic 40-quiet-chat
+names on; export TG_OFFLINE_SEED_MESSAGES=1 TG_OFFLINE_SEED_ONLINE=1; WARM=28 start c; WARM=20 start c; check "the group is in the list" el "push button" "Message Lab, *"
+names off; WARM=20 start c; check "the group is open" lab; sleep 10; pic 40-quiet-chat
 for round in 1 2; do
   step "Processor time at rest, round $round"
   rest open $round; away
