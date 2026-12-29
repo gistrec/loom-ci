@@ -49,6 +49,53 @@ class ManifestTests(unittest.TestCase):
                 self.assertEqual(manifest.read_text(), '.package(name: "SSignalKit", path: "../SSignalKit"),\n')
 
 
+class EngineTests(unittest.TestCase):
+    """The commit of telegram-ios by the date of the base, with a public branch of three commits."""
+
+    def setUp(self):
+        box = tempfile.TemporaryDirectory()
+        self.addCleanup(box.cleanup)
+        self.public, self.root = pathlib.Path(box.name, "public"), pathlib.Path(box.name, "source")
+        for folder in (self.public, self.root):
+            folder.mkdir()
+            self.git(folder, "init", "-q", "-b", native.IOS_BRANCH)
+        self.engines = [self.commit(self.public, day) for day in ("2026-12-21T10:00:00Z", "2026-12-28T10:00:00+04:00", "2026-12-29T00:05:41Z")]
+        self.git(self.public, "config", "uploadpack.allowFilter", "true")
+        where = patch.object(native, "IOS_URL", self.public.as_uri())
+        where.start()
+        self.addCleanup(where.stop)
+
+    def git(self, folder, *words, date="2026-12-01T00:00:00Z"):
+        names = {**native.os.environ, "GIT_AUTHOR_DATE": "2026-12-01T00:00:00Z", "GIT_COMMITTER_DATE": date, **{f"GIT_{who}_{what}": "t" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")}}
+        return subprocess.run(["git", *words], cwd=folder, check=True, capture_output=True, text=True, env=names).stdout.strip()
+
+    def commit(self, folder, date):
+        self.git(folder, "commit", "-q", "--allow-empty", "-m", date, date=date)
+        return self.git(folder, "rev-parse", "HEAD")
+
+    def test_the_newest_public_commit_that_is_not_later_than_the_base(self):
+        for day, wanted in (("2026-12-21T10:00:00Z", 0), ("2026-12-28T05:59:59Z", 0), ("2026-12-28T06:00:00Z", 1), ("2026-12-28T22:56:16Z", 1), ("2026-12-29T04:05:40+04:00", 1), ("2026-12-29T04:05:41+04:00", 2), ("2026-12-30T00:00:00Z", 2)):
+            with self.subTest(day):
+                self.assertEqual(native.ios_of_the_day(self.root, self.commit(self.root, day)), self.engines[wanted])
+
+    def test_a_base_older_than_the_public_branch_is_refused(self):
+        with self.assertRaisesRegex(SystemExit, "no commit for a base"):
+            native.ios_of_the_day(self.root, self.commit(self.root, "2026-12-20T00:00:00Z"))
+
+    def test_the_pinned_commit_goes_first_when_it_is_public(self):
+        self.git(self.public, "config", "uploadpack.allowAnySHA1InWant", "true")
+        for pinned, wanted in ((self.engines[0], self.engines[0]), ("1" * 40, self.engines[1])):
+            with self.subTest(pinned):
+                self.git(self.root, "rm", "-q", "--cached", "--ignore-unmatch", native.IOS)
+                self.git(self.root, "update-index", "--add", "--cacheinfo", f"160000,{pinned},{native.IOS}")
+                self.git(self.root, "commit", "-q", "-m", "Pin", date="2026-12-28T12:00:00Z")
+                base = self.git(self.root, "rev-parse", "HEAD")
+                # The head may be days later. Both sides get the engine of the base.
+                self.commit(self.root, "2026-12-30T00:00:00Z")
+                self.assertEqual(native.fetch_ios(self.root, base), wanted)
+                self.assertEqual(self.git(self.root / native.IOS, "rev-parse", "HEAD"), wanted)
+
+
 class PackTests(unittest.TestCase):
     def test_libraries_and_headers_are_kept(self):
         for path in ("core-xprojects/libvpx/build/libvpx/lib/libvpx.a", "core-xprojects/libopus/build/libopus/lib/libopus.a", "core-xprojects/openssl/build/openssl/lib/libssl.a",

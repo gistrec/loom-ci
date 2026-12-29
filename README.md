@@ -29,7 +29,7 @@ gh workflow run check.yml -R gistrec/loom-ci -f id=NAME -f repo=gistrec/telegram
   -f upstream=TelegramMessenger/telegram-macos -f base=SHA -f filter=WebAppUITests -f package=WebAppUI -f native=media
 ```
 
-- **telegram-ios:** upstream pins a commit that is not public. `native.py` tries it first and then uses the public branch `loom-macos-pin`. `result.json` names the commit used in `telegram_ios`. A package that needs a newer TelegramCore API than that branch has does not compile here.
+- **telegram-ios:** upstream pins a commit that is not public. `native.py` tries it first and then takes the newest commit of the public branch `loom-macos-pin` that is not later than the base. `result.json` names the commit used in `telegram_ios`. A package that needs a newer TelegramCore API than that branch had on that day does not compile here. Then only a later base helps, once upstream has published its engine.
 - **Libraries:** upstream's `scripts/configure_frameworks.sh` builds them, cut down to the level, from the base commit. They are cached by their inputs before any code of the tested commit runs. After an upstream change the latest older cache of the level is restored and upstream's own stamps rebuild what changed. A commit that changes the inputs is refused.
 - **Xcode 27:** `scripts/xcode27.sh apply` runs after every checkout, as upstream documents. The build uses `--build-system native`, because the default one refuses packages that link Colors or BoundedMemory both directly and through SharedCore.
 
