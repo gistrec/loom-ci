@@ -102,7 +102,7 @@ def built_side(part, values, label, out):
             if cs.xcode_scheme(types.SimpleNamespace(values={**values, "red": "", "mutant": ""}, git=tree.git)):
                 raise SystemExit("check: Xcode tests this package, and this measurement knows only packages that SwiftPM tests")
             tree.checkout("base")
-            native.sources(tree.root, cp.LEVEL, values["base"])
+            native.sources(tree.root, cp.LEVEL)
             native.run(["tar", "-xf", str(pathlib.Path("artifact/libraries/native.tar").resolve())], tree.root)
         flags, environment = (cs.mac_prepare if values["system"] == "mac" else cs.linux_prepare)(said, tree)(label)
         environment = {**os.environ, **(environment or {})}
@@ -150,7 +150,7 @@ def main(command):
         return
     shard = {} if command in ("engine", "native") else {"shard": read_shard(os.environ)}
     # check_package.py reads a patch that breaks the head. There is none here.
-    part = cp.Part(command, {**values, **shard, "id": os.environ["ID"], "run": os.environ["GITHUB_RUN_ID"], "ci_sha": os.environ["GITHUB_SHA"]}, out)
+    part = cp.Part(command, {**values, **shard, "id": os.environ["ID"], "run": os.environ["GITHUB_RUN_ID"], "ci_sha": os.environ["GITHUB_SHA"], "ios": native.named_ios()}, out)
     part.data["machine"] = platform.platform()
     values = {**values, "breakage": ""}
     with part.running():

@@ -4,6 +4,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import unittest.mock
 from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
@@ -82,18 +83,61 @@ class EngineTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "no commit for a base"):
             native.ios_of_the_day(self.root, self.commit(self.root, "2026-12-20T00:00:00Z"))
 
-    def test_the_pinned_commit_goes_first_when_it_is_public(self):
+    def test_one_commit_for_the_whole_run(self):
         self.git(self.public, "config", "uploadpack.allowAnySHA1InWant", "true")
+        self.git(self.root, "checkout", "-q", "-b", "loom")
+        self.git(self.root, "config", "uploadpack.allowFilter", "true")
         for pinned, wanted in ((self.engines[0], self.engines[0]), ("1" * 40, self.engines[1])):
-            with self.subTest(pinned):
-                self.git(self.root, "rm", "-q", "--cached", "--ignore-unmatch", native.IOS)
+            with self.subTest(pinned), tempfile.TemporaryDirectory() as box, patch.object(native, "LOOM_URL", self.root.as_uri()):
                 self.git(self.root, "update-index", "--add", "--cacheinfo", f"160000,{pinned},{native.IOS}")
                 self.git(self.root, "commit", "-q", "-m", "Pin", date="2026-12-28T12:00:00Z")
                 base = self.git(self.root, "rev-parse", "HEAD")
-                # The head may be days later. Both sides get the engine of the base.
+                # Later commits of loom change nothing for this base.
                 self.commit(self.root, "2026-12-30T00:00:00Z")
-                self.assertEqual(native.fetch_ios(self.root, base), wanted)
-                self.assertEqual(self.git(self.root / native.IOS, "rev-parse", "HEAD"), wanted)
+                self.assertEqual(native.resolve_ios(base), wanted)
+                told = pathlib.Path(box, "told")
+                with patch.dict(native.os.environ, {"BASE_SHA": base, "GITHUB_OUTPUT": str(told)}), patch.object(native.sys, "argv", ["native.py", "ios"]):
+                    native.main()
+                self.assertEqual(told.read_text(), f"ios={wanted}\n")
+
+    def test_every_job_takes_the_commit_that_was_named(self):
+        self.git(self.public, "config", "uploadpack.allowAnySHA1InWant", "true")
+        # The branch was rewritten since then, and the pin and the date would say something else.
+        self.git(self.public, "reset", "-q", "--hard", self.engines[0])
+        with patch.object(native, "ios_of_the_day", side_effect=AssertionError), patch.dict(native.os.environ, {"IOS": self.engines[1]}):
+            for _ in range(2):
+                self.assertEqual(native.fetch_ios(self.root), self.engines[1])
+                self.assertEqual(self.git(self.root / native.IOS, "rev-parse", "HEAD"), self.engines[1])
+        for named, words in (("", "was named"), ("main", "was named"), ("3" * 40, "not public any more")):
+            with self.subTest(named), patch.dict(native.os.environ, {"IOS": named}), self.assertRaisesRegex(SystemExit, words):
+                native.fetch_ios(self.root)
+
+    def test_the_date_is_asked_only_after_the_pin_was_refused(self):
+        self.git(self.public, "config", "uploadpack.allowAnySHA1InWant", "true")
+        folder = self.root.parent / "ios"
+        folder.mkdir()
+        self.git(folder, "init", "-q")
+        self.git(folder, "remote", "add", "origin", self.public.as_uri())
+        broken = unittest.mock.Mock(side_effect=SystemExit("no date"))
+        self.assertEqual(native.choose_ios(folder, self.engines[0], broken), self.engines[0])
+        broken.assert_not_called()
+        with self.assertRaisesRegex(SystemExit, "no date"):
+            native.choose_ios(folder, "1" * 40, broken)
+        broken.assert_called_once_with()
+        self.assertEqual(native.choose_ios(folder, "1" * 40, lambda: self.engines[1]), self.engines[1])
+        with self.assertRaisesRegex(SystemExit, "neither the pinned"):
+            native.choose_ios(folder, "1" * 40, lambda: "2" * 40)
+
+    def test_without_an_answer_the_day_does_not_stand_in_for_the_pin(self):
+        folder = self.root.parent / "ios"
+        folder.mkdir()
+        self.git(folder, "init", "-q")
+        self.git(folder, "remote", "add", "origin", (self.root.parent / "nothing").as_uri())
+        broken = unittest.mock.Mock(side_effect=SystemExit("no date"))
+        with patch.object(native.time, "sleep") as sleep, self.assertRaisesRegex(SystemExit, "did not say"):
+            native.choose_ios(folder, self.engines[0], broken)
+        self.assertEqual(sleep.call_count, 4)
+        broken.assert_not_called()
 
 
 class PackTests(unittest.TestCase):

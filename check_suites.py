@@ -398,7 +398,7 @@ def main(command):
     tree = Tree(values, out)
     if command == "libraries":
         return cp.libraries(tree)
-    part = cp.Part(command, {**values, "id": os.environ["ID"], "run": os.environ["GITHUB_RUN_ID"], "ci_sha": os.environ["GITHUB_SHA"]}, out)
+    part = cp.Part(command, {**values, "id": os.environ["ID"], "run": os.environ["GITHUB_RUN_ID"], "ci_sha": os.environ["GITHUB_SHA"], "ios": native.named_ios()}, out)
     part.data["machine"] = platform.platform()
     with part.running():
         {"engine": cp.engine, "native": cp.native_libraries, "linux": linux, "mac": mac}[command](part, tree)

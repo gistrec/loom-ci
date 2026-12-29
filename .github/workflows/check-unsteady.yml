@@ -43,12 +43,16 @@ jobs:
   inputs:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
+    outputs:
+      ios: ${{ steps.engine.outputs.ios }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
       - run: python3 check_unsteady.py values
+      - id: engine
+        run: python3 -u native.py ios
 
   engine:
     needs: inputs
@@ -56,6 +60,8 @@ jobs:
     runs-on: ubuntu-24.04
     container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
     timeout-minutes: 60
+    env:
+      IOS: ${{ needs.inputs.outputs.ios }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -85,6 +91,8 @@ jobs:
     outputs:
       name: ${{ steps.libraries.outputs.name }}
       run: ${{ steps.libraries.outputs.run }}
+    env:
+      IOS: ${{ needs.inputs.outputs.ios }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -114,12 +122,13 @@ jobs:
 
   linux:
     name: linux-${{ matrix.shard }}
-    needs: engine
+    needs: [inputs, engine]
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5]
     env:
+      IOS: ${{ needs.inputs.outputs.ios }}
       SHARD: ${{ matrix.shard }}
     runs-on: ubuntu-24.04
     container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
@@ -143,12 +152,13 @@ jobs:
 
   mac:
     name: mac-${{ matrix.shard }}
-    needs: native
+    needs: [inputs, native]
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5]
     env:
+      IOS: ${{ needs.inputs.outputs.ios }}
       SHARD: ${{ matrix.shard }}
     runs-on: xcode-27
     timeout-minutes: 350
