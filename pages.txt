@@ -1,1 +1,2 @@
-packages/AIAssistantUI/Sources/AIAssistantUI/Loom
+packages/AIAssistantUI/Sources/AIAssistantUI/Loom/ai.agent.profile.test.loom
+packages/AIAssistantUI/Sources/AIAssistantUI/Loom/ai.sidebar.test.loom
