@@ -51,8 +51,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - id: engine
+        if: env.NATIVE != ''
+        run: python3 -u native.py ios
       - id: sources
         if: env.NATIVE != ''
+        env:
+          IOS: ${{ steps.engine.outputs.ios }}
         run: python3 check.py sources
       - id: cache
         if: env.NATIVE != ''
