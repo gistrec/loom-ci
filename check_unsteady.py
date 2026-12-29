@@ -4,7 +4,7 @@
 One command per job: `engine`, `native`, `linux`, `mac`. The last two are split into SHARDS jobs, and every job has both sides.
 Reads BASE_SHA, HEAD_SHA, PACKAGE, CLASSES (Target.Class, separated by spaces), SYSTEM and SHARD from the environment. The same commit on both sides is a control: it has to show no difference.
 
-Both sides are built before the first pass. A pass is one process that runs one class alone. The sides take turns, and so does the one that starts, so neither the order nor the warmth of the machine speaks for a side.
+Both sides are built before the first pass, and both are built and run at the same path: the library in Rust of one commit was another file in another folder. A pass is one process that runs one class alone. The sides take turns, and so does the one that starts, so neither the order nor the warmth of the machine speaks for a side.
 The number of passes stands here and is no input: nobody can look first and add some afterwards.
 This script judges nothing. It writes the outcome and the time of every test in every pass, and is red when it did not get to its end.
 """
@@ -29,6 +29,7 @@ PAIRS = 160
 PASS_SECONDS = 600
 SETTLE_SECONDS = 60
 SIDES = ("base", "head")
+PLACE = "side"
 TIME = re.compile(r"' (?:passed|failed|skipped) \((\d+\.\d+) seconds\)")
 
 
@@ -90,10 +91,21 @@ def inside(folder):
         os.chdir(before)
 
 
+@contextlib.contextmanager
+def in_place(label):
+    """Move the folder of one side to the path that both use, and back again."""
+    kept = pathlib.Path(f"kept-{label}")
+    kept.mkdir(exist_ok=True)
+    kept.rename(PLACE)
+    try:
+        yield
+    finally:
+        pathlib.Path(PLACE).rename(kept)
+
+
 def built_side(part, values, label, out):
     """Check out and build one side in a folder of its own, because tests read files of their checkout. Gives the calls: {class: (command, environment, folder, its tests)}."""
-    with inside(pathlib.Path(f"side-{label}")):
-        # The names of the folders are equally long, and so are all paths in the two builds.
+    with in_place(label), inside(pathlib.Path(PLACE)):
         tree, said = cp.Tree(values, out), types.SimpleNamespace(data={})
         if not pathlib.Path("artifact").is_symlink():
             pathlib.Path("artifact").symlink_to(out.parent / "artifact")
@@ -106,7 +118,7 @@ def built_side(part, values, label, out):
             native.run(["tar", "-xf", str(pathlib.Path("artifact/libraries/native.tar").resolve())], tree.root)
         flags, environment = (cs.mac_prepare if values["system"] == "mac" else cs.linux_prepare)(said, tree)(label)
         environment = {**os.environ, **(environment or {})}
-        suite, place, targets = cp.build_suite(tree, label, flags, environment)
+        suite, place, targets = cp.build_suite(tree, label, flags, environment, "build")
         cs.known_failure(suite, (out / f"{label}-build.log").read_text(errors="replace"), label)
         if suite["build_exit"]:
             raise SystemExit(f"check: the {label} does not build: {'; '.join(suite['build_errors'][:3])}")
@@ -132,9 +144,11 @@ def measure(part, values, shard, out):
     log = out / "pass.log"
     for turn, name, side, place in schedule(values["classes"].split(" "), shard):
         command, environment, folder, names = calls[side][name]
-        began = time.monotonic()
-        code = cp.timed(command, log, PASS_SECONDS, cwd=folder, env=environment)
-        row = read_pass(names, log.read_text(errors="replace"), code, time.monotonic() - began)
+        with in_place(side):
+            began = time.monotonic()
+            code = cp.timed(command, log, PASS_SECONDS, cwd=folder, env=environment)
+            spent = time.monotonic() - began
+        row = read_pass(names, log.read_text(errors="replace"), code, spent)
         part.data["passes"].append({"round": turn, "class": name, "side": side, "position": place, **row})
         if side == SIDES[0] and turn % 20 == 0:
             part.write()

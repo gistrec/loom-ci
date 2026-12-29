@@ -431,9 +431,9 @@ def steady(first, second, texts=("", "")):
     return {**first, **wrong, "passed": passed, "unsteady": unsteady, "exits": [first["exit"], second["exit"]], **apart}
 
 
-def build_suite(tree, label, build_flags=(), environment=None):
+def build_suite(tree, label, build_flags=(), environment=None, scratch=None):
     """Build a package with its tests and list them: the suite without results, the place of the build, and the tests by target."""
-    scratch = pathlib.Path(f"build-{label}").resolve()
+    scratch = pathlib.Path(scratch or f"build-{label}").resolve()
     place = ["--package-path", str(tree.package), "--scratch-path", str(scratch), *build_flags]
     environment = {**os.environ, **(environment or {})}
     log = tree.out / f"{label}-build.log"
@@ -564,7 +564,7 @@ RUST_SECONDS = 2400
 
 def rust_library(tree, label):
     """The library in Rust of the app, built from nothing out of the side that is checked out, or None when that commit has none. Since 83dd0ecd6 packages link it, and SwiftPM does not build it."""
-    app, built = tree.root / "rust/app", pathlib.Path(f"rust-{label}").resolve()
+    app, built = tree.root / "rust/app", pathlib.Path("rust-target").resolve()
     # Git ignores this folder, so the library of the other side would stay in it.
     for folder in (app / "build", built):
         shutil.rmtree(folder, ignore_errors=True)

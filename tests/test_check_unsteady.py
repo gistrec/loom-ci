@@ -57,14 +57,19 @@ class UnsteadyTests(unittest.TestCase):
 
     def test_both_sides_are_built_before_the_first_pass_and_all_passes_are_kept(self):
         with tempfile.TemporaryDirectory() as box:
+            self.addCleanup(os.chdir, os.getcwd())
+            os.chdir(box)
             out, steps, values = pathlib.Path(box), [], {**cu.read_values(GOOD), "breakage": ""}
             part = cp.Part("mac", values, out)
 
             def built(part, values, label, out):
                 steps.append(label)
+                with cu.in_place(label):
+                    pathlib.Path("side/name").write_text(label)
                 return {name: ([label, name], {}, out, {f"{name[-1]}.one"}) for name in values["classes"].split()}
 
             def timed(command, log, seconds, **options):
+                self.assertEqual((pathlib.Path("side/name").read_text(), pathlib.Path(f"kept-{command[0]}").exists()), (command[0], False))
                 steps.append(tuple(command))
                 log.write_text(said((f"{command[1][-1]}.one", "failed" if command[0] == "head" else "passed", "0.5")))
                 return int(command[0] == "head")
@@ -77,7 +82,7 @@ class UnsteadyTests(unittest.TestCase):
             self.assertEqual([(row["round"], row["class"], row["side"], row["position"]) for row in passes], cu.schedule(["DemoTests.A", "DemoTests.B"], 2))
             self.assertEqual({(row["side"], row["exit"], *row["tests"][f"{row['class'][-1]}.one"]) for row in passes}, {("base", 0, "passed", 0.5), ("head", 1, "failed", 0.5)})
 
-    def test_each_side_has_a_folder_of_its_own(self):
+    def test_each_side_has_a_checkout_of_its_own_at_the_same_path(self):
         with tempfile.TemporaryDirectory() as box:
             self.addCleanup(os.chdir, os.getcwd())
             os.chdir(box)
@@ -87,9 +92,10 @@ class UnsteadyTests(unittest.TestCase):
             part = types.SimpleNamespace(data={"built": {}})
 
             def prepare(said, tree):
-                return lambda label: seen.append((label, tree.root.parent.name, pathlib.Path("artifact").resolve().parent == out.parent)) or ((), None)
+                return lambda label: seen.append((label, tree.root.parent.name, sorted(path.name for path in out.parent.glob("kept-*")), pathlib.Path("artifact").resolve().parent == out.parent)) or ((), None)
 
-            def suite(tree, label, flags, environment):
+            def suite(tree, label, flags, environment, scratch):
+                self.assertEqual(scratch, "build")
                 (out / f"{label}-build.log").write_text("")
                 return {"build_exit": 0}, ["--place"], self.targets
 
@@ -100,7 +106,7 @@ class UnsteadyTests(unittest.TestCase):
                             cu.built_side(part, values, "base", out)
                         continue
                     calls = {label: cu.built_side(part, values, label, out) for label in cu.SIDES}
-            self.assertEqual(seen[:2], [("base", "side-base", True), ("head", "side-head", True)])
+            self.assertEqual(seen[:2], [("base", "side", [], True), ("head", "side", ["kept-base"], True)])
             self.assertEqual(calls["head"]["DemoTests.A"][3], {"A.one"})
             self.assertEqual(part.data["built"]["base"]["tests"], {"DemoTests.A": ["A.one"], "DemoTests.B": ["B.one"]})
 
