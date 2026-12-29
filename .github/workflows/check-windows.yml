@@ -207,7 +207,7 @@ jobs:
         with:
           swift-version: swift-${{ env.SWIFT }}-release
           swift-build: ${{ env.SWIFT }}-RELEASE
-      - run: python check_windows.py fetch
+      - run: python check_windows.py checkout
       - env:
           SUITES: ${{ inputs.suites }}
           SHARD: ${{ matrix.shard }}

@@ -95,7 +95,8 @@ def plan():
     print("matrix=" + json.dumps({"include": shards}))
 
 
-def fetch():
+def checkout():
+    """telegram-macos alone, for the tests of the parsers, which need no engine."""
     repo, commit = os.environ["REPO"], os.environ["COMMIT"]
     if repo not in ("TelegramMessenger/telegram-macos", "gistrec/telegram-macos") or not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise SystemExit("check_windows: bad repo or commit")
@@ -107,6 +108,10 @@ def fetch():
     run(["git", "fetch", "--quiet", "--depth", "1", "origin", commit], ROOT, 4)
     run(["git", "checkout", "--quiet", "--detach", commit], ROOT)
     run(["git", "submodule", "update", "--init", "--depth", "1", "--", *SUBMODULES], ROOT, 4)
+
+
+def fetch():
+    checkout()
     # The engine job picks the commit and hands it to the jobs after it.
     ios = os.environ.get("IOS") or ios_commit()
     tree = output(["git", "rev-parse", "HEAD:" + stage()[0].rsplit("/", 1)[0]], ROOT)
@@ -608,4 +613,4 @@ def proves(result):
 
 
 if __name__ == "__main__":
-    {"plan": plan, "fetch": fetch, "engine": engine, "run": check_all, "summary": summary}[sys.argv[1]]()
+    {"plan": plan, "checkout": checkout, "fetch": fetch, "engine": engine, "run": check_all, "summary": summary}[sys.argv[1]]()
