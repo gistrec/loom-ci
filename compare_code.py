@@ -38,6 +38,7 @@ from unittest import mock
 import check
 import check_package as cp
 import check_unsteady as cu
+import native
 
 # (name, folder of the side, commit)
 BUILDS = (("base", "base", "base"), ("head", "head", "head"), ("repeat", "base", "base"), ("base-far", "head", "base"), ("head-far", "base", "head"))
@@ -48,6 +49,10 @@ WATCHED = ("PlatformServices.build/PlatformTimer.swift.o", "PlatformServices.bui
 FOLDER = re.compile(rb"\b(side|build|rust)-(?:base|head)\b")
 STABS, OBJECT, EXTERNAL_RELOCATION = 0xE0, 0x66, 1
 # Text of the compiler or the linker about the file itself, which nobody runs.
+# The telegram-ios with which the measurement built, on all its Macs.
+MEASURED_IOS = "9dc6a9106a16162e6935e90f8ee39864e4bfd2b1"
+# dyld names every image that it maps, one per line, with its UUID.
+MAPPED = re.compile(r"^dyld\[\d+\]: (?:<[\w-]+> )?(/.+)$", re.M)
 ABOUT = re.compile(r"__DWARF,|__LLVM,|,__swift_ast$|,__swift_modhash$")
 
 
@@ -115,6 +120,9 @@ def object_facts(path):
     image, found = Image(path.read_bytes()), {}
     for section in image.sections:
         found.setdefault(section["name"], []).append([section["size"], section["align"], digest(image.content(section)), digest(image.relocations(section))])
+    # The same bytes are other code when a name stands for another place in them.
+    names = sorted(f"{name} {section} {address}" for name, (section, address) in image.defined().items())
+    found["names"] = [[len(names), 1, digest("\n".join(names).encode()), ""]]
     return {"run": {name: rows for name, rows in found.items() if not ABOUT.search(name)}, "about": {name: rows for name, rows in found.items() if ABOUT.search(name)}}, image
 
 
@@ -141,8 +149,19 @@ def listing(path):
     return FOLDER.sub(rb"\1-side", text)
 
 
-def collect(name, bundle, scratch, out):
-    """The facts of one build, and its lists beside them."""
+def mapped(command, environment, folder):
+    """The images that dyld maps for this bundle, in its order, with a class that does not exist, so no test runs. None when dyld says nothing."""
+    selection = command.index("-XCTest") + 1
+    command = [*command[:selection], "PlatformServicesTests.NoSuchClass", *command[selection + 1:]]
+    done = subprocess.run(command, cwd=folder, env={**environment, "DYLD_PRINT_LIBRARIES": "1"}, capture_output=True, text=True, timeout=600)
+    text = FOLDER.sub(rb"\1-side", (done.stdout + done.stderr).encode()).decode()
+    if "PlatformTimerTests" in text:
+        raise SystemExit("check: a test ran, and this comparison may not run any")
+    return MAPPED.findall(text) or None
+
+
+def collect(name, bundle, scratch, out, images=None):
+    """The facts of one build, and its lists beside them. `images` are what dyld mapped."""
     folder = out / name
     folder.mkdir()
     debug = bundle.parent
@@ -167,8 +186,8 @@ def collect(name, bundle, scratch, out):
     for path in sorted({*debug.rglob("*.dylib"), *(scratch.parent / "source/rust/app/build").glob("*.dylib")}):
         if path.is_file() and not path.is_symlink():
             facts, _ = object_facts(path)
-            libraries[path.name] = {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(), **facts}
-    return {"objects": objects, "program": program, "loaded": libraries}
+            libraries[path.name] = {"mapped": None if images is None else any(image.rpartition("/")[2] == path.name for image in images), "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), **facts}
+    return {"objects": objects, "program": program, "mapped": images, "available": libraries}
 
 
 def first_apart(one, other):
@@ -191,7 +210,9 @@ def compare(one, other):
             "objects_with_other_code": {key: rows[0] for key, rows in objects.items() if rows[0]}, "objects_only_about": [key for key, rows in objects.items() if rows[1] and not rows[0]],
             "functions": functions, "functions_moved": sum("address" in found for found in functions.values()), "moved_by": sorted({second["functions"][name]["address"] - first["functions"][name]["address"] for name in functions if name in first["functions"] and name in second["functions"]}),
             "program_sections": sections([first["sections"], second["sections"]]), "order_of_objects": first_apart(first["objects"], second["objects"]), "libraries_named": first_apart(first["libraries"], second["libraries"]),
-            "loaded": {name: "only in one" if name not in one["loaded"] or name not in other["loaded"] else {"same_file": one["loaded"][name]["sha256"] == other["loaded"][name]["sha256"], "run": sections([side["loaded"][name]["run"] for side in (one, other)])} for name in sorted({*one["loaded"], *other["loaded"]})}}
+            "mapped": "dyld said nothing" if one["mapped"] is None or other["mapped"] is None else first_apart(one["mapped"], other["mapped"]),
+            # These lie in the folders of the build. Only `mapped` tells whether the test has one of them in its process.
+            "available": {name: "only in one" if name not in one["available"] or name not in other["available"] else {"mapped": [side["available"][name]["mapped"] for side in (one, other)], "same_file": one["available"][name]["sha256"] == other["available"][name]["sha256"], "run": sections([side["available"][name]["run"] for side in (one, other)])} for name in sorted({*one["available"], *other["available"]})}}
 
 
 @contextlib.contextmanager
@@ -233,11 +254,14 @@ def mac(part, values, out):
         there = check.run(["git", "rev-parse", "HEAD"], cwd=folder / "source").stdout.strip()
         if there != values[commit]:
             raise SystemExit(f"check: {name} was built from {there}")
-        (command, _, _, _), = calls.values()
-        facts[name] = collect(name, pathlib.Path(command[-1]), (folder / f"build-{label}").resolve(), out)
+        ios = check.run(["git", "rev-parse", "HEAD"], cwd=folder / "source" / native.IOS).stdout.strip()
+        if ios != MEASURED_IOS:
+            raise SystemExit(f"check: {name} was built with telegram-ios {ios}, and the measurement with {MEASURED_IOS}")
+        (command, environment, root, _), = calls.values()
+        facts[name] = collect(name, pathlib.Path(command[-1]), (folder / f"build-{label}").resolve(), out, mapped(command, environment, root))
         for log in out.glob(f"{label}-*.log"):
             shutil.move(str(log), str(out / name / log.name))
-        part.data["built"][name] = {"folder": folder.name, "commit": there, "rust_library": said.data["built"][label]["rust_library"], "program": facts[name]["program"]["sections"]}
+        part.data["built"][name] = {"folder": folder.name, "commit": there, "telegram_ios": ios, "rust_library": said.data["built"][label]["rust_library"], "program": facts[name]["program"]["sections"]}
         (out / name / "facts.json.gz").write_bytes(gzip.compress(json.dumps(facts[name], sort_keys=True).encode(), mtime=0))
         part.write()
         shutil.rmtree(folder)

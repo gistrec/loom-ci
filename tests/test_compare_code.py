@@ -55,6 +55,9 @@ class ImageTests(unittest.TestCase):
         self.assertEqual(first["run"]["__TEXT,__text"], moved["run"]["__TEXT,__text"])
         self.assertNotEqual(first["run"]["__TEXT,__text"], other["run"]["__TEXT,__text"])
 
+    def test_the_same_bytes_under_other_names_are_other_code(self):
+        self.assertNotEqual(self.facts(mach_o(CODE, ["_a", "_b"]))[0], self.facts(mach_o(CODE, ["_b", "_a"]))[0])
+
     def test_another_kind_of_file_is_refused(self):
         with self.assertRaises(ValueError):
             cc.Image(b"\xca\xfe\xba\xbe" + bytes(40))
@@ -73,14 +76,14 @@ class CompareTests(unittest.TestCase):
     def setUp(self):
         code = lambda value: {"run": {"__TEXT,__text": [[8, 4, value, ""]]}, "about": {"__DWARF,__debug_info": [[1, 1, "d", ""]]}}
         function = {"address": 8, "size": 8, "line": 8, "page": 8, "bytes": "x", "before": "_a", "after": "_c"}
-        self.one = {"objects": {**{key: code("x") for key in cc.WATCHED}, "Other.build/A.swift.o": code("y")}, "loaded": {"lib.dylib": {"sha256": "1", **code("r")}},
+        self.one = {"objects": {**{key: code("x") for key in cc.WATCHED}, "Other.build/A.swift.o": code("y")}, "mapped": ["/usr/lib/a", "/w/lib.dylib"], "available": {"lib.dylib": {"mapped": True, "sha256": "1", **code("r")}},
                     "program": {"sections": {"__TEXT,__text": [0, 16, "p"]}, "libraries": ["/usr/lib/a"], "objects": ["x.o", "y.o"], "functions": {"_b": function}}}
         self.other = copy.deepcopy(self.one)
 
     def test_two_equal_builds(self):
         found = cc.compare(self.one, self.other)
         self.assertTrue(found["watched_code_equal"] and found["order_of_objects"]["equal"] and found["libraries_named"]["equal"])
-        self.assertEqual((found["objects_with_other_code"], found["functions"], found["functions_moved"], found["program_sections"], found["loaded"]), ({}, {"_b": []}, 0, [], {"lib.dylib": {"same_file": True, "run": []}}))
+        self.assertEqual((found["objects_with_other_code"], found["functions"], found["functions_moved"], found["program_sections"], found["available"], found["mapped"]["equal"]), ({}, {"_b": []}, 0, [], {"lib.dylib": {"mapped": [True, True], "same_file": True, "run": []}}, True))
 
     def test_every_difference_has_its_own_place(self):
         self.other["objects"][cc.WATCHED[0]]["run"]["__TEXT,__text"][0][2] = "z"
@@ -88,13 +91,30 @@ class CompareTests(unittest.TestCase):
         self.other["objects"]["New.build/B.swift.o"] = self.other["objects"].pop("Other.build/A.swift.o")
         self.other["program"]["functions"]["_b"].update(address=24, line=24)
         self.other["program"]["objects"] = ["y.o", "x.o", "z.o"]
-        self.other["loaded"]["lib.dylib"]["sha256"] = "2"
+        self.other["available"]["lib.dylib"].update(sha256="2", mapped=None)
+        self.other["mapped"] = None
         found = cc.compare(self.one, self.other)
         self.assertFalse(found["watched_code_equal"])
         self.assertEqual(sorted(found["objects_with_other_code"]), ["New.build/B.swift.o", "Other.build/A.swift.o", cc.WATCHED[0]])
         self.assertEqual((found["objects_only_about"], found["functions"], found["moved_by"], found["functions_moved"]), ([cc.WATCHED[1]], {"_b": ["address", "line"]}, [16], 1))
         self.assertEqual(found["order_of_objects"], {"equal": False, "same_until": 0, "of": [2, 3], "only_first": [], "only_second": ["z.o"]})
-        self.assertEqual(found["loaded"], {"lib.dylib": {"same_file": False, "run": []}})
+        self.assertEqual((found["available"], found["mapped"]), ({"lib.dylib": {"mapped": [True, None], "same_file": False, "run": []}}, "dyld said nothing"))
+
+
+class MappedTests(unittest.TestCase):
+    COMMAND = ["/x/xctest", "-XCTest", "PlatformServicesTests.PlatformTimerTests", "/w/side-head/a.xctest"]
+
+    def asked(self, said):
+        with mock.patch.object(cc.subprocess, "run", return_value=types.SimpleNamespace(stdout="", stderr=said)) as run:
+            return cc.mapped(self.COMMAND, {"A": "1"}, "/w"), run.call_args
+
+    def test_no_test_runs_and_every_image_is_named(self):
+        found, call = self.asked("dyld[12]: <9C2D-AB> /w/side-head/a.xctest/Contents/MacOS/a\ndyld[12]: /usr/lib/b.dylib\nExecuted 0 tests\n")
+        self.assertEqual(found, ["/w/side-side/a.xctest/Contents/MacOS/a", "/usr/lib/b.dylib"])
+        self.assertEqual((call.args[0], call.kwargs["env"]), (["/x/xctest", "-XCTest", "PlatformServicesTests.NoSuchClass", "/w/side-head/a.xctest"], {"A": "1", "DYLD_PRINT_LIBRARIES": "1"}))
+        self.assertIsNone(self.asked("Executed 0 tests\n")[0])
+        with self.assertRaisesRegex(SystemExit, "a test ran"):
+            self.asked("Test Case '-[T.PlatformTimerTests testX]' started\n")
 
 
 class SideTests(unittest.TestCase):
@@ -121,6 +141,14 @@ class SideTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "checked out"), cc.side_of("head"):
                 for label in labels:
                     tree.checkout(label)
+
+    def test_the_commits_that_were_built_are_read_back(self):
+        values = {"base": "b" * 40, "head": "h" * 40}
+        for there, ios, words in (("c" * 40, cc.MEASURED_IOS, "base was built from c"), ("b" * 40, "d" * 40, "with telegram-ios d")):
+            part = types.SimpleNamespace(data={}, write=lambda: None)
+            with mock.patch.object(cc, "machine", lambda: {"image": "1"}), mock.patch.dict(cc.os.environ, {"IMAGE": "1"}), mock.patch.object(cc, "side_of", lambda commit: mock.MagicMock()), mock.patch.object(cc.cu, "built_side", return_value={}), \
+                    mock.patch.object(cc.check, "run", lambda command, cwd: types.SimpleNamespace(stdout=ios if str(cwd).endswith("telegram-ios") else there)), self.assertRaisesRegex(SystemExit, words):
+                cc.mac(part, values, pathlib.Path("out"))
 
     def test_another_image_stops_before_the_first_build(self):
         for image, wanted in (("2", "1"), ("", "1"), ("1", "")):
