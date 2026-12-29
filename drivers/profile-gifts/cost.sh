@@ -1,5 +1,5 @@
-# Processor time and memory of a profile with six gifts: with the gifts in sight, scrolled away, minimised, and the chat alone.
-# rounds: 3
+# Processor time and memory of a profile with six gifts: playing, still (motion reduced in the settings of the desktop), offscreen (scrolled until the photo is gone), minimised, and the chat alone.
+# rounds: 4
 # The six files stand in the app itself, each has 180 pictures at 60 a second. The seed reads them as gift1.tgs to gift6.tgs.
 n=0; for name in diamond ton_gift_blue ton_gift_green ton_gift_red premium_gift_3 premium_gift_12; do
   n=$((n + 1)); file=$(find /app/Telegram -name "$name.tgs" | head -1); [ -n "$file" ] && cp "$file" /tmp/fix/gift$n.tgs; done
@@ -8,13 +8,20 @@ SIZE=1000x700
 profile() { # opens the profile of Alice Cooper from the header of the chat, with accessibility on only meanwhile
   open_chats "Lab Channel" "Alice Cooper"; names on; sleep 1; tap "push button" "Alice Cooper, waiting*"; sleep 1; names off; sleep 3; }
 SECS=30
+# The app reads this file at its start and again whenever it changes.
+motion() { mkdir -p "$HOME/.config/gtk-3.0"; printf '[Settings]\ngtk-enable-animations=%s\n' "$1" > "$HOME/.config/gtk-3.0/settings.ini"; sleep 3; } # motion 1|0
+SEEN="40 60 1000 330" # the upper part of the window, with the photo and the gifts
 step "Round $ROUND: start with six different gifts"
+motion 1
 check "the six files are there" [ $n = 6 -a -s /tmp/fix/gift6.tgs ]
 WARM=28 begin g$ROUND; open_chats "Lab Channel" "Alice Cooper"; pic $ROUND-0-chat; rest chat $ROUND
-step "Round $ROUND: the profile, gifts in sight"
-profile; pic $ROUND-1-profile; rest gifts $ROUND; pic $ROUND-2-after
-step "Round $ROUND: scrolled until the photo is gone"
-scroll ${AT_X:-540} ${AT_Y:-550} 30; sleep 3; pic $ROUND-3-scrolled; rest scrolled $ROUND
+step "Round $ROUND: playing"
+profile; pic $ROUND-1-profile; check "the gifts move" moves "gifts" $SEEN; rest playing $ROUND; pic $ROUND-2-after
+step "Round $ROUND: still"
+motion 0; pic $ROUND-3-still; check "nothing moves" still "gifts" $SEEN; rest still $ROUND
+motion 1; check "the gifts move again" moves "gifts" $SEEN
+step "Round $ROUND: offscreen"
+scroll 540 550 30; sleep 3; pic $ROUND-4-offscreen; rest offscreen $ROUND
 step "Round $ROUND: back at the top, then minimised"
-scroll ${AT_X:-540} ${AT_Y:-550} -40; sleep 3; pic $ROUND-4-back
+scroll 540 550 -40; sleep 3; pic $ROUND-5-back; check "the gifts move again" moves "gifts" $SEEN
 w=$(win) && xdotool windowminimize $w; rest minimised $ROUND

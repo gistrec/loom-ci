@@ -43,17 +43,18 @@ rest() { # rest NAME ROUND : processor time and memory over SECS (60) seconds in
   python3 /walk-lib/memory.py ${SECS:-60} > /tmp/memory.json & local reader=$!
   n=$(python3 /walk-lib/cpu.py ${SECS:-60}) || n='{"wall": 0, "cpu": 0, "processes": 0, "counted": {}, "parts": {}, "unread": ["cpu.py ended with an error"]}'
   wait $reader || ok=false; m=$(cat /tmp/memory.json); [ -n "$m" ] || { m=null; ok=false; say "  the memory could not be read"; }
-  [[ $n = *'"unread": []'* ]] || ok=false
+  [[ $n = *'"unread": []'* && $m = *'"unread": []'* ]] || ok=false
   if [ "$1" = minimised ]; then hidden || { ok=false; say "  the window is not minimised"; }; fi
   [ "$(python3 /walk-lib/names.py state)" = off ] || { ok=false; say "  accessibility is not off, it costs processor time of its own"; }
   alive || { ok=false; there=false; }
   say "$(N="$n" M="$m" OK=$ok THERE=$there python3 - "$1" "$2" "$OUT/rest.jsonl" <<'P'
 import json, os, sys
 n, ok, (name, number, file) = json.loads(os.environ["N"]), os.environ["OK"] == "true", sys.argv[1:]
-open(file, "a").write(json.dumps({"name": name, "round": int(number), "ok": ok, "there": os.environ["THERE"] == "true", "memory": json.loads(os.environ["M"]), **n}) + "\n")
+open(file, "a").write(json.dumps({"name": name, "round": int(number), "ok": ok, "there": os.environ["THERE"] == "true", "memory": json.loads(os.environ["M"]), **n, "unread": n["unread"] + (json.loads(os.environ["M"]) or {"unread": ["the memory could not be read"]})["unread"]}) + "\n")
 print(f"rest {name} {number}: {n['cpu']:.2f} s of processor in {n['wall']:.1f} s, {n['processes']} processes")
 if m := json.loads(os.environ["M"]):
-    print(f"    memory (PSS): {m['median']:.0f} MB in the middle, {m['highest']:.0f} MB at most, " + ', '.join(f'{name} {value:.0f}' for name, value in m['parts'].items()))
+    n["unread"] += m["unread"]
+    print(f"    memory (PSS): {m['median']:.0f} MB in the middle, {m['highest']:.0f} MB at most, each look took {m['look_ms']} ms, " + ', '.join(f'{name} {value:.0f}' for name, value in m['parts'].items()))
 for name, number in n["counted"].items():
     print(f"    {name}: {n['parts'][name]:.2f} s, {number} processes counted")
 if n["cpu"] - sum(n["parts"].values()) > 0.05 + 0.02 * sum(n["counted"].values()):
