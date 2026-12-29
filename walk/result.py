@@ -2,10 +2,11 @@
 """Joins ./raw and the built.json files into ./result: result.json, walk.log and the pictures."""
 import hashlib, json, os, shutil
 from pathlib import Path
+from rounds import read, wrong
 
 env, result, errors = os.environ, Path("result"), []
 result.mkdir(exist_ok=True)
-sides, log, whole, builds = {}, [], True, {}
+sides, log, whole, builds, measured = {}, [], True, {}, {}
 for side, word in (("base", "before"), ("head", "after")):
     raw, built = Path("raw") / side, Path(f"apps/app-{side}/built.json")
     build = json.loads(built.read_text()) if built.is_file() else {}
@@ -23,6 +24,7 @@ for side, word in (("base", "before"), ("head", "after")):
         shutil.copy(f"apps/app-{side}/build.log", result / f"{word}-build.log")
     steps = [json.loads(line) for line in lines("steps.jsonl")]
     rounds, rest = [json.loads(line) for line in lines("rest.jsonl")], None
+    measured[side] = rounds
     # A base may be broken, that is what some changes repair. If its app was not there from the start of the round to its end, it only has no measurement.
     errors += [f"the {side} was not measured in full, {one['name']} {one['round']}: {reason}" for one in rounds if side == "head" or one["there"] for reason in one["unread"]]
     errors += [f"the {side}: {reason}" for reason in lines("refused.txt")]
@@ -51,6 +53,7 @@ if [step["name"] for step in head["steps"]] != [step["name"] for step in sides["
 base = sides["base"]
 base_ran = base["started"] and all(step["ok"] for step in base["steps"])
 if base["rest"] is not None and head["rest"] is None or base["rest"] is None and head["rest"] is not None and base_ran: errors.append("only one side was measured at rest")
+errors += wrong(measured, read(Path(env["STEPS"]).read_text())[0])
 if not head["steps"]: errors.append("the head did no steps")
 if not whole: errors.append("the steps did not reach their end")
 steps_file = env["STEPS"]

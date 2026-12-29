@@ -1,4 +1,5 @@
 # An example, and the trial of the shared walk code: chats, a menu, the media viewer and the rest measurement, everything found by role and text.
+# rounds: 1
 there() { el "$@" >/dev/null; }
 chat_open() { there "push button" "$1, waiting*"; } # the header of the open chat
 # The viewer is a window of its own. win stays with the main window.

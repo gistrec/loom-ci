@@ -20,6 +20,8 @@ jobs:
       - run: python3 walk/win_test.py
       - run: python3 walk/names_test.py
         if: always()
+      - run: PYTHONPATH=walk python3 tests/rounds_test.py
+        if: always()
       - run: PYTHONPATH=walk python3 tests/store_test.py
         if: always()
         env:

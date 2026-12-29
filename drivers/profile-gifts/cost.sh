@@ -1,8 +1,11 @@
 # Processor time and memory of a profile with six gifts: playing, still (motion reduced in the settings of the desktop), offscreen (scrolled until the photo is gone), minimised, and the chat alone.
 # rounds: 8
+# minutes: 6
 # The six files stand in the app itself, each has 180 pictures at 60 a second. The seed reads them as gift1.tgs to gift6.tgs.
 n=0; for name in diamond ton_gift_blue ton_gift_green ton_gift_red premium_gift_3 premium_gift_12; do
-  n=$((n + 1)); file=$(find /app/Telegram -name "$name.tgs" | head -1); [ -n "$file" ] && cp "$file" /tmp/fix/gift$n.tgs; done
+  n=$((n + 1)); rm -f /tmp/fix/gift$n.tgs; file=$(find /app/Telegram -name "$name.tgs" -size +0 | head -1); [ -z "$file" ] || cp "$file" /tmp/fix/gift$n.tgs; done
+six() { local i; for i in 1 2 3 4 5 6; do [ -s /tmp/fix/gift$i.tgs ] || { say "  gift$i.tgs is missing or empty"; return 1; }; done
+  [ "$(md5sum /tmp/fix/gift[1-6].tgs | cut -d' ' -f1 | sort -u | wc -l)" = 6 ]; }
 export TG_OFFLINE_SEED_GIFTS=1
 SIZE=1000x700
 profile() { # opens the profile of Alice Cooper from the header of the chat, with accessibility on only meanwhile
@@ -15,7 +18,7 @@ motion() { # motion 1|0
 SEEN="540 34 400 164" # the photo and the gifts, without the icon above the chat list that turns while the app connects
 step "Round $ROUND: start with six different gifts"
 motion 1
-check "the six files are there" [ $n = 6 -a -s /tmp/fix/gift6.tgs ]
+check "six different files are there" six
 WARM=28 begin g$ROUND; open_chats "Lab Channel" "Alice Cooper"; pic $ROUND-0-chat; rest chat $ROUND
 step "Round $ROUND: playing"
 profile; pic $ROUND-1-profile; check "the gifts move" moves "gifts" $SEEN; rest playing $ROUND; pic $ROUND-2-after

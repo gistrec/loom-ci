@@ -37,7 +37,8 @@ zoom() { import -window root -crop "$4x$5+$2+$3" +repage /tmp/zoom.png; convert 
 focused() { local w; w=$(win) && [ "$(xdotool getactivewindow)" = "$w" ]; }
 unfocused() { local w; w=$(win) && [ "$(xdotool getactivewindow)" != "$w" ]; }
 hidden() { local w; w=$(win) && xprop -id $w _NET_WM_STATE | grep -q _NET_WM_STATE_HIDDEN; }
-rest() { # rest NAME ROUND : processor time and memory over SECS (60) seconds in which nobody touches the app; NAME minimised needs a minimised window
+rest() { # rest NAME [ROUND] : the round is always $ROUND of the walk, another number is an error. Processor time and memory over SECS (60) seconds in which nobody touches the app; NAME minimised needs a minimised window
+  [ "${2:-$ROUND}" = "$ROUND" ] || { say "  rest $1 was called with round $2 in round $ROUND"; STEP_OK=false; return 1; }
   at 1250 790; sleep 8
   local n m ok=true there=true; alive || there=false
   python3 /walk-lib/memory.py ${SECS:-60} > /tmp/memory.json & local reader=$!
@@ -47,7 +48,7 @@ rest() { # rest NAME ROUND : processor time and memory over SECS (60) seconds in
   if [ "$1" = minimised ]; then hidden || { ok=false; say "  the window is not minimised"; }; fi
   [ "$(python3 /walk-lib/names.py state)" = off ] || { ok=false; say "  accessibility is not off, it costs processor time of its own"; }
   alive || { ok=false; there=false; }
-  say "$(N="$n" M="$m" OK=$ok THERE=$there python3 - "$1" "$2" "$OUT/rest.jsonl" <<'P'
+  say "$(N="$n" M="$m" OK=$ok THERE=$there python3 - "$1" "$ROUND" "$OUT/rest.jsonl" <<'P'
 import json, os, sys, time
 n, ok, (name, number, file) = json.loads(os.environ["N"]), os.environ["OK"] == "true", sys.argv[1:]
 open(file, "a").write(json.dumps({"name": name, "round": int(number), "at": round(time.time()), "ok": ok, "there": os.environ["THERE"] == "true", "memory": json.loads(os.environ["M"]), **n, "unread": n["unread"] + (json.loads(os.environ["M"]) or {"unread": ["the memory could not be read"]})["unread"]}) + "\n")

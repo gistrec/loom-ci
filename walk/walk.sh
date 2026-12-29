@@ -1,6 +1,8 @@
 #!/bin/bash
 # Walks both apps with the same step file, each in a fresh container without a network. The raw results lie in ./raw/<side>.
 set -u
+plan=$(python3 walk/rounds.py "$STEPS") || { echo "::error::nothing is walked: the rounds of $STEPS can't be used"; exit 1; }
+read -r rounds seconds <<< "$plan"
 # A base that doesn't compile is walked all the same, without an app: a change may repair just that. Anything else that is missing stops here.
 missing() { echo "::error::nothing is walked: $1"; exit 1; }
 for side in base head; do
@@ -24,11 +26,10 @@ for side in base head; do
   [ ! -f "$package" ] || tar -xzf "$package" -C "$PWD/app-$side" || missing "the app of the $side can't be unpacked"
   docker run -d --name "walk-$side" $(group "$side") --network none --shm-size 1g -v "$PWD/app-$side:/app" -v "$raw:/out" -v "$PWD/walk:/walk-lib:ro" -v "$PWD/$STEPS:/walk-steps.sh:ro" walk sleep infinity
 done
-rounds=$(sed -n 's/^# rounds: \([0-9]\)$/\1/p' "$STEPS")
-for round in $(seq "${rounds:-1}"); do
+for round in $(seq "$rounds"); do
   [ $((round % 2)) = 1 ] && order="base head" || order="head base"
   for side in $order; do
-    timeout 1500 docker exec -e SIDE=$side -e ROUND=$round -e OUT=/out "walk-$side" bash -c ". /walk-lib/lib.sh; . /walk-lib/steps.sh; . /walk-steps.sh; finish" >> "raw/$side/output.txt" 2>&1
+    timeout "$seconds" docker exec -e SIDE=$side -e ROUND=$round -e OUT=/out "walk-$side" bash -c ". /walk-lib/lib.sh; . /walk-lib/steps.sh; . /walk-steps.sh; finish" >> "raw/$side/output.txt" 2>&1
     echo $? >> "raw/$side/exit"
     # Every round has to reach its end, not only one of them.
     sudo mv "raw/$side/done" "raw/$side/done-$round" 2>/dev/null || touch "raw/$side/broken"
