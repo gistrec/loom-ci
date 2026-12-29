@@ -1,4 +1,4 @@
-# Two ordinary files: a PDF in the window that sends it, and an RTF that a person opens from a chat, which the app turns into a PDF.
+# Two ordinary files: a PDF in the window that sends it, and an RTF that a person opens from the files of a chat, which the app turns into a PDF.
 # report.pdf: a page with a blue and a red field. Ghostscript wrote it, then qpdf --object-streams=generate --encrypt "" owner 128 --use-aes=y --print=none
 # forbade printing. Nobody needs a password to read it.
 base64 -d > /tmp/send/report.pdf <<'F'
@@ -93,7 +93,7 @@ for _ in range(50):
 if len(found) != 1: sys.exit(f"{len(found)} elements are a {role} {start!r}{why}")
 action = found[0].get_action_iface()
 if not action or not action.get_n_actions(): sys.exit(f"{found[0].get_name()!r} has no action")
-print(f"  {role} {found[0].get_name()!r} does its action {action.get_action_name(0)!r}")
+print(f"  {role} {found[0].get_name()!r} does its action")
 sys.exit(not action.do_action(0))
 P
 offer() { printf 'file://%s\r\n' "$1" | xclip -selection clipboard -t text/uri-list -i >/dev/null 2>&1; sleep 0.3; } # the clipboard holds the file, as a file manager copies it
@@ -118,9 +118,9 @@ step "Paste a PDF that forbids printing into a chat"
 names on; paste_file report.pdf; pic 01-pdf; near=02-pdf-near; check "the window names the file" preview report.pdf
 step "The page of the PDF is drawn"
 check "it has the blue field" field
-step "Open an RTF with a line on the left, in the centre and on the right from a chat"
-SAMPLE=/tmp/letter WARM=28 start letter; SAMPLE=/tmp/letter WARM=9 start letter; alice; check "the chat is open" el "push button" "Alice Cooper, waiting*"; sleep 1
-tap "push button" "Alice Cooper, waiting*"; tap "radio button" Files; check "the document is among the files of the chat" el "push button" "Quarterly Report.rtf, *"; sleep 2; pic 03-rtf
+step "Open an RTF with a line on the left, in the centre and on the right from the files of Saved Messages"
+SAMPLE=/tmp/letter WARM=28 start letter; SAMPLE=/tmp/letter WARM=9 start letter; open_chats "Lab Channel" "Saved Messages"; check "the chat is open" el "push button" "Saved Messages, waiting*"; sleep 1
+tap "push button" "Saved Messages, waiting*"; sleep 2; tap "radio button" Files; check "the document is among the files of the chat" el "push button" "Quarterly Report.rtf, *"; sleep 2; pic 03-rtf
 rm -f /tmp/page.png; touch /tmp/mark; sleep 0.1
 check "the document takes the press" python3 /tmp/press.py "push button" "Quarterly Report.rtf, "
 for i in $(seq 60); do found=$(find /tmp $HOME -maxdepth 3 -name '*-*-*-*-*.pdf' -newer /tmp/mark 2>/dev/null | head -1); [ -n "$found" ] && break; sleep 0.25; done
