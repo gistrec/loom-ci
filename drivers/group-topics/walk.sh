@@ -273,6 +273,20 @@ seek() { # seek NAME : films the pane while the wheel turns, and names what look
   done < <(grep -v ^summary <<< "$out" | awk 'seen[$1]++ < 2')
   ffmpeg -loglevel error -y -i /tmp/$n.mkv -vf "fps=1.4,scale=300:-2,tile=8x3:padding=4:color=red" -frames:v 1 -q:v 3 "$OUT/$n-film.jpg" </dev/null; echo "$n-film" >> "$OUT/pictures.txt"; rm -f /tmp/$n.mkv; }
 
+# box ROLE TEXT LEFT RIGHT TOP BOTTOM [SECONDS] : X Y W H of the first element on the accessibility bus with one of these roles (a|b) whose name starts with TEXT and whose corner lies in this part of the screen.
+box() {
+  local i found; for i in $(seq ${7:-12}); do
+    found=$(names tree 2>/dev/null | ROLE="$1" TEXT="$2" python3 -c '
+import os, re, sys
+left, right, top, bottom = map(int, sys.argv[1:5])
+for line in sys.stdin:
+    m = re.match(r"  (.+?) ([\x27\"])(.*)\2 (-?\d+) (-?\d+) (\d+) (\d+)$", line)
+    if not m: continue
+    x, y, w, h = map(int, m.group(4, 5, 6, 7))
+    if m[1] in os.environ["ROLE"].split("|") and m[3].startswith(os.environ["TEXT"]) and left <= x < right and top <= y < bottom:
+        print(x, y, w, h)
+        break
+' "${@:3:4}"); [ -z "$found" ] || { echo $found; return 0; }; sleep 1; done; return 1; }
 step "Start the app with the sample account"
 python3 /tmp/look.py test > /tmp/look.txt; check "the detector sees made-up faults" [ $? = 0 ]; cat /tmp/look.txt
 WARM=20 begin a
@@ -301,7 +315,8 @@ box=$(el panel "Station 3, Signal strength*" 2); note "the row stands at ${box:-
 set -- $box; check "the row is found" [ $# = 4 ]
 if [ $# = 4 ]; then
   hover $(($1 + 152)) $(($2 + 17)) 2; pic 31-pointer-on-topic; click $(($1 + 152)) $(($2 + 17)); sleep 5; pic 32-after-the-click
-  names tree; note "the title of the window is $(xdotool getwindowname "$(win)")"; fi
+  names tree; note "the title of the window is $(xdotool getwindowname "$(win)")"
+  check "the topic Telemetry is open" box "push button" Telemetry 340 2000 0 100; fi
 names off
 step "The same group without bubbles"
 n=41; for k in quote photos documents voice contacts videos; do list_lab "Stress Lab" --only $k; pic $n-list-$k; n=$((n + 1)); done
