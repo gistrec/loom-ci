@@ -446,6 +446,40 @@ enum Driver: Module {
             return run
         }
         put(missing.input("20,000 letters, each in a missing font of its own"))
+        // Every font takes its letters out of a file of its own, so what a writer keeps for each font adds up. The fonts are copies: only their number counts.
+        let blocks: [ClosedRange<UInt32>] = [0x21 ... 0x7E, 0xA1 ... 0xAC, 0xAE ... 0x24F, 0x370 ... 0x373, 0x388 ... 0x38A, 0x38E ... 0x3A1, 0x3A3 ... 0x482, 0x48A ... 0x513, 0x1E00 ... 0x1EFF, 0x2190 ... 0x22FF, 0x2500 ... 0x25FF]
+        let each = String(String.UnicodeScalarView(blocks.joined().compactMap(Unicode.Scalar.init)))
+        for count in [3, 32, 128] {
+            var many = Document()
+            (many.fonts, many.stores, many.asksFoundation) = (Array(repeating: fonts[0], count: count), false, true)
+            many.text = String(repeating: each, count: count)
+            many.runs = (0 ..< count).map { index in
+                var run = Run(units: each.utf16.count)
+                run.font = index
+                return run
+            }
+            put(many.input("\(each.utf16.count) different letters in each of \(count) fonts"))
+        }
+        // The rules of these fonts forbid to embed them, so the writer has to find that out for each one and take the plain font.
+        let forbidden = TestFont(characters: distinct(String(latin) + " .,\n"), embedding: 2).bytes()
+        for count in [1, 64, 1000, 4000] {
+            var replaced = Document()
+            (replaced.fonts, replaced.stores, replaced.asksFoundation) = ([fonts[0]] + Array(repeating: forbidden, count: count), false, true)
+            replaced.text = prose(100_000, &random, [latin])
+            let units = (100_000 + count - 1) / count
+            replaced.runs = (0 ..< count).map { index in
+                var run = Run(units: units)
+                run.font = index + 1
+                return run
+            }
+            put(replaced.input("100,000 letters in \(count) fonts that may not be embedded"))
+        }
+        // Too long for its limit: a writer that first collects the styles of the whole text does all that for nothing.
+        var refused = Document()
+        (refused.fonts, refused.stores, refused.asksFoundation, refused.pages) = ([fonts[0]], false, true, 1)
+        refused.text = prose(200_000, &random, [latin])
+        refused.runs = Array(repeating: Run(units: 1), count: 200_000)
+        put(refused.input("200,000 letters, each with a style of its own, refused after 1 page"))
         var han = Document(), codes = Random(11)
         (han.fonts, han.others, han.stores) = ([fonts[0]], 1, false)
         han.text = String(String.UnicodeScalarView((0 ..< 20_000).map { _ in Unicode.Scalar(UInt32(0x4E00 + codes.below(5000) * 4))! }))
