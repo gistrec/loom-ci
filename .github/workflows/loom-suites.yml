@@ -68,7 +68,9 @@ jobs:
           echo "CARGO_HOME=$CARGO_HOME" >> "$GITHUB_ENV"
           echo "RUSTUP_HOME=$RUSTUP_HOME" >> "$GITHUB_ENV"
           echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
-      - run: python3 -u loom_suites.py ${{ matrix.language }}
+      # Shorter than the job, so that the results so far are still uploaded.
+      - timeout-minutes: 310
+        run: python3 -u loom_suites.py ${{ matrix.language }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -93,7 +95,9 @@ jobs:
       - run: |
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           "$HOME/.cargo/bin/rustup" toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
-      - run: python3 -u loom_suites.py ${{ matrix.language }}
+      # Shorter than the job, so that the results so far are still uploaded.
+      - timeout-minutes: 310
+        run: python3 -u loom_suites.py ${{ matrix.language }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

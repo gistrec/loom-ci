@@ -24,6 +24,7 @@ TEST_SECONDS = 5400
 NAMES = 100_000
 OUTCOMES = {"ok": "passed", "FAILED": "failed", "ignored": "skipped"}
 SECTION = re.compile(r"^\s*(?:Running (?:unittests )?(\S+) \((\S+)\)|Doc-tests (\S+))$")
+RUST_END = re.compile(r"^test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored; ")
 RUST_TEST = re.compile(r"^test (.+?)(?: - should panic)? \.\.\. (ok|FAILED|ignored)(?:, .*)?$")
 
 
@@ -82,7 +83,8 @@ def chunks(target, names, limit=NAMES):
 def compared(first, second):
     """What two runs said, and the tests on which they do not agree."""
     said = [{name: outcome for outcome in ("passed", "failed", "skipped", "not_run") for name in run[outcome]} for run in (first, second)]
-    return {"runs": [first, second], "differ": sorted(name for name in said[0].keys() | said[1].keys() if said[0].get(name) != said[1].get(name))}
+    differ = sorted(name for name in said[0].keys() | said[1].keys() if said[0].get(name) != said[1].get(name))
+    return {"runs": [first, second], "differ": differ + ([f"exit codes {first['exit']} and {second['exit']}"] if first["exit"] != second["exit"] else [])}
 
 
 def swift(part, tree):
@@ -96,6 +98,8 @@ def swift(part, tree):
     if suite["build_exit"]:
         raise SystemExit(f"check: the tests do not build: {'; '.join(suite['build_errors'][:5]) or 'no error in the log'}")
     part.data["without_tests"] = sorted(set(suite["declared"]) - targets.keys())
+    if not targets:
+        raise SystemExit("check: no test was found")
     for target, listed in sorted(targets.items()):
         if listed["swift_testing"] or listed.get("objective_c"):
             raise SystemExit(f"check: {target} has tests that are not XCTest in Swift, and this script does not run them")
@@ -123,7 +127,7 @@ def executables(text):
 
 
 def rust_result(text, programs, code):
-    """The outcomes of `cargo test`. A program whose tests do not add up to what it announced has an unknown rest."""
+    """The outcomes of `cargo test`. What a program announced, what was read and its last line have to agree, otherwise nobody knows what it says."""
     result, odd, counts = {"exit": code, "passed": [], "failed": [], "skipped": [], "not_run": []}, [], {}
     place = None
     for line in check.ANSI.sub("", text).splitlines():
@@ -133,18 +137,24 @@ def rust_result(text, programs, code):
             place = programs.get(name) if name else f"{section[3]}/doc"
             if not place or place in counts:
                 raise SystemExit(f"check: an unknown test program, or one that ran twice: {line.strip()}")
-            counts[place] = [None, 0]
+            counts[place] = {"announced": [], "read": [], "ends": []}
             continue
         match = RUST_TEST.match(line)
         if place and match:
             result[OUTCOMES[match[2]]].append(f"{place} {match[1]}")
-            counts[place][1] += 1
-        said = re.fullmatch(r"running (\d+) tests?", line)
-        if place and said and counts[place][0] is None:
-            counts[place][0] = int(said[1])
-    for place, (announced, seen) in counts.items():
-        if announced is None or announced != seen:
-            odd.append(f"{place}: {announced} announced, {seen} read")
+            counts[place]["read"].append(match[2])
+        said, end = re.fullmatch(r"running (\d+) tests?", line), RUST_END.match(line)
+        # Doc tests may come in two blocks, each with its own first and last line.
+        if place and said:
+            counts[place]["announced"].append(int(said[1]))
+        if place and end:
+            counts[place]["ends"].append([int(number) for number in end.groups()])
+    for place, row in counts.items():
+        ended = [sum(numbers) for numbers in zip(*row["ends"])]
+        if not row["announced"] or len(row["announced"]) != len(row["ends"]) or sum(row["announced"]) != len(row["read"]) or ended != [row["read"].count(outcome) for outcome in OUTCOMES]:
+            odd.append(f"{place}: {sum(row['announced'])} announced, {len(row['read'])} read, {len(row['announced'])} blocks begun and {len(row['ends'])} ended, with {ended}")
+    if bool(code) != bool(result["failed"]):
+        odd.append(f"cargo exited {code} and {len(result['failed'])} tests failed")
     missing = sorted(set(programs.values()) - counts.keys())
     result["not_run"] = [f"{place} did not start" for place in missing]
     return {**{key: sorted(value) if isinstance(value, list) else value for key, value in result.items()}, "does_not_add_up": odd}
@@ -165,6 +175,8 @@ def rust(part, tree):
         log = tree.out / f"rust-{turn}.log"
         code = step(part, f"rust-{turn}", command, log, TEST_SECONDS, cwd=folder, env=environment)
         runs.append(rust_result(log.read_text(errors="replace"), programs, code))
+        for row in [*runs[-1]["does_not_add_up"], *runs[-1]["not_run"]]:
+            part.error("unknown", f"run {turn}: {row}")
     part.data["results"]["rust"] = compared(*runs)
 
 
@@ -188,13 +200,13 @@ def table(folder, wanted):
         minutes = lambda built: round(sum(row["seconds"] for key, row in part["steps"].items() if (key in ("library", "build")) == built) / 60, 1)
         count = lambda outcome: sum(len(result["runs"][0][outcome]) for result in part["results"].values())
         differ = sum(len(result["differ"]) for result in part["results"].values())
-        lines.append(f"| {name} | {'yes' if part['finished'] else 'no'} | {minutes(True)} | {minutes(False)} | {count('passed')} | {count('failed')} | {count('skipped')} | {count('not_run')} | {differ} | {part.get('free_gb', '')} |")
+        lines.append(f"| {name} | {'no' if not part['finished'] else 'with errors' if part['errors'] else 'yes'} | {minutes(True)} | {minutes(False)} | {count('passed')} | {count('failed')} | {count('skipped')} | {count('not_run')} | {differ} | {part.get('free_gb', '')} |")
     for name in wanted:
         part = parts.get(name)
         if part:
             lines += [f"- {name}: {error['text'][:600]}" for error in part["errors"]]
             lines += [f"- {name}, runs differ: {test}" for result in part["results"].values() for test in result["differ"]][:20]
-            lines += [f"- {name}, does not add up: {row}" for result in part["results"].values() for run in result["runs"] for row in run.get("does_not_add_up", ())][:20]
+            lines += [f"- {name}, in the manifest and without any test: {target}" for target in part.get("without_tests", ())]
     for kind in sorted({name.rpartition("-")[0] for name in wanted}):
         old, new = (parts.get(f"{kind}-{side}") for side in SIDES)
         if old and new and old["finished"] and new["finished"]:
