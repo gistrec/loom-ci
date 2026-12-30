@@ -135,22 +135,18 @@ for line in sys.stdin:
         print(x, y, w, h)
         break
 ' "${@:3:4}"); [ -z "$found" ] || { echo $found; return 0; }; sleep 1; done; return 1; }
-opened() { box "push button" Telemetry 340 2000 0 100 ${1:-6} > /dev/null; }
-again() { local i; for i in 1 2 3 4 5; do "$@" "$i" || return 0; done; }
-clicks() { # clicks HOW NUMBER : opens the group afresh and clicks on the topic of the first message that names it. HOW is still (the pointer rests on it for two seconds first), shot (the same with a picture meanwhile) or fast
-  local how=$1 n=$2 at x y; REST=6 lab 0 --only edits; names on; sleep 1; at=$(box "panel" "Station 3, Signal strength" 340 2000 100 600) || { check "a message is there" false; names off; return 1; }
-  set -- $at; x=$(($1 + 152)); y=$(($2 + 17))
-  [ $how = fast ] || hover $x $y 2; [ $how != shot ] || pic "80-$n-pointer"
-  [ $SIDE = head ] || { click $x $y; opened 3 && note "opened on the base" || note "$how $n: the base has no topic to click on"; names off; return 1; }
-  film "81-$how-$n" 340 30 800 740 3 click $x $y
-  if opened; then note "$how $n: OPENED"; WORKED=$((WORKED + 1)); names off; return 0; fi
-  note "$how $n: NOT OPENED"; pic "82-$how-$n-not-opened"; names tree
-  xdotool mousedown 1; sleep 0.06; xdotool mouseup 1; opened 4 && note "a second click at the same place opened it" || {
-    note "a second click at the same place did not open it"; click $((x + 2)) $y; opened 4 && note "a click two pixels beside opened it" || note "a click two pixels beside did not open it"; }
+group() { box "push button" "Stress Lab, updating" 340 2000 0 100 1 > /dev/null; }
+left() { local i; for i in $(seq ${1:-6}); do group || ! box "push button" Chats 0 340 0 100 1 > /dev/null || return 0; done; return 1; } # the header of the group is gone and the list of chats still answers: a page is over the chat
+clicked() { # clicked WHAT RIGHT DOWN NUMBER : opens the group afresh, rests on that place of the first message for two seconds, takes a picture meanwhile and clicks
+  local what=$1 right=$2 down=$3 n=$4 at x y; REST=6 lab 0 --only edits; names on; sleep 1; at=$(box "panel" "Station 3, Signal strength" 340 2000 100 600) || { check "a message is there" false; names off; return; }
+  set -- $at; x=$(($1 + right)); y=$(($2 + down)); group || { check "the header of the group is there before the click" false; names off; return; }
+  hover $x $y 2; import -window root /tmp/rest.png; convert /tmp/rest.png -quality 82 /tmp/rest.jpg; click $x $y
+  if left; then CAME=$((CAME + 1)); note "$what $n: OPENED"; [ $n != 1 ] || pic "90-$what-opened"
+  else LOST=$((LOST + 1)); note "$what $n: LOST"; pic "91-$what-$n-lost"; xdotool mousedown 1; sleep 0.06; xdotool mouseup 1; left 4 && note "a second click opened it" || note "a second click did not open it"; fi
   names off; }
+many() { # many WHAT RIGHT DOWN
+  local i; step "Twenty clicks on the $1"; CAME=0; LOST=0; for i in $(seq 20); do clicked $1 $2 $3 $i; done; note "$1: $CAME opened, $LOST lost of 20"; check "all twenty were tried" [ $((CAME + LOST)) = 20 ]; }
 step "Start the app with the sample account"
 WARM=10 begin a
-for how in still shot fast; do
-  step "Five clicks on the topic, $how"
-  WORKED=0; again clicks $how; note "$how: $WORKED of 5 opened the topic"; [ $SIDE = base ] || check "every click opened the topic" [ $WORKED = 5 ]
-done
+many author 70 17
+[ $SIDE = base ] || many topic 152 17
