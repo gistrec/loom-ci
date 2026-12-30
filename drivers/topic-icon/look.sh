@@ -114,11 +114,11 @@ P
   # The mark comes before the window shows the chat, with many updates long before.
   for i in $(seq 150); do [ "$(xdotool getwindowname "$(win)" 2>/dev/null)" = "${TITLE:-Stress Lab}" ] && break; sleep 1; done; note "the window shows the chat after $i s more"
   check "the stress chat is open" [ "$(xdotool getwindowname "$(win)")" = "${TITLE:-Stress Lab}" ]; sleep ${REST:-10}; place; }
-export TG_OFFLINE_SEED_TOPICS=1 TG_RUST_UI_LOG=$OUT/rust-ui.log
+export TG_OFFLINE_SEED_TOPICS=1 TG_RUST_UI_FALLBACK=$OUT/rust-ui.log
 step "Start"
 WARM=20 begin a
 step "The group as a list of topics"
-REST=6 lab 0 --only text; pic 01-topics; names on; sleep 1; names tree > "$OUT/tree-topics.txt"
+REST=6 lab 0 --only text; names on; sleep 1; tap "push button" "Stress Lab, *" 2; sleep 4; pic 01-topics; names tree > "$OUT/tree-topics.txt"
 step "The topic with the icon"
 topic=$(python3 -c "import json;print(json.load(open('/tmp/tool/content.json'))['topics'][0])"); note "the topic is $topic"
 tap "*" "$topic*"; sleep 4; pic 02-topic; names tree > "$OUT/tree-topic.txt"
@@ -126,4 +126,4 @@ step "Its profile"
 tap "push button" "$topic*"; sleep 4; names tree > "$OUT/tree-profile.txt"; names off; pic 03-profile; film 04-icon 560 30 480 300 5 sleep 4
 step "Scrolled away and back"
 scroll 780 550 5; pic 05-a-little; scroll 780 550 30; pic 06-away; scroll 780 550 -40; pic 07-back
-cut -f1-6 "$OUT/rust-ui.log" 2>/dev/null | sort | uniq -c | sort -rn | head -60 | cut -c1-300
+echo "what Rust left out, page and reason:"; cut -f1-6 "$OUT/rust-ui.log" 2>/dev/null | sort | uniq -c | sort -rn | head -60 | cut -c1-300
