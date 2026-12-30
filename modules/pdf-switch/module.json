@@ -8,10 +8,10 @@
           "path": "packages/PlatformServices/Sources/PathRaster/BlendMode.swift"
         },
         {
-          "path": "packages/PlatformServices/Sources/PathRaster/CFF.swift"
+          "path": "packages/PlatformServices/Sources/PathRaster/CFF.swift", "only": "old"
         },
         {
-          "path": "packages/PlatformServices/Sources/PathRaster/CFFCharset.swift"
+          "path": "packages/PlatformServices/Sources/PathRaster/CFFCharset.swift", "only": "old"
         },
         {
           "path": "packages/PlatformServices/Sources/PathRaster/PathRaster.swift"
