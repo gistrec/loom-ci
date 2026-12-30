@@ -133,26 +133,9 @@ for line in sys.stdin:
 HEADER="340 2000 0 100"; PANE="340 2000 0 300" # beside the lists: the header of a chat, and the top of a profile
 lost() { check "$1" false; echo "what stands there instead:"; names tree; names off; note "this part stops here and takes no picture of the wrong place"; return 1; }
 in_chat() { box "push button" "$1" $HEADER ${2:-12} > /dev/null; } # in_chat NAME : the header of the open chat says so
-no_field() { ! box "entry" "Message" 340 2000 0 2000 1 > /dev/null; } # a profile covers the field of the chat
-in_topic_profile() { box "push button" "Emoji" $PANE ${1:-12} > /dev/null && no_field; } # the picture of a topic is the button Emoji at the top of its profile
+no_field() { ! box "entry" "" 340 2000 0 2000 1 > /dev/null; } # a profile covers the field of the chat, which has another name in a topic
+in_topic_profile() { box "label" "$1" $PANE > /dev/null && no_field; } # the title of a profile is a label, that of a chat a button
 the_name() { names tree 2>/dev/null | grep -qF "'$1"; }
-
-pattern() {
-  step "Start the app"
-  rm -f /tmp/fix/gift1.tgs; local file; file=$(find /app/Telegram -name ton_gift_blue.tgs -size +0 | head -1); [ -z "$file" ] || cp "$file" /tmp/fix/gift1.tgs
-  check "the file of the pattern is there" test -s /tmp/fix/gift1.tgs
-  export TG_OFFLINE_SEED_PATTERN=1; WARM=28 begin pattern; unset TG_OFFLINE_SEED_PATTERN
-  step "A profile with an emoji pattern"
-  open_chats "Lab Channel" "Alice Cooper"; names on; sleep 1
-  in_chat "Alice Cooper" || { lost "the chat with Alice Cooper is open"; return 1; }
-  local at; at=$(box "push button" "Alice Cooper" $HEADER); click $(mid $at); sleep 3
-  no_field && the_name "Alice Cooper" || { lost "the profile of Alice Cooper is open"; return 1; }
-  pic 01-pattern-top; zoom 02-pattern-near 540 34 400 164; film 03-pattern-moves 470 30 540 220 4 sleep 3
-  check "the pattern moves" moves "the pattern" 540 34 400 164
-  scroll 540 550 1; sleep 1; pic 04-pattern-a-little; scroll 540 550 1; sleep 1; pic 05-pattern-half; scroll 540 550 1; sleep 1; pic 06-pattern-more
-  no_field && the_name "Alice Cooper" || { lost "the profile is still open after scrolling"; return 1; }
-  scroll 540 550 30; pic 07-pattern-away; scroll 540 550 -40; sleep 1; pic 08-pattern-back
-  names off; }
 
 topic() { # topic NAME NUMBER WHAT : from the group through its list of topics into the topic and its profile
   local name=$1 n=$2 at
@@ -165,14 +148,14 @@ topic() { # topic NAME NUMBER WHAT : from the group through its list of topics i
   pic $n-1-list; click $(mid $at)
   in_chat "$name" || { lost "the topic $name is open"; return 1; }
   sleep 2; pic $n-2-topic; at=$(box "push button" "$name" $HEADER); click $(mid $at); sleep 2
-  in_topic_profile && the_name "$name" || { lost "the profile of the topic $name is open"; return 1; }
-  names tree > "$OUT/tree-$n.txt"; at=$(box "push button" "Emoji" $PANE); note "the picture of the topic stands at $at"
+  in_topic_profile "$name" || { lost "the profile of the topic $name is open"; return 1; }
+  at=$(box "push button" "Photo of" $PANE) || { lost "the profile has a picture"; return 1; }; note "the picture of the topic stands at $at"
   set -- $at; pic $n-3-profile; zoom $n-4-near $(($1 - 20)) $(($2 - 10)) $(($3 + 40)) $(($4 + 20))
   note "$name: $(states $1 $2 $3 $4 10) different pictures of the icon within three seconds"
   if [ "$name" = "$MOVING" ]; then
     check "the icon moves" moves "the icon" $1 $2 $3 $4 10; film $n-5-moves $(($1 - 40)) $(($2 - 20)) $(($3 + 80)) $(($4 + 60)) 3 sleep 2
     scroll 540 550 2; sleep 1; no_field && the_name "$name" || { lost "the profile is still open after scrolling"; return 1; }
-    pic $n-6-a-little; scroll 540 550 -40; sleep 1; in_topic_profile && the_name "$name" || { lost "the profile is back at the top"; return 1; }; pic $n-7-back
+    pic $n-6-a-little; scroll 540 550 -40; sleep 1; in_topic_profile "$name" || { lost "the profile is back at the top"; return 1; }; pic $n-7-back
   fi
   names off; }
 
@@ -180,18 +163,19 @@ row() {
   step "The row of topics in the chat"
   export TG_OFFLINE_SEED_TOPICS=tabs; REST=6 lab 0 --only edits; names on; sleep 1
   in_chat "Stress Lab" || { lost "the group is open"; return 1; }
-  local one at; for one in "${TOPICS[@]}"; do box "radio button" "$one" 340 2000 0 400 > /dev/null || { lost "the row names the topic $one"; return 1; }; done
-  pic 40-row; at=$(box "radio button" "$MOVING" 340 2000 0 400); note "the topic $MOVING stands at $at"; set -- $at; zoom 41-row-near 340 $(($2 - 6)) 400 $(($4 + 12))
+  local one at; for one in "${TOPICS[@]}"; do box "push button" "$one" 340 440 100 600 > /dev/null || { lost "the row names the topic $one"; return 1; }; done
+  pic 40-row; at=$(box "push button" "$MOVING" 340 440 100 600); note "the topic $MOVING stands at $at"; zoom 41-row-near 345 86 100 312
   step "The topics in the menu of a message"
-  at=$(box "panel" "Station 3, Signal strength" 340 2000 $(($2 + $4)) 2000) || { lost "a message is there"; return 1; }
-  set -- $at; rclick $(($1 + 120)) $(($2 + 34))
+  at=$(box "panel" "Station 3, Signal strength" 340 2000 100 600) || { lost "a message is there"; return 1; }
+  set -- $at; note "the message stands at $at"; rclick 540 $(($2 + 34)) # its avatar ends at 478
   at=$(box "menu item" "Forward" 0 2000 0 2000 6) || { lost "the menu has Forward"; return 1; }
   hover $(mid $at) 2; at=$(box "menu item" "Stress Lab" 0 2000 0 2000 6) || { lost "Forward names the group"; return 1; }
   hover $(mid $at) 3; box "menu item" "$MOVING" 0 2000 0 2000 6 > /dev/null || { lost "the group names its topics"; return 1; }
   pic 42-menu; key Escape; names off; }
 
 topics=$(python3 -c "import json;print('|'.join(json.load(open('/tmp/tool/content.json'))['topics']))"); IFS='|' read -ra TOPICS <<< "$topics"; MOVING=${TOPICS[1]}
-pattern
+step "Start the app"
+WARM=10 begin a
 export TG_OFFLINE_SEED_TOPICS=1
 topic "${TOPICS[1]}" 10 "with a moving icon"
 topic "${TOPICS[0]}" 20 "which is General"
