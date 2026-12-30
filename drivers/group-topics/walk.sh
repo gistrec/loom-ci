@@ -135,19 +135,22 @@ for line in sys.stdin:
         print(x, y, w, h)
         break
 ' "${@:3:4}"); [ -z "$found" ] || { echo $found; return 0; }; sleep 1; done; return 1; }
-LOGS="/tmp/roots /tmp/run $HOME/.local/share $HOME/.telegram"
-row() { box "panel" "Station 3, Signal strength" 340 2000 100 600; }
-try() { # try NAME WAIT : opens the group afresh and clicks on the topic of the first message that names it
-  local at x y; lab 0 --only edits; names on; sleep 1; at=$(row) || { check "a message is there" false; names tree; names off; return 1; }
-  set -- "$1" "$2" $at; x=$(($3 + 152)); y=$(($4 + 17)); note "the message stands at $at, the click goes to $x,$y"
-  touch /tmp/before-click; film "$1-1-film" 340 30 800 740 6 click $x $y; pic "$1-2-after-six"; echo "the bus after six seconds:"; names tree
-  sleep "$2"; pic "$1-3-later"; echo "the bus $2 s later:"; names tree
-  echo "what the app said since the click:"; tail -40 /tmp/app.log 2>/dev/null | cut -c1-300
-  echo "what the engine logged about it:"; find $LOGS -type f -newer /tmp/before-click 2>/dev/null | xargs -r grep -ahE "ReplyThreadOpen|discussion|getReplies" 2>/dev/null | tail -30 | cut -c1-300
-  check "the topic Telemetry is open" box "push button" Telemetry 340 2000 0 100; names off; }
+opened() { box "push button" Telemetry 340 2000 0 100 ${1:-6} > /dev/null; }
+again() { local i; for i in 1 2 3 4 5; do "$@" "$i" || return 0; done; }
+clicks() { # clicks HOW NUMBER : opens the group afresh and clicks on the topic of the first message that names it. HOW is still (the pointer rests on it for two seconds first), shot (the same with a picture meanwhile) or fast
+  local how=$1 n=$2 at x y; REST=6 lab 0 --only edits; names on; sleep 1; at=$(box "panel" "Station 3, Signal strength" 340 2000 100 600) || { check "a message is there" false; names off; return 1; }
+  set -- $at; x=$(($1 + 152)); y=$(($2 + 17))
+  [ $how = fast ] || hover $x $y 2; [ $how != shot ] || pic "80-$n-pointer"
+  [ $SIDE = head ] || { click $x $y; opened 3 && note "opened on the base" || note "$how $n: the base has no topic to click on"; names off; return 1; }
+  film "81-$how-$n" 340 30 800 740 3 click $x $y
+  if opened; then note "$how $n: OPENED"; WORKED=$((WORKED + 1)); names off; return 0; fi
+  note "$how $n: NOT OPENED"; pic "82-$how-$n-not-opened"; names tree
+  xdotool mousedown 1; sleep 0.06; xdotool mouseup 1; opened 4 && note "a second click at the same place opened it" || {
+    note "a second click at the same place did not open it"; click $((x + 2)) $y; opened 4 && note "a click two pixels beside opened it" || note "a click two pixels beside did not open it"; }
+  names off; }
 step "Start the app with the sample account"
 WARM=10 begin a
-step "A click on the topic, looked at closely"
-try 71-first 12
-step "The same with the row of the list open, once more"
-export TG_OFFLINE_SEED_TOPICS=1; try 72-again 12
+for how in still shot fast; do
+  step "Five clicks on the topic, $how"
+  WORKED=0; again clicks $how; note "$how: $WORKED of 5 opened the topic"; [ $SIDE = base ] || check "every click opened the topic" [ $WORKED = 5 ]
+done
