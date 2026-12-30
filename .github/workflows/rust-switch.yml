@@ -45,6 +45,10 @@ jobs:
   linux:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2, 3, 4]
     container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
     timeout-minutes: 180
     steps:
@@ -67,13 +71,12 @@ jobs:
       - run: python3 -u rust_switch.py fetch
       - run: python3 -u rust_switch.py build
       - run: python3 -u rust_switch.py compare
-      - run: python3 -u rust_switch.py measure
       - if: ${{ !cancelled() }}
-        run: python3 -u rust_switch.py check
-      - if: ${{ !cancelled() }}
-        run: python3 -u rust_switch.py report
+        run: python3 -u diagnose.py
+        env:
+          CHANGED: rust/app/src/pdf.rs rust/pdf/src/budget.rs rust/pdf/src/document.rs rust/pdf/src/file.rs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: rust-switch-linux
+          name: diagnose-${{ matrix.machine }}
           path: out/
