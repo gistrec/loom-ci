@@ -92,144 +92,6 @@ a7Wc4/CnVtcvBJYqcmZ8nnAG78pqnjPXvqYKmi846i64hiE88PCwfSG2PX9BeSc0fRer8brEWH+J
 PVkz5U4pWsdommwPZl/X8tXddXfdXXfX3XV33V131911d91dd9fddXfdXXfX3XXv9df/AAu8I6MA
 UAAA
 P
-cat > /tmp/look.py <<'P'
-"""Looks at a film of a scrolled chat for rows that jump, blank bands, flashes and stalls.
-
-look.py FILM WIDTH HEIGHT FPS   prints one line per finding: KIND FRAME DETAIL, and a summary
-look.py test                    tries the detector on made-up frames
-
-A row of pixels is cut into pieces. A piece with contrast that is found again in the next picture tells how far it moved. Rows of a
-chat move together, so a second shift in the same picture is a row that moved by itself."""
-import random, subprocess, sys
-from collections import Counter
-
-PIECE, STRONG, CALM = 34, 40, 30 # width of a piece, contrast of a piece that counts, contrast of a line that shows no message
-
-
-def pieces(frame, width, height):
-    """Where each piece with contrast stands, pieces that occur twice in their column are left out, and the contrast of each line."""
-    found, twice, contrast = {}, set(), []
-    for y in range(height):
-        line = frame[y * width:(y + 1) * width]
-        contrast.append(max(line) - min(line))
-        if contrast[-1] < STRONG: continue
-        for x in range(0, width - PIECE + 1, PIECE):
-            part = line[x:x + PIECE]
-            if max(part) - min(part) < STRONG: continue
-            key = (x, part)
-            if key in found: twice.add(key)
-            found[key] = y
-    for key in twice: del found[key]
-    return found, contrast
-
-
-def shifts(old, new):
-    votes = {}
-    for key, y in new.items():
-        if key in old: votes.setdefault(y - old[key], []).append(y)
-    return votes
-
-
-def runs(lines, most=24):
-    """The longest stretch of these lines without a hole of more than `most`."""
-    lines = sorted(set(lines))
-    best = start = last = None
-    for y in lines:
-        if last is None or y - last > most: start = y
-        last = y
-        if best is None or y - start > best[1] - best[0]: best = (start, y)
-    return best
-
-
-def look(frames, width, height, fps):
-    findings, moves, seen, texts = [], [], [], []
-    older = old = None
-    for number, frame in enumerate(frames):
-        new, contrast = pieces(frame, width, height)
-        texts.append(len(new))
-        blank = longest = 0
-        for value in contrast:
-            blank = blank + 1 if value < CALM else 0
-            longest = max(longest, blank)
-        seen.append(longest)
-        if old is not None:
-            votes = shifts(old, new)
-            moving = {by: ys for by, ys in votes.items() if by}
-            by = max(moving, key=lambda one: len(moving[one]), default=0)
-            still = len(votes.get(0, ()))
-            main = by if by and len(moving[by]) >= 60 and len(moving[by]) > still else 0
-            moves.append(main)
-            for other, ys in votes.items():
-                band = runs(ys)
-                # What stands still while the rest moves is an avatar, a date or a picture of upright bars, which looks the same after a small move.
-                if not main or not other or abs(other - main) < 3 or len(ys) < 50 or band[1] - band[0] < 24: continue
-                findings.append(("jump", number, f"lines {band[0]} to {band[1]} moved by {other}, the rest by {main}"))
-            if older is not None and len(older) > 200:
-                across = sum(len(ys) for ys in shifts(older, new).values())
-                near = sum(len(ys) for ys in votes.values())
-                if across > 200 and near < across * 0.4 and sum(map(len, shifts(older, old).values())) < across * 0.4:
-                    findings.append(("flash", number - 1, f"{across} pieces are the same before and after, {near} in between"))
-        older, old = old, new
-    for number in range(1, len(moves) - 1):
-        before, now, after = moves[number - 1:number + 2]
-        if before * after > 0 and now * before < 0 and abs(now) > 3: findings.append(("reverse", number + 1, f"{before}, {now}, {after}"))
-        if not any(moves[max(0, number - 4):number]) and not any(moves[number + 1:number + 5]) and abs(now) > 3: findings.append(("step", number + 1, f"{now} alone"))
-    usual = sorted(seen)[len(seen) // 2]
-    start = None
-    for number, longest in enumerate(seen + [0]):
-        if longest > max(150, usual + 80):
-            start = number if start is None else start
-        elif start is not None:
-            findings.append(("blank", start, f"{max(seen[start:number])} lines without a message, for {number - start} pictures"))
-            start = None
-    moving = [number for number, by in enumerate(moves) if by]
-    stall = max((b - a for a, b in zip(moving, moving[1:]) if b - a < fps * 1.2), default=0)
-    summary = f"{len(seen)} pictures, {len(moving)} moved, longest pause while moving {stall * 1000 // fps} ms, blank lines usually {usual}, at most {max(seen)}, pieces usually {sorted(texts)[len(texts) // 2]}"
-    return findings, summary
-
-
-def film(path, width, height):
-    reader = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-i", path, "-pix_fmt", "gray", "-f", "rawvideo", "-"], stdout=subprocess.PIPE)
-    while len(frame := reader.stdout.read(width * height)) == width * height: yield frame
-
-
-def test():
-    width, height, chance = 340, 500, random.Random(1)
-    paper = bytes(120 + (x // 7 + 3) % 9 for x in range(width))
-    tall = []
-    for row in range(16): # messages of 90 lines with 10 between them
-        tall += [[paper] * 10, [paper[:20] + bytes(chance.randrange(256) for _ in range(width - 60)) + paper[-40:] for _ in range(90)]]
-    lines = [line for block in tall for line in block]
-    def shot(top, change=None):
-        view = lines[top:top + height]
-        return b"".join(change(view) if change else view)
-    tops = [900 - 12 * n for n in range(30)]
-    plain = [shot(top) for top in tops]
-    def with_(number, picture): return plain[:number] + [picture] + plain[number + 1:]
-    def away(view): return view[:150] + [paper] * 220 + view[370:]
-    def moved(view): return view[:200] + view[180:290] + view[310:]
-    blank = plain[:10] + [shot(top, away) for top in tops[10:14]] + plain[14:]
-    cases = {"nothing": (plain, set()), "blank": (blank, {"blank"}), "one row moves by itself": (with_(12, shot(tops[12], moved)), {"jump"}),
-             "one picture is empty": (with_(12, b"".join([paper] * height)), {"flash", "blank"}), "one picture goes back": (with_(12, shot(tops[9])), {"reverse"}), "at rest": ([plain[0]] * 20, set()),
-             "a step at rest": ([plain[0]] * 10 + [plain[3]] * 10, {"step"})}
-    wrong = 0
-    for title, (frames, wanted) in cases.items():
-        found, summary = look(frames, width, height, 20)
-        kinds = {one[0] for one in found}
-        good = wanted <= kinds if wanted else not kinds
-        wrong += not good
-        print("ok    " if good else "WRONG ", title, found[:4], summary)
-    return wrong
-
-
-if __name__ == "__main__":
-    if sys.argv[1] == "test": sys.exit(test())
-    width, height, fps = map(int, sys.argv[2:5])
-    findings, summary = look(film(sys.argv[1], width, height), width, height, fps)
-    for finding in findings: print(*finding)
-    print("summary", summary)
-P
-
 # The chat of tools/stress-chat, started as its `open` does it on Linux, but with start of lib.sh, so that win, stop and the pictures work.
 SEED=/tmp/lab; PEER=$(( (2 << 32) + 7770400 )); NUMBER=0; FPS=20
 lab() { # lab RATE [options of the tool: --hard, --only a,b, --without a,b, --count N]
@@ -259,20 +121,6 @@ pane() {
   LEFT=$(($1 - 10)); TOP=150; WIDE=$(( (1136 - LEFT) / 2 * 2 )); HIGH=$(( ($6 - 16 - TOP) / 2 * 2 )); AT="$((LEFT + WIDE / 2)) $((TOP + HIGH / 2))"
   note "the pane is $LEFT,$TOP $WIDE x $HIGH"; }
 turn() { local i; for i in $(seq $2); do xdotool click $1; sleep $3; done; } # turn BUTTON TIMES PAUSE : the wheel, 4 is up
-wheel() { at $AT; sleep 0.5; turn 4 25 0.12; sleep 1.2; turn 4 50 0.03; sleep 1.5; turn 5 25 0.05; sleep 0.6; turn 4 25 0.05; sleep 1.2; turn 5 40 0.03; sleep 1.5; }
-seek() { # seek NAME : films the pane while the wheel turns, and names what looks wrong
-  local n=$1 out k=0 kind number rest; [ -n "${AT:-}" ] || { check "the pane is known" false; return 1; }
-  ffmpeg -loglevel error -y -f x11grab -draw_mouse 0 -framerate $FPS -video_size ${WIDE}x$HIGH -i "$DISPLAY+$LEFT,$TOP" -t ${SECONDS_:-18} -c:v libx264 -qp 0 -preset ultrafast /tmp/$n.mkv </dev/null & local pid=$!
-  sleep 0.5; wheel; wait $pid; alive || note "THE APP IS GONE"
-  out=$(python3 /tmp/look.py /tmp/$n.mkv $WIDE $HIGH $FPS); note "$n: $(tail -1 <<< "$out")"
-  note "$n: $(grep -v ^summary <<< "$out" | cut -d' ' -f1 | sort | uniq -c | tr -s ' \n' ' ')"
-  # At most two of a kind get pictures: before, during and after.
-  while read -r kind number rest; do
-    [ -n "$kind" ] || continue; note "$n: $kind at $(awk "BEGIN { printf \"%.2f\", $number / $FPS }") s: $rest"; k=$((k + 1))
-    ffmpeg -loglevel error -y -i /tmp/$n.mkv -vf "select=between(n\,$((number - 1))\,$((number + 1))),tile=3x1:padding=6:color=red" -frames:v 1 -q:v 3 "$OUT/$n-$k-$kind.jpg" </dev/null; echo "$n-$k-$kind" >> "$OUT/pictures.txt"
-  done < <(grep -v ^summary <<< "$out" | awk 'seen[$1]++ < 2')
-  ffmpeg -loglevel error -y -i /tmp/$n.mkv -vf "fps=1.4,scale=300:-2,tile=8x3:padding=4:color=red" -frames:v 1 -q:v 3 "$OUT/$n-film.jpg" </dev/null; echo "$n-film" >> "$OUT/pictures.txt"; rm -f /tmp/$n.mkv; }
-
 # box ROLE TEXT LEFT RIGHT TOP BOTTOM [SECONDS] : X Y W H of the first element on the accessibility bus with one of these roles (a|b) whose name starts with TEXT and whose corner lies in this part of the screen.
 box() {
   local i found; for i in $(seq ${7:-12}); do
@@ -287,51 +135,19 @@ for line in sys.stdin:
         print(x, y, w, h)
         break
 ' "${@:3:4}"); [ -z "$found" ] || { echo $found; return 0; }; sleep 1; done; return 1; }
+LOGS="/tmp/roots /tmp/run $HOME/.local/share $HOME/.telegram"
+row() { box "panel" "Station 3, Signal strength" 340 2000 100 600; }
+try() { # try NAME WAIT : opens the group afresh and clicks on the topic of the first message that names it
+  local at x y; lab 0 --only edits; names on; sleep 1; at=$(row) || { check "a message is there" false; names tree; names off; return 1; }
+  set -- "$1" "$2" $at; x=$(($3 + 152)); y=$(($4 + 17)); note "the message stands at $at, the click goes to $x,$y"
+  touch /tmp/before-click; film "$1-1-film" 340 30 800 740 6 click $x $y; pic "$1-2-after-six"; echo "the bus after six seconds:"; names tree
+  sleep "$2"; pic "$1-3-later"; echo "the bus $2 s later:"; names tree
+  echo "what the app said since the click:"; tail -40 /tmp/app.log 2>/dev/null | cut -c1-300
+  echo "what the engine logged about it:"; find $LOGS -type f -newer /tmp/before-click 2>/dev/null | xargs -r grep -ahE "ReplyThreadOpen|discussion|getReplies" 2>/dev/null | tail -30 | cut -c1-300
+  check "the topic Telemetry is open" box "push button" Telemetry 340 2000 0 100; names off; }
 step "Start the app with the sample account"
-python3 /tmp/look.py test > /tmp/look.txt; check "the detector sees made-up faults" [ $? = 0 ]; cat /tmp/look.txt
-WARM=20 begin a
-# list_lab CHAT [options of the tool] : the same chat, after a person has switched Bubble Mode off on the page Appearance
-list_lab() {
-  local chat=$1; shift
-  OPEN="--open settings.appearance" TITLE=Telegram REST=3 lab 0 "$@"; names on; sleep 1
-  tap "toggle button" "Bubble Mode"; tap "push button" "$chat*"; names off; sleep 8
-  check "the chat is open without bubbles" [ "$(xdotool getwindowname "$(win)")" = "$chat" ]; at $AT; }
-used() { awk '$1 == "usage_usec" { print $2 }' /app-cgroup/cpu.stat; }
-turns() { at $AT; local from=$(used); turn 4 120 0.05; turn 5 60 0.05; turn 4 60 0.05; sleep 2; note "$1: $(( ($(used) - from) / 1000 )) ms of processor"; }
-
-step "Start the app with the sample account"
-WARM=20 begin a
-step "The first message of each sender in a group with topics, shown as one chat"
-lab 0 --only quote; pane; pic 01-text; at $AT; turn 4 12 0.1; sleep 2; pic 02-text-older
-lab 0 --only photos; pic 03-photos; at $AT; turn 4 12 0.1; sleep 2; pic 04-photos-older
-step "The other kinds of messages in the same group"
-n=5; for k in albums stickers voice contacts polls todo documents videos round; do REST=6 lab 0 --only $k; pic $(printf '%02d-%s' $n $k); n=$((n + 1)); done
-step "All kinds together, and a narrow window"
-lab 0; pic 20-all; at $AT; turn 4 30 0.1; sleep 2; pic 21-all-older
-xdotool windowsize $(win) 700 740; sleep 4; pic 22-narrow
-step "A click on the topic"
-lab 0 --only edits; names on; sleep 1
-box=$(el panel "Station 3, Signal strength*" 2); note "the row stands at ${box:-nowhere}"
-set -- $box; check "the row is found" [ $# = 4 ]
-if [ $# = 4 ]; then
-  hover $(($1 + 152)) $(($2 + 17)) 2; pic 31-pointer-on-topic; click $(($1 + 152)) $(($2 + 17)); sleep 5; pic 32-after-the-click
-  names tree; note "the title of the window is $(xdotool getwindowname "$(win)")"
-  check "the topic Telemetry is open" box "push button" Telemetry 340 2000 0 100; fi
-names off
-step "The same group without bubbles"
-n=41; for k in quote photos documents voice contacts videos; do list_lab "Stress Lab" --only $k; pic $n-list-$k; n=$((n + 1)); done
-list_lab "Stress Lab"; pic 47-list-all; at $AT; turn 4 30 0.1; sleep 2; pic 48-list-all-older
-step "Processor time for the same turns of the wheel in a channel, which has no topics"
-GROUP=$PEER; PEER=$((PEER + 1))
-for round in 1 2 3; do
-  TITLE="Stress Channel" REST=12 lab 0 --only text,quote,photos,contacts; turns "scroll with bubbles $round"
-  list_lab "Stress Channel" --only text,quote,photos,contacts; sleep 4; [ $round = 1 ] && pic 51-channel-list; turns "scroll without bubbles $round"; done
-PEER=$GROUP
-step "Open the group with texts and photos in a narrow window and wait until it is quiet"
-REST=60 lab 0 --only text,photos; w=$(win); xdotool windowsize $w 480 740; sleep 3; other; sleep 10; pic 61-quiet-chat
-for round in 1 2; do
-  step "Processor time at rest, round $round"
-  other; check "Telegram has no focus" unfocused; rest open $round
-  xdotool windowminimize $w; rest minimised $round; xdotool windowactivate --sync $w; sleep 2
-done
-pic 62-end
+WARM=10 begin a
+step "A click on the topic, looked at closely"
+try 71-first 12
+step "The same with the row of the list open, once more"
+export TG_OFFLINE_SEED_TOPICS=1; try 72-again 12
