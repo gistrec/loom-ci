@@ -111,6 +111,8 @@ def swift(part, tree):
                 log = tree.out / f"{name}.log"
                 code = step(part, name, ["swift", "test", "--skip-build", *place, "--filter", f"^{target}\\.(?:{'|'.join(group)})/"], log, TEST_SECONDS, cwd=tree.root, env=environment)
                 runs.append(cp.target_result(mine, log.read_text(errors="replace"), code))
+                if code not in (0, 1):
+                    part.error("unknown", f"{name}: swift test exited {code}")
             part.data["results"][f"{target}-{number}"] = compared(*runs)
             part.write()
 
@@ -153,7 +155,8 @@ def rust_result(text, programs, code):
         ended = [sum(numbers) for numbers in zip(*row["ends"])]
         if not row["announced"] or len(row["announced"]) != len(row["ends"]) or sum(row["announced"]) != len(row["read"]) or ended != [row["read"].count(outcome) for outcome in OUTCOMES]:
             odd.append(f"{place}: {sum(row['announced'])} announced, {len(row['read'])} read, {len(row['announced'])} blocks begun and {len(row['ends'])} ended, with {ended}")
-    if bool(code) != bool(result["failed"]):
+    # cargo gives 101 for failed tests. Anything else is a signal, a timeout or a fault of its own.
+    if code != (101 if result["failed"] else 0):
         odd.append(f"cargo exited {code} and {len(result['failed'])} tests failed")
     missing = sorted(set(programs.values()) - counts.keys())
     result["not_run"] = [f"{place} did not start" for place in missing]
@@ -185,6 +188,10 @@ def named(part, turn):
     return {f"{re.sub(r'-[0-9]+$', '', place)} {name}": outcome for place, result in part["results"].items() for outcome in ("passed", "failed", "skipped", "not_run") for name in result["runs"][turn][outcome]}
 
 
+def whole(part):
+    return part["finished"] and not part["errors"]
+
+
 def table(folder, wanted):
     """The times and the tests of all jobs as Markdown."""
     parts = {}
@@ -198,8 +205,8 @@ def table(folder, wanted):
             lines.append(f"| {name} | no result | | | | | | | | |")
             continue
         minutes = lambda built: round(sum(row["seconds"] for key, row in part["steps"].items() if (key in ("library", "build")) == built) / 60, 1)
-        count = lambda outcome: sum(len(result["runs"][0][outcome]) for result in part["results"].values())
-        differ = sum(len(result["differ"]) for result in part["results"].values())
+        count = lambda outcome: sum(len(result["runs"][0][outcome]) for result in part["results"].values()) if whole(part) else "?"
+        differ = sum(len(result["differ"]) for result in part["results"].values()) if whole(part) else "?"
         lines.append(f"| {name} | {'no' if not part['finished'] else 'with errors' if part['errors'] else 'yes'} | {minutes(True)} | {minutes(False)} | {count('passed')} | {count('failed')} | {count('skipped')} | {count('not_run')} | {differ} | {part.get('free_gb', '')} |")
     for name in wanted:
         part = parts.get(name)
@@ -209,7 +216,9 @@ def table(folder, wanted):
             lines += [f"- {name}, in the manifest and without any test: {target}" for target in part.get("without_tests", ())]
     for kind in sorted({name.rpartition("-")[0] for name in wanted}):
         old, new = (parts.get(f"{kind}-{side}") for side in SIDES)
-        if old and new and old["finished"] and new["finished"]:
+        if not (old and new and whole(old) and whole(new)):
+            lines.append(f"- {kind}: the sides are not compared, because one of them has no whole result")
+        else:
             before, after = named(old, 0), named(new, 0)
             changed = [name for name in before.keys() & after.keys() if before[name] != after[name]]
             for word, names in (("only on the base", before.keys() - after.keys()), ("only on the head", after.keys() - before.keys()), ("another outcome", changed)):

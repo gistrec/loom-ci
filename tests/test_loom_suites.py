@@ -61,7 +61,8 @@ class LoomSuitesTests(unittest.TestCase):
         # Every test was printed, and then the program died.
         ended = ls.rust_result(log.replace("test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured\n   Doc", "   Doc"), programs, 101)
         self.assertEqual(ended["does_not_add_up"], ["charts/test/recorded: 1 announced, 1 read, 1 blocks begun and 0 ended, with []"])
-        self.assertEqual(ls.rust_result(log, programs, 0)["does_not_add_up"], ["cargo exited 0 and 1 tests failed"])
+        for code in (0, 1, 124, -9):
+            self.assertEqual(ls.rust_result(log, programs, code)["does_not_add_up"], [f"cargo exited {code} and 1 tests failed"])
         self.assertEqual(torn["not_run"], ["charts/test/recorded did not start", "motion/bin/recorded did not start", "motion/test/recorded did not start"])
         with self.assertRaises(SystemExit):
             ls.rust_result(log.replace("recorded-3c", "other-4d"), programs, 0)
@@ -70,13 +71,14 @@ class LoomSuitesTests(unittest.TestCase):
         run = lambda *passed: {"exit": 0, "passed": list(passed), "failed": [], "skipped": [], "not_run": []}
         part = lambda *tests, **more: {"finished": True, "errors": [], "free_gb": 9.5, "steps": {"library": {"seconds": 60}, "build": {"seconds": 120}, "T-1-1": {"seconds": 30}, "T-1-2": {"seconds": 30}}, "results": {"T-1": ls.compared(run(*tests), run(*tests))}, **more}
         with tempfile.TemporaryDirectory() as folder:
-            for name, data in (("swift-linux-base", part("A.one", "A.two")), ("swift-linux-head", part("A.one", "A.new", without_tests=["EmptyTests"])), ("rust-mac-base", part(errors=[{"text": "no last line"}])), ("rust-linux-base", part(finished=False, errors=[{"text": "the tests do not build"}]))):
+            for name, data in (("swift-linux-base", part("A.one", "A.two")), ("swift-linux-head", part("A.one", "A.new", without_tests=["EmptyTests"])), ("rust-mac-base", part("A.one", errors=[{"text": "no last line"}])), ("rust-mac-head", part("A.one", "A.two")), ("rust-linux-base", part(finished=False, errors=[{"text": "the tests do not build"}]))):
                 place = pathlib.Path(folder) / f"part-{name}"
                 place.mkdir()
                 (place / "x.json").write_text(json.dumps(data))
             text = ls.table(pathlib.Path(folder), ls.JOBS)
-        for words in ("| swift-linux-base | yes | 3.0 | 1.0 | 2 |", "| rust-linux-base | no |", "| rust-mac-head | no result |", "| rust-mac-base | with errors |", "swift-linux-head, in the manifest and without any test: EmptyTests", "rust-linux-base: the tests do not build", "swift-linux, only on the base: 1, T A.two", "swift-linux, only on the head: 1, T A.new"):
+        for words in ("| swift-linux-base | yes | 3.0 | 1.0 | 2 |", "| rust-linux-base | no |", "| rust-linux-head | no result |", "| rust-mac-base | with errors | 3.0 | 1.0 | ? | ? | ? | ? | ? |", "rust-mac: the sides are not compared", "swift-linux-head, in the manifest and without any test: EmptyTests", "rust-linux-base: the tests do not build", "swift-linux, only on the base: 1, T A.two", "swift-linux, only on the head: 1, T A.new"):
             self.assertIn(words, text)
+        self.assertNotIn("rust-mac, only on", text)
 
 
 if __name__ == "__main__":
