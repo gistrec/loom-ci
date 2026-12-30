@@ -106,7 +106,7 @@ a = p.parse_args()
 fixtures.prepare(pathlib.Path("/tmp/lab"), fixtures.history(a.count, a.only, a.without, a.hard))
 P
   unset TG_OFFLINE_SEED_TABS
-  export TG_ISOLATED_PROFILE=$profile TG_OFFLINE_SEED=$SEED TG_OFFLINE_SEED_STRESS=300 TG_OFFLINE_SEED_STRESS_RATE=$rate TG_OFFLINE_SEED_STRESS_PEER=$PEER TG_OFFLINE_SEED_STRESS_ROOT=/tmp/roots \
+  export TG_ISOLATED_PROFILE=$profile TG_OFFLINE_SEED=$SEED TG_OFFLINE_SEED_STRESS=${COUNT:-300} TG_OFFLINE_SEED_STRESS_RATE=$rate TG_OFFLINE_SEED_STRESS_PEER=$PEER TG_OFFLINE_SEED_STRESS_ROOT=/tmp/roots \
     TG_OFFLINE_SEED_STRESS_THEME=classic TG_OFFLINE_SEED_ONLINE=1 SWIFT_DETERMINISTIC_HASHING=1
   mkdir -p /tmp/roots; SAMPLE=$SEED WARM=1 start $profile ${OPEN:---open chat.screen} --peer $PEER --day
   local i; for i in $(seq 60); do [ -s /tmp/roots/$profile/stress-peer ] && break; sleep 1; done
@@ -148,11 +148,27 @@ names off
 step "The same group without bubbles"
 n=41; for k in quote photos documents voice contacts videos; do list_lab "Stress Lab" --only $k; pic $n-list-$k; n=$((n + 1)); done
 list_lab "Stress Lab"; pic 47-list-all; at $AT; turn 4 30 0.1; sleep 2; pic 48-list-all-older
-step "Open the group with texts and photos in a narrow window and wait until it is quiet"
-REST=60 lab 0 --only text,photos; w=$(win); xdotool windowsize $w 480 740; sleep 3; other; sleep 10; pic 61-quiet-chat
+# where NAME : how many pictures of the window differ within three seconds, and the smallest box of the screen that holds every change. The pointer rests outside the window
+where() {
+  local i a=/tmp/where; rm -rf $a; mkdir -p $a
+  for i in $(seq 12); do import -window root -crop "480x640+40+30" +repage $a/$(printf %02d $i).png; sleep 0.25; done
+  cp $a/01.png $a/sum.png; convert $a/01.png -fill black -colorize 100 $a/sum.png
+  for i in $a/0[2-9].png $a/1?.png; do convert $a/sum.png \( $a/01.png $i -compose difference -composite \) -compose lighten -composite $a/sum.png; done
+  note "$1: $(md5sum $a/0?.png $a/1?.png | cut -d' ' -f1 | sort -u | wc -l) different pictures of the window within three seconds, all changes lie in $(convert $a/sum.png -colorspace gray -threshold 1% -format '%@' info:) of 480x640"; }
+# quiet NAME TITLE COUNT : a chat with texts and photos at its end, the last photo and the text above it in sight, another window has the focus. Message 256 is a photo that was sent, 300 one that is being sent
+quiet() {
+  local count=$3; COUNT=$count TITLE=$2 REST=60 lab 0 --only text,photos --count $count; w=$(win); xdotool windowsize $w 480 640; sleep 3
+  at 280 400; turn 5 60 0.05; sleep 3; other; at 1250 790; sleep 10; pic $1; where $1; }
+step "The group after its last photo was sent, left alone"
+quiet 61-sent "Stress Lab" 256; check "Telegram has no focus" unfocused
 for round in 1 2; do
-  step "Processor time at rest, round $round"
+  step "Processor time at rest, the photo was sent, round $round"
   other; check "Telegram has no focus" unfocused; rest open $round
   xdotool windowminimize $w; rest minimised $round; xdotool windowactivate --sync $w; sleep 2
 done
-pic 62-end
+pic 62-sent-end
+step "The group while its last photo is being sent, left alone"
+quiet 63-sending "Stress Lab" 300; other; check "Telegram has no focus" unfocused; rest sending 1; rest sending 2; where 63-sending-end
+step "A channel while its last photo is loading, left alone: it has no topics and shows the same ring"
+GROUP=$PEER; PEER=$((PEER + 1)); quiet 64-loading-in-a-channel "Stress Channel" 300; other; check "Telegram has no focus" unfocused; rest loading-in-a-channel 1; rest loading-in-a-channel 2; PEER=$GROUP
+pic 65-end
