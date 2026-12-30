@@ -212,7 +212,7 @@ def table(folder, wanted):
         part = parts.get(name)
         if part:
             lines += [f"- {name}: {error['text'][:600]}" for error in part["errors"]]
-            lines += [f"- {name}, runs differ: {test}" for result in part["results"].values() for test in result["differ"]][:20]
+            lines += [f"- {name}, runs differ: {test}" for result in part["results"].values() for test in result["differ"] if whole(part)][:20]
             lines += [f"- {name}, in the manifest and without any test: {target}" for target in part.get("without_tests", ())]
     for kind in sorted({name.rpartition("-")[0] for name in wanted}):
         old, new = (parts.get(f"{kind}-{side}") for side in SIDES)
