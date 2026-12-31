@@ -309,8 +309,8 @@ class RunTests(unittest.TestCase):
         tree = types.SimpleNamespace(root=self.out, out=self.out, package=self.out / "packages/Demo", values=part.data, git=lambda *arguments: "\0".join([*changed, ""]))
         def by_xcode(tree, label, scheme):
             asked.append(("xcode", label))
-            (self.out / f"{label}-build.log").write_text("\n".join(sides[label].get("build_errors", [])))
-            return {"runner": "xcodebuild", "declared": ["T"], "targets": {}, **sides[label]}
+            (self.out / f"{label}-build.log").write_text("\n".join([*sides[label].get("build_errors", []), *sides[label].get("log", [])]))
+            return {"runner": "xcodebuild", "declared": ["T"], "targets": {}, "nothing_ran": True, **sides[label]}
         def by_swiftpm(tree, label, flags, environment=None, repeat=False):
             asked.append(("swiftpm", label, tuple(flags), repeat))
             (self.out / f"{label}-build.log").write_text("built")
@@ -343,7 +343,10 @@ class RunTests(unittest.TestCase):
         for sides, word in (({"base": good, "head": refused}, "no line of the code is to blame"), ({"base": refused, "head": good}, "says something else about the head: it builds"), ({"base": refused, "head": other}, "says something else"),
                             ({"base": refused, "head": {"build_exit": 65, "build_errors": [self.REFUSED, ERROR]}}, "says something else"), ({"base": refused, "head": {"build_exit": 65, "build_errors": [ERROR]}}, "says something else"),
                             ({"base": {"build_exit": 65, "build_errors": [self.REFUSED, "error: no space"]}, "head": refused}, "no line of the code is to blame"), ({"base": {"build_exit": cp.TIMED_OUT, "build_errors": [self.REFUSED]}, "head": refused}, "timed out"),
-                            ({"base": {"build_exit": 65, "build_errors": [self.REFUSED + " More."]}, "head": refused}, "no line of the code is to blame")):
+                            ({"base": {"build_exit": 65, "build_errors": [self.REFUSED + " More."]}, "head": refused}, "no line of the code is to blame"),
+                            # The machine had a fault of its own, or a target before it ran and its result would be lost.
+                            *((wrong, word) for more in ({"log": ["write: No space left on device"]}, {"nothing_ran": False})
+                              for wrong, word in (({"base": {**refused, **more}, "head": refused}, "no line of the code is to blame"), ({"base": refused, "head": {**refused, **more}}, "says something else about the head")))):
             with self.subTest(sides=sides):
                 error, asked, _ = self.either(sides)
                 self.assertIn(word, error)
@@ -354,6 +357,18 @@ class RunTests(unittest.TestCase):
                 self.assertIn("no line of the code is to blame", error)
                 self.assertEqual(asked, [("xcode", "base")])
                 self.assertNotIn("xcode_refused", data)
+
+    def test_xcode_says_whether_anything_ran_before_the_build_failed(self):
+        bad, stop = self.said(("T.A one", "failed"), ("T.A two", "passed")), (65, self.REFUSED + "\n")
+        suite, _, _ = self.xcode(stop)
+        self.assertEqual((suite["nothing_ran"], cs.refused_link(suite, self.REFUSED)), (True, self.REFUSED))
+        # A target failed, and then the next one does not link, in the same scheme or in another one.
+        for answers in (((65, bad), stop), ((65, bad), (65, bad), stop)):
+            if len(answers) == 3:
+                row = '<BuildableReference\n BlueprintIdentifier = "U"\n BlueprintName = "U"\n ReferencedContainer = "container:packages/Demo">\n</BuildableReference>'
+                (self.out / "tree" / cs.SCHEMES / "U.xcscheme").write_text(f"<Testables>{row}</Testables>")
+            suite, _, _ = self.xcode(*answers)
+            self.assertEqual((suite["build_errors"], suite["nothing_ran"], cs.refused_link(suite, self.REFUSED)), ([self.REFUSED], False, ""))
 
     def test_a_suite_of_xcode_that_nobody_can_judge(self):
         t, u = self.said(("T.A one", "passed"), ("T.A two", "passed")), self.said(("U.B one", "passed"))

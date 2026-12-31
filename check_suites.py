@@ -194,10 +194,11 @@ def order_changed(tree):
 REFUSED_LINK = re.compile(r"error: Swift package target '\w+' is linked as a static library by '[\w-]+' and '[\w-]+', but cannot be built dynamically because there is a package product with the same name\.")
 
 
-def refused_link(suite):
-    """Why Xcode did not even begin to build the tests, when that is its only complaint."""
+def refused_link(suite, log):
+    """Why Xcode did not even begin to build the tests, when that is its only complaint. What a target before it did, or a fault of the machine, must not get lost."""
     errors = suite.get("build_errors", [])
-    return errors[0] if suite["build_exit"] not in (0, cp.TIMED_OUT) and len(errors) == 1 and REFUSED_LINK.fullmatch(errors[0]) else ""
+    alone = suite["build_exit"] not in (0, cp.TIMED_OUT) and suite.get("nothing_ran") is True and len(errors) == 1 and not cp.machine_faults(log)
+    return errors[0] if alone and REFUSED_LINK.fullmatch(errors[0]) else ""
 
 
 def xcode_or_swiftpm(part, tree, scheme):
@@ -206,7 +207,7 @@ def xcode_or_swiftpm(part, tree, scheme):
     Then Xcode has to refuse the head with the same words. SwiftPM's own build system links such a bundle, but a test that shows a view may crash there."""
     def run(tree, label):
         suite = xcode_suite(tree, label, scheme)
-        why, before = refused_link(suite), part.data.get("xcode_refused", "")
+        why, before = refused_link(suite, (tree.out / f"{label}-build.log").read_text(errors="replace")), part.data.get("xcode_refused", "")
         if label == "base" and why and not order_changed(tree):
             part.data["xcode_refused"] = why
         elif before and why != before:
@@ -269,7 +270,7 @@ def xcode_suite(tree, label, scheme):
                     break
                 missing = [] if code == cp.TIMED_OUT else undeclared(tree, build)
                 if not missing:
-                    return {"build_exit": code or 1, "build_errors": cp.build_errors(build), "targets": {}}
+                    return {"build_exit": code or 1, "build_errors": cp.build_errors(build), "targets": {}, "nothing_ran": not said and not suite["targets"] and "went_on" not in suite}
                 if not left:
                     raise SystemExit(f"check: the build of the {label} stopped {TRIES} times at a module that the manifest does not name on either side: {'; '.join(missing)}")
                 print(f"check: the build of the {label} goes on after {'; '.join(missing)}, which the manifest does not name on either side", flush=True)
