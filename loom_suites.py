@@ -86,8 +86,15 @@ def compared(first, second):
     """What two runs said, and the tests on which they do not agree."""
     said = [{name: outcome for outcome in ("passed", "failed", "skipped", "not_run") for name in run[outcome]} for run in (first, second)]
     differ = sorted(name for name in said[0].keys() | said[1].keys() if said[0].get(name) != said[1].get(name))
-    late = sorted(set(first.get("after_a_crash", [])) ^ set(second.get("after_a_crash", [])))
-    return {"runs": [first, second], "differ": differ + [f"{name} ran after a crash in one of the runs only" for name in late] + ([f"exit codes {first['exit']} and {second['exit']}"] if first["exit"] != second["exit"] else [])}
+    exits = [run.get("exits", [run["exit"]]) for run in (first, second)]
+    # The same outcomes may come from another number of crashes, or from a crash at another test.
+    moved = sorted(name for name in said[0].keys() & said[1].keys() if process_of(first).get(name) != process_of(second).get(name))
+    return {"runs": [first, second], "differ": differ + [f"{name} ran in another process" for name in moved] + ([f"exit codes {exits[0]} and {exits[1]}"] if exits[0] != exits[1] else [])}
+
+
+def process_of(run):
+    """The number of the process in which each test of a group ended. Empty when one was enough."""
+    return {name: number for number, names in enumerate(run.get("processes", []), 1) for name in names}
 
 
 def to_the_end(names, run):
@@ -95,12 +102,11 @@ def to_the_end(names, run):
 
     When a test ends the process, it has failed and the others wait: they run in a new process without it, until none is left. Each process has to settle at least one test."""
     whole, left = {"passed": [], "failed": [], "skipped": []}, set(names)
-    exits, late = [], []
+    exits, processes = [], []
     while left:
         result = run(left, len(exits) + 1)
         exits.append(result["exit"])
-        if len(exits) > 1:
-            late += sorted(left - set(result["not_run"]))
+        processes.append(sorted(left - set(result["not_run"])))
         strange = {name for outcome in whole for name in result[outcome]} - left - {check.PROCESS}
         if strange:
             raise SystemExit(f"check: {sorted(strange)[0]} ran without being asked for")
@@ -111,7 +117,7 @@ def to_the_end(names, run):
             left = waiting
             break
         left = waiting
-    return {"exit": exits[0], **{outcome: sorted(found) for outcome, found in whole.items()}, "not_run": sorted(left), "listed": len(names), **({"exits": exits, "after_a_crash": sorted(late)} if len(exits) > 1 else {})}
+    return {"exit": exits[0], **{outcome: sorted(found) for outcome, found in whole.items()}, "not_run": sorted(left), "listed": len(names), **({"exits": exits, "processes": processes} if len(exits) > 1 else {})}
 
 
 def swift(part, tree):
@@ -240,7 +246,7 @@ def table(folder, wanted):
         minutes = lambda built: round(sum(row["seconds"] for key, row in part["steps"].items() if (key in ("library", "build")) == built) / 60, 1)
         count = lambda outcome: sum(len(result["runs"][0][outcome]) for result in part["results"].values()) if whole(part) else "?"
         differ = sum(len(result["differ"]) for result in part["results"].values()) if whole(part) else "?"
-        late = sum(len(result["runs"][0].get("after_a_crash", [])) for result in part["results"].values()) if whole(part) else "?"
+        late = sum(len(names) for result in part["results"].values() for names in result["runs"][0].get("processes", [])[1:]) if whole(part) else "?"
         lines.append(f"| {name} | {'no' if not part['finished'] else 'with errors' if part['errors'] else 'yes'} | {minutes(True)} | {minutes(False)} | {count('passed')} | {count('failed')} | {count('skipped')} | {count('not_run')} | {late} | {differ} | {part.get('free_gb', '')} |")
     for name in wanted:
         part = parts.get(name)
@@ -257,6 +263,8 @@ def table(folder, wanted):
             changed = [name for name in before.keys() & after.keys() if before[name] != after[name]]
             for word, names in (("only on the base", before.keys() - after.keys()), ("only on the head", after.keys() - before.keys()), ("another outcome", changed)):
                 lines.append(f"- {kind}, {word}: {len(names)}" + (f", {', '.join(sorted(names)[:8])}" if names else ""))
+            crashes = [{place: result["runs"][0].get("exits", [result["runs"][0]["exit"]]) for place, result in part["results"].items()} for part in (old, new)]
+            lines += [f"- {kind}, {place}: processes ended with {crashes[0][place]} on the base and {crashes[1][place]} on the head" for place in sorted(crashes[0].keys() & crashes[1].keys()) if crashes[0][place] != crashes[1][place]]
     # A test that fails on both systems is no fault of the machine.
     for language, side in sorted({(name.split("-")[0], name.split("-")[2]) for name in wanted}):
         linux, mac = (parts.get(f"{language}-{system}-{side}") for system in ("linux", "mac"))

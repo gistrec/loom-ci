@@ -35,7 +35,7 @@ class LoomSuitesTests(unittest.TestCase):
         self.assertEqual(ls.compared(run("ab"), run("ab"))["differ"], [])
         self.assertEqual(ls.compared(run("ab"), run("a", "b"))["differ"], ["b"])
         self.assertEqual(ls.compared(run("ab"), run("a", not_run="b"))["differ"], ["b"])
-        self.assertEqual(ls.compared(run("ab"), run("ab", code=1))["differ"], ["exit codes 0 and 1"])
+        self.assertEqual(ls.compared(run("ab"), run("ab", code=1))["differ"], ["exit codes [0] and [1]"])
 
     def play(self, names, deadly=(), exits=None, stuck=()):
         """Runs tests in their order. A deadly one ends its process, a stuck one ends it before it starts."""
@@ -58,7 +58,7 @@ class LoomSuitesTests(unittest.TestCase):
     def test_the_tests_behind_a_crash_run_in_a_new_process(self):
         result, asked = self.play("abcdef", deadly="be")
         self.assertEqual((result["passed"], result["failed"], result["not_run"], result["listed"]), (list("acdf"), ["b", "e"], [], 6))
-        self.assertEqual((asked, result["exits"], result["after_a_crash"], result["exit"]), ([list("abcdef"), list("cdef"), ["f"]], [1, 1, 0], list("cdef"), 1))
+        self.assertEqual((asked, result["exits"], result["processes"], result["exit"]), ([list("abcdef"), list("cdef"), ["f"]], [1, 1, 0], [["a", "b"], ["c", "d", "e"], ["f"]], 1))
         plain, asked = self.play("ab")
         self.assertEqual((plain, asked), ({"exit": 0, "passed": ["a", "b"], "failed": [], "skipped": [], "not_run": [], "listed": 2}, [["a", "b"]]))
         self.assertEqual(self.play("ab", deadly="b")[0]["not_run"], [])
@@ -71,7 +71,13 @@ class LoomSuitesTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "x ran without being asked for"):
             ls.to_the_end({"a"}, lambda left, number: {"exit": 0, "passed": ["a", "x"], "failed": [], "skipped": [], "not_run": []})
         one, two = self.play("abc", deadly="a")[0], self.play("abc", deadly="b")[0]
-        self.assertIn("b ran after a crash in one of the runs only", ls.compared(one, two)["differ"])
+        self.assertIn("b ran in another process", ls.compared(one, two)["differ"])
+        # The same tests fail, once with a crash and once without.
+        crashed, failed = self.play("abc", deadly="ab")[0], self.play("abc", deadly="a")[0]
+        failed.update(passed=["c"], failed=["a", "b"], exits=[1, 1])
+        self.assertEqual([[run[key] for key in ("passed", "failed", "exit")] for run in (crashed, failed)], [[["c"], ["a", "b"], 1]] * 2)
+        self.assertEqual(ls.compared(crashed, failed)["differ"], ["c ran in another process", "exit codes [1, 1, 0] and [1, 1]"])
+        self.assertEqual(ls.compared(crashed, crashed)["differ"], [])
 
     def test_a_group_is_run_to_its_end(self):
         calls, folder = [], pathlib.Path(tempfile.mkdtemp())
@@ -91,7 +97,7 @@ class LoomSuitesTests(unittest.TestCase):
         self.assertEqual(calls, [r"^T\.(?:ATests|BTests)/", r"^T\.(?:BTests/testThree)$"] * 2)
         result = part.data["results"]["T-1"]
         self.assertEqual((result["differ"], part.errors), ([], []))
-        self.assertEqual([(run["passed"], run["failed"], run["not_run"], run["after_a_crash"]) for run in result["runs"]], [(["ATests.testOne", "BTests.testThree"], ["ATests.testTwo"], [], ["BTests.testThree"])] * 2)
+        self.assertEqual([(run["passed"], run["failed"], run["not_run"], run["processes"][1:]) for run in result["runs"]], [(["ATests.testOne", "BTests.testThree"], ["ATests.testTwo"], [], [["BTests.testThree"]])] * 2)
 
     ROWS = [("motion", "lib", "loom_motion", "loom_motion-1a"), ("motion", "test", "recorded", "recorded-2b"), ("charts", "test", "recorded", "recorded-3c"), ("motion", "bin", "recorded", "recorded-5e")]
 
@@ -142,7 +148,7 @@ class LoomSuitesTests(unittest.TestCase):
 
     def test_the_table_compares_the_failures_of_both_systems(self):
         def part(**outcomes):
-            run = {"exit": 1, "passed": [], "failed": [], "skipped": [], "not_run": [], "after_a_crash": ["A.late"], **outcomes}
+            run = {"exit": 1, "passed": [], "failed": [], "skipped": [], "not_run": [], "exits": [1, 0], "processes": [["A.both"], ["A.late"]], **outcomes}
             return {"finished": True, "errors": [], "steps": {}, "results": {"T-1": ls.compared(run, run)}}
         with tempfile.TemporaryDirectory() as folder:
             for name, data in (("swift-linux-base", part(failed=["A.both", "A.linux", "A.alone"], passed=["A.mac"])), ("swift-mac-base", part(failed=["A.both", "A.mac"], passed=["A.linux"]))):
