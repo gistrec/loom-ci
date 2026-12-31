@@ -94,7 +94,11 @@ jobs:
           persist-credentials: false
       - run: |
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          "$HOME/.cargo/bin/rustup" toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          # As in rust-app.sh: the runner has rustup somewhere on its PATH, not in this folder.
+          export PATH="$PATH:$HOME/.cargo/bin"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          rustc --version --verbose
+          cargo --version
       # Shorter than the job, so that the results so far are still uploaded.
       - timeout-minutes: 310
         run: python3 -u loom_suites.py ${{ matrix.language }}
