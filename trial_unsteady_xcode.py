@@ -20,6 +20,9 @@ TARGET, GROUP, TEST = "ChatUITests", "ChatHistoryMediaModeTests", "testABoxStill
 # Passes of each form: the test alone, after the tests of its class that come before it, after every test that comes before it.
 PASSES = {"alone": 30, "class": 20, "target": 15}
 PASS_SECONDS = 600
+STARTED = re.compile(r"Test Case '-\[\w+\.(\w+) (\w+)\]' started")
+# What xcodebuild gives when a test failed.
+FAILED = 65
 # The app writes into the same log, so such a line may begin in the middle of another one.
 ENDED = re.compile(r"Test Case '-\[\w+\.(\w+) (\w+)\]' (passed|failed|skipped) \((\d+\.\d+) seconds\)")
 
@@ -29,8 +32,18 @@ def schedule():
     return [(turn, form) for turn in range(max(PASSES.values())) for form, count in PASSES.items() if turn < count]
 
 
-def before(text):
+def complete(text, code):
+    """Whether the process came to its end: every test that started also ended, once, and the exit code says no more than the outcomes do. After a crash Xcode starts the process again and goes on."""
+    ended = ENDED.findall(text)
+    started, names = sorted(STARTED.findall(text)), sorted((group, name) for group, name, _, _ in ended)
+    failed = any(outcome == "failed" for _, _, outcome, _ in ended)
+    return bool(names) and started == names and len(set(names)) == len(names) and cs.RESTART not in text and code == (FAILED if failed else 0)
+
+
+def before(text, code):
     """The tests that ran before ours, by the log of the whole target, and those of its own class."""
+    if not complete(text, code):
+        raise SystemExit(f"check: the whole target did not come to its end, exit {code}, so nobody knows what ran before {TEST}")
     ran = [(group, name) for group, name, _, _ in ENDED.findall(text)]
     if ran.count((GROUP, TEST)) != 1:
         raise SystemExit(f"check: {TEST} ended {ran.count((GROUP, TEST))} times in the whole target")
@@ -38,12 +51,12 @@ def before(text):
     return {"alone": [], "class": [row for row in earlier if row[0] == GROUP], "target": earlier}
 
 
-def read_pass(text, wanted):
+def read_pass(text, code, wanted):
     """What a pass says about our test. Every test that was asked for has to end exactly once, and nothing else may run."""
-    ended = ENDED.findall(cp.plain_log(text))
+    text = cp.plain_log(text)
+    ended = ENDED.findall(text)
     ran = sorted((group, name) for group, name, _, _ in ended)
-    # After a crash Xcode starts the process again and goes on.
-    whole = ran == sorted([*wanted, (GROUP, TEST)]) and cs.RESTART not in text
+    whole = complete(text, code) and ran == sorted([*wanted, (GROUP, TEST)])
     mine = [(outcome, float(spent)) for group, name, outcome, spent in ended if (group, name) == (GROUP, TEST)]
     return {"whole": whole, "outcome": mine[0][0] if len(mine) == 1 else None, "test_seconds": mine[0][1] if len(mine) == 1 else None,
             "last": bool(ended) and ended[-1][:2] == (GROUP, TEST), "others_failed": [f"{group}.{name}" for group, name, outcome, _ in ended if outcome == "failed" and (group, name) != (GROUP, TEST)]}
@@ -79,8 +92,8 @@ def trial(part, tree, prepare, scheme):
             raise SystemExit(f"check: the base does not build: {'; '.join(cp.build_errors(build)[:3])}")
         print(f"check: the build goes on after {'; '.join(missing)}", flush=True)
         cp.timed([*call, "-IDEBuildingContinueBuildingAfterErrors=YES"], tree.out / "rest.log", cp.BUILD_SECONDS + cp.TEST_SECONDS, cwd=tree.root)
-    earlier = before(cp.plain_log(text))
-    now = read_pass(text, [])
+    earlier = before(cp.plain_log(text), code)
+    now = read_pass(text, code, [])
     part.data["whole"] = {"exit": code, "outcome": now["outcome"], "test_seconds": now["test_seconds"], "earlier": {form: [f"{group}.{name}" for group, name in rows] for form, rows in earlier.items()}}
     part.data["build_mb"] = {"all": size(place), "intermediates": size(place / "Build/Intermediates.noindex"), "products": size(place / "Build/Products"), "tree": size(tree.root)}
     part.data["free_mb"]["built"] = free()
@@ -95,7 +108,7 @@ def trial(part, tree, prepare, scheme):
                    *(f"-only-testing:{TARGET}/{group}/{name}" for group, name in [*earlier[form], (GROUP, TEST)])]
         began = time.monotonic()
         code = cp.timed(command, log, PASS_SECONDS, cwd=tree.root, env=environment)
-        row = {"form": form, "round": turn, "exit": code, "seconds": round(time.monotonic() - began, 1), **read_pass(log.read_text(errors="replace"), earlier[form])}
+        row = {"form": form, "round": turn, "exit": code, "seconds": round(time.monotonic() - began, 1), **read_pass(log.read_text(errors="replace"), code, earlier[form])}
         part.data["passes"].append(row)
         part.write()
         print(f"check: {form} {turn}: exit {code}, {row['outcome']}, {row['seconds']} s", flush=True)
