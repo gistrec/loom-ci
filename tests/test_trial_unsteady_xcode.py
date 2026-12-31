@@ -35,6 +35,9 @@ class TrialTests(unittest.TestCase):
         # A crash, a test that is missing, one too many, or ours twice.
         for text, wanted in (("", []), (f"Test Case '-[ChatUITests.{trial.GROUP} {trial.TEST}]' started.\n", []), (ended(trial.TEST), [(trial.GROUP, "testAnother")]), (ended("testAnother") + ended(trial.TEST), []), (ended(trial.TEST) * 2, []), (f"{trial.cs.RESTART}\n{ended(trial.TEST)}", [])):
             self.assertFalse(trial.read_pass(text, 0, wanted)["whole"], text)
+        two = [(trial.GROUP, "testA"), (trial.GROUP, "testB")]
+        for order, answer in ((("testA", "testB"), True), (("testB", "testA"), False)):
+            self.assertIs(trial.read_pass("".join(map(ended, order)) + ended(trial.TEST), 0, two)["whole"], answer)
         # It passed and then hung or died, or another test started and never ended.
         for text, code in ((ended(trial.TEST), trial.cp.TIMED_OUT), (ended(trial.TEST), 65), (ended(trial.TEST, "failed"), 0), (ended(trial.TEST, "failed"), 1), (self.OPEN + ended(trial.TEST), 0)):
             self.assertFalse(trial.read_pass(text, code, [])["whole"], (text, code))

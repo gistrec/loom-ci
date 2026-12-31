@@ -35,7 +35,7 @@ def schedule():
 def complete(text, code):
     """Whether the process came to its end: every test that started also ended, once, and the exit code says no more than the outcomes do. After a crash Xcode starts the process again and goes on."""
     ended = ENDED.findall(text)
-    started, names = sorted(STARTED.findall(text)), sorted((group, name) for group, name, _, _ in ended)
+    started, names = STARTED.findall(text), [(group, name) for group, name, _, _ in ended]
     failed = any(outcome == "failed" for _, _, outcome, _ in ended)
     return bool(names) and started == names and len(set(names)) == len(names) and cs.RESTART not in text and code == (FAILED if failed else 0)
 
@@ -52,11 +52,11 @@ def before(text, code):
 
 
 def read_pass(text, code, wanted):
-    """What a pass says about our test. Every test that was asked for has to end exactly once, and nothing else may run."""
+    """What a pass says about our test. Every test that was asked for has to end exactly once and in this order, and nothing else may run."""
     text = cp.plain_log(text)
     ended = ENDED.findall(text)
-    ran = sorted((group, name) for group, name, _, _ in ended)
-    whole = complete(text, code) and ran == sorted([*wanted, (GROUP, TEST)])
+    ran = [(group, name) for group, name, _, _ in ended]
+    whole = complete(text, code) and ran == [*wanted, (GROUP, TEST)]
     mine = [(outcome, float(spent)) for group, name, outcome, spent in ended if (group, name) == (GROUP, TEST)]
     return {"whole": whole, "outcome": mine[0][0] if len(mine) == 1 else None, "test_seconds": mine[0][1] if len(mine) == 1 else None,
             "last": bool(ended) and ended[-1][:2] == (GROUP, TEST), "others_failed": [f"{group}.{name}" for group, name, outcome, _ in ended if outcome == "failed" and (group, name) != (GROUP, TEST)]}
