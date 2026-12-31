@@ -185,6 +185,42 @@ TRIES = 3
 ORDER = re.compile(r"(?:^|/)Package(?:@swift-[\d.]+)?\.(?:swift|resolved)$|\.(?:xcodeproj|xcworkspace)/|\.(?:xcscheme|xcconfig)$|^(?:scripts|submodules)/|^(?:packages|third-party)/[^/]+$")
 
 
+def order_changed(tree):
+    """The files of the change that say what is built and in which order."""
+    return [path for path in tree.git("diff", "--name-only", "--no-renames", "-z", tree.values["base"], tree.values["head"]).split("\0") if ORDER.search(path)]
+
+
+# Xcode's words when a test bundle links a target into itself that a dynamic library of its package holds as well. packages/PeerInfoUI does so since 65a0e26c.
+REFUSED_LINK = re.compile(r"error: Swift package target '\w+' is linked as a static library by '[\w-]+' and '[\w-]+', but cannot be built dynamically because there is a package product with the same name\.")
+
+
+def refused_link(suite):
+    """Why Xcode did not even begin to build the tests, when that is its only complaint."""
+    errors = suite.get("build_errors", [])
+    return errors[0] if suite["build_exit"] not in (0, cp.TIMED_OUT) and len(errors) == 1 and REFUSED_LINK.fullmatch(errors[0]) else ""
+
+
+def xcode_or_swiftpm(part, tree, scheme):
+    """How a side is tested: by Xcode, or by SwiftPM when Xcode refuses to link the tests on the base already and the change edits no manifest.
+
+    Then Xcode has to refuse the head with the same words. SwiftPM's own build system links such a bundle, but a test that shows a view may crash there."""
+    def run(tree, label):
+        suite = xcode_suite(tree, label, scheme)
+        why, before = refused_link(suite), part.data.get("xcode_refused", "")
+        if label == "base" and why and not order_changed(tree):
+            part.data["xcode_refused"] = why
+        elif before and why != before:
+            raise SystemExit(f"check: Xcode refuses to link the tests of the base and says something else about the {label}: {why or suite.get('build_errors') or 'it builds'}")
+        elif not before:
+            return suite
+        print(f"check: Xcode refuses to link the tests of the {label}, so SwiftPM runs them: {why}", flush=True)
+        shutil.move(str(tree.out / f"{label}-build.log"), str(tree.out / f"{label}-xcode.log"))
+        shutil.rmtree(f"build-{label}", ignore_errors=True)
+        return {**cp.run_suite(tree, label, native.build_flags(tree.root), repeat=True), "runner": "swiftpm"}
+
+    return run
+
+
 def undeclared(tree, build):
     """The imports at which a build stopped because a manifest does not name their module, when that is its only fault and the change edits neither these files nor what decides the order of the build.
 
@@ -197,7 +233,7 @@ def undeclared(tree, build):
         elif not re.match(r"error: Clang dependency scanning failure:", line):
             return []
     changed = tree.git("diff", "--name-only", "--no-renames", "-z", tree.values["base"], tree.values["head"]).split("\0")
-    if any(path in found or ORDER.search(path) for path in changed):
+    if order_changed(tree) or any(path in found for path in changed):
         return []
     return sorted(f"{path}: {module}" for path, module in found.items())
 
@@ -271,7 +307,7 @@ def run_sides(part, tree, prepare, run=None):
         known_failure(suite, (tree.out / f"{label}-build.log").read_text(errors="replace"), label)
         for name, result in suite["targets"].items():
             result["failed_twice"] = failed_twice(result, tree.out / f"{label}-{name}.log", tree.out / f"{label}-{name}-again.log")
-            if result["not_run"] and not run:
+            if result["not_run"] and suite.get("runner") != "xcodebuild":
                 alone(tree, label, name, result, flags, {**os.environ, **(environment or {})})
         crash_reports(tree.out, label)
         part.data["sides"][label] = suite
@@ -382,10 +418,10 @@ def mac(part, tree):
         if not (tree.root / native.IOS / "submodules/MTProtoRustEngine/MTProtoEngineFFI.xcframework").exists():
             native.update(tree.root / native.IOS, native.RUST)
             native.run(["sh", "core-xprojects/mtproto-engine/mtproto-engine/build.sh", f"{native.IOS}/third-party/mtproto-engine", "core-xprojects/mtproto-engine/build", f"{native.IOS}/submodules/MTProtoRustEngine"], tree.root)
-        return (), None
+        return native.build_flags(tree.root), None
 
     if scheme:
-        run_sides(part, tree, prepare_xcode, lambda tree, label: xcode_suite(tree, label, scheme))
+        run_sides(part, tree, prepare_xcode, xcode_or_swiftpm(part, tree, scheme))
     else:
         run_sides(part, tree, prepare)
 

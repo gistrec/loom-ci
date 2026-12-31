@@ -300,6 +300,61 @@ class RunTests(unittest.TestCase):
         # Another error that shows only when the module is there.
         self.assertEqual(self.xcode((65, stop), (65, stop), (65, ERROR), **one)[0]["build_exit"], 65)
 
+    # From run 52859904767.
+    REFUSED = "error: Swift package target 'PlatformServices' is linked as a static library by 'PeerInfoUITests-product' and 'PlatformServices-product', but cannot be built dynamically because there is a package product with the same name."
+
+    def either(self, sides, changed=("packages/Demo/Sources/Demo/A.swift",), swiftpm=None):
+        """Both sides of a package with a scheme. `sides` has what Xcode gives for each."""
+        part, asked = cp.Part("mac", cs.read_values(GOOD), self.out), []
+        tree = types.SimpleNamespace(root=self.out, out=self.out, package=self.out / "packages/Demo", values=part.data, git=lambda *arguments: "\0".join([*changed, ""]))
+        def by_xcode(tree, label, scheme):
+            asked.append(("xcode", label))
+            (self.out / f"{label}-build.log").write_text("\n".join(sides[label].get("build_errors", [])))
+            return {"runner": "xcodebuild", "declared": ["T"], "targets": {}, **sides[label]}
+        def by_swiftpm(tree, label, flags, environment=None, repeat=False):
+            asked.append(("swiftpm", label, tuple(flags), repeat))
+            (self.out / f"{label}-build.log").write_text("built")
+            return json.loads(json.dumps(swiftpm or {"build_exit": 0, "declared": ["T"], "targets": {"T": {"exit": 0, "passed": ["A.one"], "failed": [], "skipped": [], "not_run": [], "listed": 1}}}))
+        with mock.patch.object(cs, "xcode_suite", by_xcode), mock.patch.object(cp, "run_suite", by_swiftpm), mock.patch.object(cs.native, "build_flags", lambda root: ["-x"]), mock.patch.object(cs, "crash_reports", lambda *_: None), \
+                mock.patch.object(cs, "alone", lambda *given: asked.append(("alone", given[1], given[4]))), mock.patch.object(cs.check, "run", lambda *_, **__: types.SimpleNamespace(stdout="Swift 6.4\n")):
+            try:
+                cs.run_sides(part, tree, lambda label: (["-x"], None), cs.xcode_or_swiftpm(part, tree, "S"))
+            except SystemExit as error:
+                return str(error), asked, part.data
+        return "", asked, part.data
+
+    def test_swiftpm_runs_what_xcode_refuses_to_link_on_both_sides(self):
+        refused, good = {"build_exit": 65, "build_errors": [self.REFUSED]}, {"build_exit": 0, "targets": {"T": {"exit": 0, "passed": ["A.one"], "failed": [], "skipped": [], "not_run": ["A.two"], "listed": 2}}}
+        error, asked, data = self.either({"base": refused, "head": refused})
+        self.assertEqual((error, data["xcode_refused"]), ("", self.REFUSED))
+        self.assertEqual(asked, [step for label in ("base", "head") for step in (("xcode", label), ("swiftpm", label, ("-x",), True))])
+        self.assertEqual([data["sides"][label]["runner"] for label in ("base", "head")], ["swiftpm"] * 2)
+        self.assertEqual(((self.out / "base-xcode.log").read_text(), (self.out / "base-build.log").read_text()), (self.REFUSED, "built"))
+        # A crash there is looked into as for any other package of SwiftPM, and not in Xcode's own result.
+        torn = {"build_exit": 0, "declared": ["T"], "targets": {"T": {"exit": 1, "passed": [], "failed": [], "skipped": [], "not_run": ["A.one"], "listed": 1}}}
+        self.assertEqual([step for step in self.either({"base": refused, "head": refused}, swiftpm=torn)[1] if step[0] == "alone"], [("alone", "base", ["-x"]), ("alone", "head", ["-x"])])
+        error, asked, data = self.either({"base": good, "head": good})
+        self.assertEqual((error, asked), ("", [("xcode", "base"), ("xcode", "head")]))
+        self.assertNotIn("xcode_refused", data)
+
+    def test_xcode_is_not_passed_over_for_anything_else(self):
+        refused, good = {"build_exit": 65, "build_errors": [self.REFUSED]}, {"build_exit": 0}
+        other = {"build_exit": 65, "build_errors": [self.REFUSED.replace("PlatformServices", "Colors")]}
+        for sides, word in (({"base": good, "head": refused}, "no line of the code is to blame"), ({"base": refused, "head": good}, "says something else about the head: it builds"), ({"base": refused, "head": other}, "says something else"),
+                            ({"base": refused, "head": {"build_exit": 65, "build_errors": [self.REFUSED, ERROR]}}, "says something else"), ({"base": refused, "head": {"build_exit": 65, "build_errors": [ERROR]}}, "says something else"),
+                            ({"base": {"build_exit": 65, "build_errors": [self.REFUSED, "error: no space"]}, "head": refused}, "no line of the code is to blame"), ({"base": {"build_exit": cp.TIMED_OUT, "build_errors": [self.REFUSED]}, "head": refused}, "timed out"),
+                            ({"base": {"build_exit": 65, "build_errors": [self.REFUSED + " More."]}, "head": refused}, "no line of the code is to blame")):
+            with self.subTest(sides=sides):
+                error, asked, _ = self.either(sides)
+                self.assertIn(word, error)
+                self.assertNotIn(("swiftpm", "head", ("-x",), True), asked)
+        for path in ("packages/Demo/Package.swift", "packages/PlatformServices/Package.swift", f"{cs.SCHEMES}/S.xcscheme", "packages/Loom", "scripts/a.sh"):
+            with self.subTest(path=path):
+                error, asked, data = self.either({"base": refused, "head": refused}, changed=(path,))
+                self.assertIn("no line of the code is to blame", error)
+                self.assertEqual(asked, [("xcode", "base")])
+                self.assertNotIn("xcode_refused", data)
+
     def test_a_suite_of_xcode_that_nobody_can_judge(self):
         t, u = self.said(("T.A one", "passed"), ("T.A two", "passed")), self.said(("U.B one", "passed"))
         suite, _, _ = self.xcode((cp.TIMED_OUT, t), (0, u), (0, t))
