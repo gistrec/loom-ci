@@ -88,13 +88,15 @@ def compared(first, second):
     differ = sorted(name for name in said[0].keys() | said[1].keys() if said[0].get(name) != said[1].get(name))
     exits = [run.get("exits", [run["exit"]]) for run in (first, second)]
     # The same outcomes may come from another number of crashes, or from a crash at another test.
-    moved = sorted(name for name in said[0].keys() & said[1].keys() if process_of(first).get(name) != process_of(second).get(name))
+    places = [process_of(run) for run in (first, second)]
+    moved = sorted(name for name in places[0].keys() & places[1].keys() if places[0][name] != places[1][name])
     return {"runs": [first, second], "differ": differ + [f"{name} ran in another process" for name in moved] + ([f"exit codes {exits[0]} and {exits[1]}"] if exits[0] != exits[1] else [])}
 
 
 def process_of(run):
-    """The number of the process in which each test of a group ended. Empty when one was enough."""
-    return {name: number for number, names in enumerate(run.get("processes", []), 1) for name in names}
+    """The number of the process in which each test of a group ended. A test that never ran has none."""
+    processes = run.get("processes") or [[name for outcome in ("passed", "failed", "skipped") for name in run[outcome]]]
+    return {name: number for number, names in enumerate(processes, 1) for name in names}
 
 
 def to_the_end(names, run):

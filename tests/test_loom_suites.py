@@ -78,6 +78,9 @@ class LoomSuitesTests(unittest.TestCase):
         self.assertEqual([[run[key] for key in ("passed", "failed", "exit")] for run in (crashed, failed)], [[["c"], ["a", "b"], 1]] * 2)
         self.assertEqual(ls.compared(crashed, failed)["differ"], ["c ran in another process", "exit codes [1, 1, 0] and [1, 1]"])
         self.assertEqual(ls.compared(crashed, crashed)["differ"], [])
+        # Only the test behind the crash has moved, not those of the first process.
+        plain, torn = self.play("abc")[0], self.play("abc", deadly="b")[0]
+        self.assertEqual(ls.compared(plain, torn)["differ"], ["b", "c ran in another process", "exit codes [0] and [1, 0]"])
 
     def test_a_group_is_run_to_its_end(self):
         calls, folder = [], pathlib.Path(tempfile.mkdtemp())
