@@ -303,9 +303,9 @@ class RunTests(unittest.TestCase):
     # From run 52859904767.
     REFUSED = "error: Swift package target 'PlatformServices' is linked as a static library by 'PeerInfoUITests-product' and 'PlatformServices-product', but cannot be built dynamically because there is a package product with the same name."
 
-    def either(self, sides, changed=("packages/Demo/Sources/Demo/A.swift",), swiftpm=None):
+    def either(self, sides, changed=("packages/Demo/Sources/Demo/A.swift",), swiftpm=None, stops=()):
         """Both sides of a package with a scheme. `sides` has what Xcode gives for each."""
-        part, asked = cp.Part("mac", cs.read_values(GOOD), self.out), []
+        part, asked, stops = cp.Part("mac", cs.read_values(GOOD), self.out), [], list(stops)
         tree = types.SimpleNamespace(root=self.out, out=self.out, package=self.out / "packages/Demo", values=part.data, git=lambda *arguments: "\0".join([*changed, ""]))
         def by_xcode(tree, label, scheme):
             asked.append(("xcode", label))
@@ -314,8 +314,11 @@ class RunTests(unittest.TestCase):
         def by_swiftpm(tree, label, flags, environment=None, repeat=False):
             asked.append(("swiftpm", label, tuple(flags), repeat))
             (self.out / f"{label}-build.log").write_text("built")
+            if stops:
+                (self.out / f"{label}-build.log").write_text(stops.pop(0))
+                return {"build_exit": 1, "targets": {}, "build_errors": ["error: stopped"]}
             return json.loads(json.dumps(swiftpm or {"build_exit": 0, "declared": ["T"], "targets": {"T": {"exit": 0, "passed": ["A.one"], "failed": [], "skipped": [], "not_run": [], "listed": 1}}}))
-        with mock.patch.object(cs, "xcode_suite", by_xcode), mock.patch.object(cp, "run_suite", by_swiftpm), mock.patch.object(cs.native, "build_flags", lambda root: ["-x"]), mock.patch.object(cs, "crash_reports", lambda *_: None), \
+        with mock.patch.object(cs, "xcode_suite", by_xcode), mock.patch.object(cp, "run_suite", by_swiftpm), mock.patch.object(cp, "timed", lambda command, *_, **__: asked.append(("first", command[-2:]))), mock.patch.object(cs.native, "build_flags", lambda root: ["-x"]), mock.patch.object(cs, "crash_reports", lambda *_: None), \
                 mock.patch.object(cs, "alone", lambda *given: asked.append(("alone", given[1], given[4]))), mock.patch.object(cs.check, "run", lambda *_, **__: types.SimpleNamespace(stdout="Swift 6.4\n")):
             try:
                 cs.run_sides(part, tree, lambda label: (["-x"], None), cs.xcode_or_swiftpm(part, tree, "S"))
@@ -336,6 +339,26 @@ class RunTests(unittest.TestCase):
         error, asked, data = self.either({"base": good, "head": good})
         self.assertEqual((error, asked), ("", [("xcode", "base"), ("xcode", "head")]))
         self.assertNotIn("xcode_refused", data)
+
+    # From run 52877694627.
+    STOP = ("[5132/5170] Compiling UITestSupport TestWindow.swift\nerror: emit-module command failed with exit code 1 (use -v to see invocation)\n"
+            "/w/source/packages/TelegramUtils/Tests/UITestSupport/TestWindow.swift:5:8: error: no such module 'LoomAppKit'\n 5 | import LoomAppKit\n   |        `- error: no such module 'LoomAppKit'\n")
+
+    def test_swiftpm_builds_a_module_first_that_nobody_declared(self):
+        refused = {"build_exit": 65, "build_errors": [self.REFUSED]}
+        both, place = {"base": refused, "head": refused}, "packages/TelegramUtils/Tests/UITestSupport/TestWindow.swift"
+        error, asked, data = self.either(both, stops=[self.STOP])
+        self.assertEqual((error, [step[0] for step in asked]), ("", ["xcode", "swiftpm", "first", "swiftpm", "xcode", "swiftpm"]))
+        self.assertIn(("first", ["--target", "LoomAppKit"]), asked)
+        self.assertEqual((data["sides"]["base"]["went_on"], "went_on" in data["sides"]["head"]), ([[f"{place}: LoomAppKit"]], False))
+        self.assertEqual((self.out / "base-stop-1.log").read_text(), self.STOP)
+        self.assertIn("stopped 3 times", self.either(both, stops=[self.STOP] * 3)[0])
+        # Another error, a fault of the machine, or a file that the change edits: no second build.
+        for text, changed in ((self.STOP + ERROR + "\n", ()), (self.STOP + "   |  `- error: cannot find 'x' in scope\n", ()), (self.STOP + "write: No space left on device\n", ()), (self.STOP, (place,)), ("error: emit-module command failed with exit code 1 (use -v)\n", ())):
+            with self.subTest(text=text, changed=changed):
+                error, asked, _ = self.either(both, changed=(*changed, "packages/Demo/Sources/Demo/A.swift"), stops=[text])
+                self.assertIn("no line of the code is to blame", error)
+                self.assertEqual([step[0] for step in asked], ["xcode", "swiftpm"])
 
     def test_xcode_is_not_passed_over_for_anything_else(self):
         refused, good = {"build_exit": 65, "build_errors": [self.REFUSED]}, {"build_exit": 0}

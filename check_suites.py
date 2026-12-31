@@ -201,6 +201,26 @@ def refused_link(suite, log):
     return errors[0] if alone and REFUSED_LINK.fullmatch(errors[0]) else ""
 
 
+def swiftpm_suite(tree, label):
+    """What cp.run_suite gives. SwiftPM builds the package once more when it stopped only at a module that a manifest does not name, and builds this module first."""
+    flags, went_on = native.build_flags(tree.root), []
+    for left in reversed(range(TRIES)):
+        suite = cp.run_suite(tree, label, flags, repeat=True)
+        log = tree.out / f"{label}-build.log"
+        text = log.read_text(errors="replace")
+        missing = [] if suite["build_exit"] in (0, cp.TIMED_OUT) or cp.machine_faults(text) else undeclared(tree, text)
+        if not missing:
+            return {**suite, "runner": "swiftpm", **({"went_on": went_on} if went_on else {})}
+        if not left:
+            raise SystemExit(f"check: the build of the {label} stopped {TRIES} times at a module that the manifest does not name on either side: {'; '.join(missing)}")
+        print(f"check: the build of the {label} goes on after {'; '.join(missing)}, which the manifest does not name on either side", flush=True)
+        went_on.append(missing)
+        shutil.move(str(log), str(tree.out / f"{label}-stop-{len(went_on)}.log"))
+        for module in sorted({line.rpartition(": ")[2] for line in missing}):
+            # Only the next build says anything. When this one fails, that one stops at the same place.
+            cp.timed(["swift", "build", "--package-path", str(tree.package), "--scratch-path", str(pathlib.Path(f"build-{label}").resolve()), *flags, "--target", module], tree.out / f"{label}-{module}-first-{len(went_on)}.log", cp.BUILD_SECONDS, cwd=tree.root)
+
+
 def xcode_or_swiftpm(part, tree, scheme):
     """How a side is tested: by Xcode, or by SwiftPM when Xcode refuses to link the tests on the base already and the change edits no manifest.
 
@@ -217,7 +237,7 @@ def xcode_or_swiftpm(part, tree, scheme):
         print(f"check: Xcode refuses to link the tests of the {label}, so SwiftPM runs them: {why}", flush=True)
         shutil.move(str(tree.out / f"{label}-build.log"), str(tree.out / f"{label}-xcode.log"))
         shutil.rmtree(f"build-{label}", ignore_errors=True)
-        return {**cp.run_suite(tree, label, native.build_flags(tree.root), repeat=True), "runner": "swiftpm"}
+        return swiftpm_suite(tree, label)
 
     return run
 
@@ -231,7 +251,8 @@ def undeclared(tree, build):
         match = re.search(r"(?:^|/source/)(packages/[^:]+):\d+:\d+: error: (?:Unable to resolve module dependency:|no such module) '(\w+)'", line)
         if match:
             found[match[1]] = match[2]
-        elif not re.match(r"error: Clang dependency scanning failure:", line):
+        # SwiftPM says it again under the line of the code and for the command.
+        elif not re.match(r"error: Clang dependency scanning failure:|error: emit-module command failed with exit code 1 |\|\s*`- error: no such module '\w+'$", line):
             return []
     changed = tree.git("diff", "--name-only", "--no-renames", "-z", tree.values["base"], tree.values["head"]).split("\0")
     if order_changed(tree) or any(path in found for path in changed):
