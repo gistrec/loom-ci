@@ -112,42 +112,77 @@ P
   local i; for i in $(seq 60); do [ -s /tmp/roots/$profile/stress-peer ] && break; sleep 1; done
   # The mark comes before the window shows the chat, with many updates long before.
   for i in $(seq 150); do [ "$(xdotool getwindowname "$(win)" 2>/dev/null)" = "${TITLE:-Stress Lab}" ] && break; sleep 1; done; note "the window shows the chat after $i s more"
-  check "the stress chat is open" [ "$(xdotool getwindowname "$(win)")" = "${TITLE:-Stress Lab}" ]; sleep ${REST:-10}; place; }
-# The pane of the messages, from the boxes of two elements that have names. It stays the same in every start.
-pane() {
-  names on; sleep 1; local a b
-  b=$(WAIT=30 el entry "Message*") && a=$(el "push button" "Send media") || { names tree; names off; check "the field of the chat is found" false; return 1; }
-  names tree; names off; set -- $a $b
-  LEFT=$(($1 - 10)); TOP=150; WIDE=$(( (1136 - LEFT) / 2 * 2 )); HIGH=$(( ($6 - 16 - TOP) / 2 * 2 )); AT="$((LEFT + WIDE / 2)) $((TOP + HIGH / 2))"
-  note "the pane is $LEFT,$TOP $WIDE x $HIGH"; }
+  check "the stress chat is open" [ "$(xdotool getwindowname "$(win)")" = "${TITLE:-Stress Lab}" ]; sleep ${REST:-15}; place; }
+# Nothing here is found by its name: with the Loom of this base (d2ee9e867) the accessibility tree of the main window is empty, reported in
+# https://github.com/TelegramMessenger/Loom/issues/6933 and repaired in Loom 7bb1cf316. The places are those that the names gave in the walk of
+# run 52738158316 with the same window, and each one is checked by what stands there. Accessibility stays off, as rest wants it.
+LEFT=342 TOP=150 WIDE=794 HIGH=558; AT="$((LEFT + WIDE / 2)) $((TOP + HIGH / 2))"
+# sight KIND X Y W H [FILE] : hundredths of this area that are almost white (white), white or of a strong colour as nothing in the wallpaper is (rows), darker or more coloured than an empty list (dark), of a strong colour like the photos and films of the sample (strong), or not as in FILE (changed)
+sight() {
+  local kind=$1; shift; import -window root -crop "$3x$4+$1+$2" +repage -depth 8 rgb:- | python3 -c '
+import sys
+kind, size, old = sys.argv[1], int(sys.argv[2]) * int(sys.argv[3]) * 3, sys.argv[4:]
+data = sys.stdin.buffer.read(); assert len(data) == size, len(data)
+if old: before = open(old[0], "rb").read(); assert len(before) == size, len(before)
+tests = {"rows": lambda i, r, g, b: min(r, g, b) > 235 or max(r, g, b) - min(r, g, b) > 190, "dark": lambda i, r, g, b: max(r, g, b) < 200 or max(r, g, b) - min(r, g, b) > 60,
+         "white": lambda i, r, g, b: min(r, g, b) > 235, "strong": lambda i, r, g, b: max(r, g, b) - min(r, g, b) > 190,
+         "changed": lambda i, r, g, b: max(abs(r - before[i]), abs(g - before[i + 1]), abs(b - before[i + 2])) > 24}
+print(100 * sum(tests[kind](i, *data[i:i + 3]) for i in range(0, size, 3)) * 3 // size)
+' $kind $3 $4 ${5:-}; }
+least() { local n; n=$(sight "${@:3}") || return 1; note "$1: $n of 100"; [ "$n" -ge $2 ]; } # least WHAT NUMBER KIND X Y W H [FILE]
+most() { local n; n=$(sight "${@:3}") || return 1; note "$1: $n of 100"; [ "$n" -le $2 ]; }
+# The wallpaper lies at the right edge when the chat has bubbles, without them this strip is white.
+chat_there() { # chat_there EDGE : in one look, the title, the field, at the right edge the wallpaper of a chat with bubbles or the white of a list, and something that is no wallpaper: bubbles, photos or films
+  [ "$(xdotool getwindowname "$(win)")" = "${TITLE:-Stress Lab}" ] && least "the field" 95 white 640 726 200 26 && $1 white 1110 150 26 500 && least "rows" 5 rows $LEFT $TOP $WIDE $HIGH; }
+bubbles() { most "white at the right edge" 40 "$@"; }
+list() { least "white at the right edge" 80 "$@" && least "rows beside the ground" 2 dark $LEFT $TOP $WIDE $HIGH; }
+soon() { local i good=0; for i in 1 2 3 4 5 6 7 8 9 10; do if "$@"; then good=$((good + 1)); [ $good = 2 ] && return 0; else good=0; fi; sleep 2; done; return 1; } # soon CHECK... : twice in a row, two seconds apart. A page may finish its rows late, after it came in
+pane() { check "the chat stands there with bubbles and messages" soon chat_there bubbles; }
+grab() { rm -f /tmp/then.rgb; import -window root -crop "$3x$4+$1+$2" +repage -depth 8 rgb:/tmp/then.rgb; } # grab X Y W H : keeps what stands there, for the next comparison
+older() { # older TIMES PAUSE : turns the wheel up over the pane and looks whether other messages stand there now
+  grab $LEFT $TOP $WIDE $HIGH; at $AT; turn 4 $1 $2; sleep 2
+  check "other messages stand in the pane" least "changed" 15 changed $LEFT $TOP $WIDE $HIGH /tmp/then.rgb; }
+bottom() { # bottom X Y W H : to the last message of the chat, in a pane under the pointer. A little up first, which shows that the wheel is heard, and at the end five more steps down change nothing
+  grab "$@"; turn 4 5 0.1; sleep 2; check "the wheel moves the messages up" least "changed" 15 changed "$@" /tmp/then.rgb
+  grab "$@"; turn 5 65 0.05; sleep 3; check "and down again" least "changed" 15 changed "$@" /tmp/then.rgb
+  grab "$@"; turn 5 5 0.1; sleep 2; check "this is the end of the chat" most "changed" 10 changed "$@" /tmp/then.rgb; }
+# blue X Y W H : X Y W H of everything in this area that has the blue of a switch which is on, or "none"
+blue() { import -window root -crop "$3x$4+$1+$2" +repage -depth 8 rgb:- | python3 -c '
+import sys
+left, top, wide, high = map(int, sys.argv[1:]); data = sys.stdin.buffer.read(); found = []; assert len(data) == wide * high * 3, len(data)
+for i in range(0, wide * high * 3, 3):
+    r, g, b = data[i:i + 3]
+    if r < 70 and 100 < g < 160 and b > 180: found.append((i // 3 % wide, i // 3 // wide))
+if not found: print("none")
+else:
+    xs, ys = zip(*found); print(left + min(xs), top + min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1)
+' "$@"; }
 turn() { local i; for i in $(seq $2); do xdotool click $1; sleep $3; done; } # turn BUTTON TIMES PAUSE : the wheel, 4 is up
+list_there() { TITLE=$1 chat_there list; }
 # list_lab CHAT [options of the tool] : the same chat, after a person has switched Bubble Mode off on the page Appearance
 list_lab() {
   local chat=$1; shift
-  OPEN="--open settings.appearance" TITLE=Telegram REST=3 lab 0 "$@"; names on; sleep 1
-  tap "toggle button" "Bubble Mode"; tap "push button" "$chat*"; names off; sleep 8
-  check "the chat is open without bubbles" [ "$(xdotool getwindowname "$(win)")" = "$chat" ]; at $AT; }
+  OPEN="--open settings.appearance" TITLE=Telegram REST=3 lab 0 "$@"
+  # Of the switches between the colours and the skins only Bubble Mode is on. The chats stand on the left, Stress Lab is the second one.
+  local on; on=$(blue 900 480 200 160); note "the switch that is on stands at ${on:-not read}"; set -- $on
+  check "there is one switch that is on" [ "${3:-0}" -ge 20 -a "${3:-0}" -le 60 -a "${4:-0}" -ge 14 -a "${4:-0}" -le 30 ] || return 1
+  click $(($1 + $3 / 2)) $(($2 + $4 / 2)); sleep 1; check "Bubble Mode is off" [ "$(blue 900 480 200 160)" = none ]
+  click 190 225; sleep 8
+  check "the chat stands there as a list with messages" soon list_there "$chat"; at $AT; }
 
 step "Start the app with the sample account"
 WARM=20 begin a
 step "The first message of each sender in a group with topics, shown as one chat"
-lab 0 --only quote; pane; pic 01-text; at $AT; turn 4 12 0.1; sleep 2; pic 02-text-older
-lab 0 --only photos; pic 03-photos; at $AT; turn 4 12 0.1; sleep 2; pic 04-photos-older
+lab 0 --only quote; pane; pic 01-text; older 12 0.1; pic 02-text-older
+lab 0 --only photos; pane; check "photos stand there" soon least "strong colours" 3 strong $LEFT $TOP $WIDE $HIGH; pic 03-photos; older 12 0.1; pic 04-photos-older
 step "The other kinds of messages in the same group"
-n=5; for k in albums stickers voice contacts polls todo documents videos round; do REST=6 lab 0 --only $k; pic $(printf '%02d-%s' $n $k); n=$((n + 1)); done
+n=5; for k in albums stickers voice contacts polls todo documents videos round; do REST=10 lab 0 --only $k; pane; pic $(printf '%02d-%s' $n $k); n=$((n + 1)); done
 step "All kinds together, and a narrow window"
-lab 0; pic 20-all; at $AT; turn 4 30 0.1; sleep 2; pic 21-all-older
-xdotool windowsize $(win) 700 740; sleep 4; pic 22-narrow
-step "The pointer on the topic"
-lab 0 --only edits; names on; sleep 1
-box=$(el panel "Station 3, Signal strength*" 2); note "the row stands at ${box:-nowhere}"
-set -- $box; check "the row is found" [ $# = 4 ]
-if [ $# = 4 ]; then
-  hover $(($1 + 152)) $(($2 + 17)) 2; pic 31-pointer-on-topic; fi
-names off
+lab 0; pane; pic 20-all; older 30 0.1; pic 21-all-older
+xdotool windowsize $(win) 700 740; sleep 4; check "the window is narrow" [ "$(xdotool getwindowgeometry --shell "$(win)" | sed -n "s/^WIDTH=//p")" = 700 ]; pic 22-narrow
 step "The same group without bubbles"
 n=41; for k in quote photos documents voice contacts videos; do list_lab "Stress Lab" --only $k; pic $n-list-$k; n=$((n + 1)); done
-list_lab "Stress Lab"; pic 47-list-all; at $AT; turn 4 30 0.1; sleep 2; pic 48-list-all-older
+list_lab "Stress Lab"; pic 47-list-all; older 30 0.1; pic 48-list-all-older
 # where NAME : how many pictures of the window differ within three seconds, and the smallest box of the screen that holds every change. The pointer rests outside the window
 where() {
   local i a=/tmp/where; rm -rf $a; mkdir -p $a
@@ -158,7 +193,7 @@ where() {
 # quiet NAME TITLE COUNT : a chat with texts and photos at its end, the last photo and the text above it in sight, another window has the focus. Message 256 is a photo that was sent, 300 one that is being sent
 quiet() {
   local count=$3; COUNT=$count TITLE=$2 REST=60 lab 0 --only text,photos --count $count; w=$(win); xdotool windowsize $w 480 640; sleep 3
-  at 280 400; turn 5 60 0.05; sleep 3; other; at 1250 790; sleep 10; pic $1; where $1; }
+  at 280 400; bottom 40 90 480 500; other; at 1250 790; sleep 10; check "a photo stands there" soon least "strong colours" 2 strong 40 90 480 500; pic $1; where $1; }
 step "The group after its last photo was sent, left alone"
 quiet 61-sent "Stress Lab" 256; check "Telegram has no focus" unfocused
 for round in 1 2; do
