@@ -217,8 +217,12 @@ def swiftpm_suite(tree, label):
         went_on.append(missing)
         shutil.move(str(log), str(tree.out / f"{label}-stop-{len(went_on)}.log"))
         for module in sorted({line.rpartition(": ")[2] for line in missing}):
-            # Only the next build says anything. When this one fails, that one stops at the same place.
-            cp.timed(["swift", "build", "--package-path", str(tree.package), "--scratch-path", str(pathlib.Path(f"build-{label}").resolve()), *flags, "--target", module], tree.out / f"{label}-{module}-first-{len(went_on)}.log", cp.BUILD_SECONDS, cwd=tree.root)
+            first = tree.out / f"{label}-{module}-first-{len(went_on)}.log"
+            code = cp.timed(["swift", "build", "--package-path", str(tree.package), "--scratch-path", str(pathlib.Path(f"build-{label}").resolve()), *flags, "--target", module], first, cp.BUILD_SECONDS, cwd=tree.root)
+            faults = cp.machine_faults(first.read_text(errors="replace"))
+            if code == cp.TIMED_OUT or faults:
+                raise SystemExit(f"check: {module} could not be built first on the {label}: {'; '.join(faults) or 'timed out'}")
+            # Another failure shows in the next build, which stops at the same place then.
 
 
 def xcode_or_swiftpm(part, tree, scheme):
@@ -242,12 +246,28 @@ def xcode_or_swiftpm(part, tree, scheme):
     return run
 
 
+def names_module(tree, path, module):
+    """Whether the manifest names this module for the target that has the file. True as well when no target can be found, because then nobody knows."""
+    package = "/".join(path.split("/")[:2])
+    homes = {}
+    for target in cp.dumped(tree.root / package, dict(os.environ))["targets"]:
+        place = target.get("path") or f"{'Tests' if target['type'] == 'test' else 'Sources'}/{target['name']}"
+        if path.startswith(f"{package}/{place.strip('/')}/"):
+            homes[len(place)] = target
+    if not homes:
+        return True
+    return any(names[0] == module for dependency in homes[max(homes)]["dependencies"] for names in dependency.values())
+
+
 def undeclared(tree, build):
     """The imports at which a build stopped because a manifest does not name their module, when that is its only fault and the change edits neither these files nor what decides the order of the build.
 
     Then it is luck whether the module is compiled in time. Xcode starts again at the same target and stops there again, so it first has to build the rest. packages/TelegramUtils has such an import since 1b08655c."""
-    found = {}
-    for line in cp.build_errors(build):
+    found, errors = {}, cp.build_errors(build)
+    # build_errors keeps 40 lines, so a full list may hide another error.
+    if len(errors) >= 40:
+        return []
+    for line in errors:
         match = re.search(r"(?:^|/source/)(packages/[^:]+):\d+:\d+: error: (?:Unable to resolve module dependency:|no such module) '(\w+)'", line)
         if match:
             found[match[1]] = match[2]
@@ -255,7 +275,7 @@ def undeclared(tree, build):
         elif not re.match(r"error: Clang dependency scanning failure:|error: emit-module command failed with exit code 1 |\|\s*`- error: no such module '\w+'$", line):
             return []
     changed = tree.git("diff", "--name-only", "--no-renames", "-z", tree.values["base"], tree.values["head"]).split("\0")
-    if order_changed(tree) or any(path in found for path in changed):
+    if order_changed(tree) or any(path in found for path in changed) or any(names_module(tree, path, module) for path, module in found.items()):
         return []
     return sorted(f"{path}: {module}" for path, module in found.items())
 

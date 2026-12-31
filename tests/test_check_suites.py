@@ -175,6 +175,10 @@ class RunTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "in different ways"):
                 cs.xcode_scheme(tree(texts))
 
+    # The two targets of packages/TelegramUtils that matter here, as `swift package dump-package` gives them.
+    UTILS = {"targets": [{"name": "UITestSupport", "type": "regular", "path": "Tests/UITestSupport", "dependencies": [{"product": ["LoomUI", "Loom", None, None]}, {"product": ["PlatformMac", "PlatformMac", None, None]}]},
+                         {"name": "TelegramUtils", "type": "regular", "dependencies": [{"byName": ["LoomAppKit", None]}]}]}
+
     def xcode(self, *answers, listed=("T/A/one()", "T/A/two()", "U/B/one()"), declared=("T", "U"), changed=()):
         """The suite of a package with two test targets. Each answer is the exit code and the log of one call of the script."""
         root, answers, calls, self.all_calls = self.out / "tree", iter(answers), [], []
@@ -191,7 +195,7 @@ class RunTests(unittest.TestCase):
             own = lambda target: target if (root / cs.SCHEMES / f"{target}.xcscheme").exists() else "S"
             mine = [name for name in listed if own(name.split("/")[0]) == command[command.index("-scheme") + 1]]
             pathlib.Path(command[-1]).write_text(json.dumps({"errors": [], "values": [{"enabledTests": [{"identifier": name} for name in mine], "disabledTests": []}]}))
-        with mock.patch.object(cp, "timed", timed), mock.patch.object(cs.check, "run", run), mock.patch.object(cp, "dumped", lambda *_: {"targets": [{"type": "test", "name": name} for name in declared] + [{"type": "regular", "name": "K"}]}):
+        with mock.patch.object(cp, "timed", timed), mock.patch.object(cs.check, "run", run), mock.patch.object(cp, "dumped", lambda folder, *_: self.UTILS if folder.name == "TelegramUtils" else {"targets": [{"type": "test", "name": name} for name in declared] + [{"type": "regular", "name": "K"}]}):
             suite = cs.xcode_suite(types.SimpleNamespace(root=root, out=self.out, package=root / "packages/Demo", values=cs.read_values(GOOD), git=lambda *arguments: "\0".join([*changed, "packages/Demo/Sources/Demo/A.swift", ""])), "head", "S")
         self.assertIsNone(next(answers, None))
         return suite, calls, (root / cs.SCHEMES / "S.xcscheme").read_text()
@@ -303,7 +307,7 @@ class RunTests(unittest.TestCase):
     # From run 52859904767.
     REFUSED = "error: Swift package target 'PlatformServices' is linked as a static library by 'PeerInfoUITests-product' and 'PlatformServices-product', but cannot be built dynamically because there is a package product with the same name."
 
-    def either(self, sides, changed=("packages/Demo/Sources/Demo/A.swift",), swiftpm=None, stops=()):
+    def either(self, sides, changed=("packages/Demo/Sources/Demo/A.swift",), swiftpm=None, stops=(), manifest=None, first=(0, "built")):
         """Both sides of a package with a scheme. `sides` has what Xcode gives for each."""
         part, asked, stops = cp.Part("mac", cs.read_values(GOOD), self.out), [], list(stops)
         tree = types.SimpleNamespace(root=self.out, out=self.out, package=self.out / "packages/Demo", values=part.data, git=lambda *arguments: "\0".join([*changed, ""]))
@@ -318,7 +322,11 @@ class RunTests(unittest.TestCase):
                 (self.out / f"{label}-build.log").write_text(stops.pop(0))
                 return {"build_exit": 1, "targets": {}, "build_errors": ["error: stopped"]}
             return json.loads(json.dumps(swiftpm or {"build_exit": 0, "declared": ["T"], "targets": {"T": {"exit": 0, "passed": ["A.one"], "failed": [], "skipped": [], "not_run": [], "listed": 1}}}))
-        with mock.patch.object(cs, "xcode_suite", by_xcode), mock.patch.object(cp, "run_suite", by_swiftpm), mock.patch.object(cp, "timed", lambda command, *_, **__: asked.append(("first", command[-2:]))), mock.patch.object(cs.native, "build_flags", lambda root: ["-x"]), mock.patch.object(cs, "crash_reports", lambda *_: None), \
+        def timed(command, log, seconds, **more):
+            asked.append(("first", command[-2:]))
+            log.write_text(first[1])
+            return first[0]
+        with mock.patch.object(cp, "dumped", lambda *_: manifest or self.UTILS), mock.patch.object(cs, "xcode_suite", by_xcode), mock.patch.object(cp, "run_suite", by_swiftpm), mock.patch.object(cp, "timed", timed), mock.patch.object(cs.native, "build_flags", lambda root: ["-x"]), mock.patch.object(cs, "crash_reports", lambda *_: None), \
                 mock.patch.object(cs, "alone", lambda *given: asked.append(("alone", given[1], given[4]))), mock.patch.object(cs.check, "run", lambda *_, **__: types.SimpleNamespace(stdout="Swift 6.4\n")):
             try:
                 cs.run_sides(part, tree, lambda label: (["-x"], None), cs.xcode_or_swiftpm(part, tree, "S"))
@@ -359,6 +367,27 @@ class RunTests(unittest.TestCase):
                 error, asked, _ = self.either(both, changed=(*changed, "packages/Demo/Sources/Demo/A.swift"), stops=[text])
                 self.assertIn("no line of the code is to blame", error)
                 self.assertEqual([step[0] for step in asked], ["xcode", "swiftpm"])
+
+        # Another error behind the 40 lines that are kept.
+        many = "".join(self.STOP.replace("LoomAppKit", f"M{number}") for number in range(20))
+        # The manifest names the module after all, or nobody knows whose file this is.
+        named = {"targets": [{**self.UTILS["targets"][0], "dependencies": [{"product": ["LoomAppKit", "LoomAppKit", None, None]}]}]}
+        for text, manifest in ((many + ERROR + "\n", None), (self.STOP, named), (self.STOP, {"targets": self.UTILS["targets"][1:]})):
+            with self.subTest(manifest=manifest):
+                error, asked, _ = self.either(both, stops=[text], manifest=manifest)
+                self.assertIn("no line of the code is to blame", error)
+                self.assertEqual([step[0] for step in asked], ["xcode", "swiftpm"])
+        for first, word in (((cp.TIMED_OUT, "compiling"), "timed out"), ((1, "write: No space left on device"), "No space left")):
+            error, asked, _ = self.either(both, stops=[self.STOP], first=first)
+            self.assertRegex(error, f"LoomAppKit could not be built first on the base: .*{word}")
+            self.assertEqual([step[0] for step in asked], ["xcode", "swiftpm", "first"])
+
+    def test_who_names_a_module(self):
+        tree, folder = types.SimpleNamespace(root=self.out), "packages/TelegramUtils"
+        with mock.patch.object(cp, "dumped", lambda *_: self.UTILS):
+            for path, module, answer in ((f"{folder}/Tests/UITestSupport/TestWindow.swift", "LoomAppKit", False), (f"{folder}/Tests/UITestSupport/TestWindow.swift", "LoomUI", True),
+                                         (f"{folder}/Sources/TelegramUtils/A.swift", "LoomAppKit", True), (f"{folder}/Sources/TelegramUtils/A.swift", "LoomUI", False), (f"{folder}/Sources/Other/A.swift", "LoomUI", True)):
+                self.assertIs(cs.names_module(tree, path, module), answer, (path, module))
 
     def test_xcode_is_not_passed_over_for_anything_else(self):
         refused, good = {"build_exit": 65, "build_errors": [self.REFUSED]}, {"build_exit": 0}
