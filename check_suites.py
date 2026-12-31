@@ -448,10 +448,9 @@ def mac_prepare(part, tree):
     return prepare
 
 
-def mac(part, tree):
-    prepare, scheme = mac_prepare(part, tree), xcode_scheme(tree)
-
-    def prepare_xcode(label):
+def xcode_prepare(part, tree):
+    """The same for a package that Xcode tests, after mac_prepare."""
+    def prepare(label):
         cp.prepare_mac(tree, label)
         part.data["rust_library"][label] = cp.rust_said(cp.rust_library(tree, label))
         # Xcode resolves every package of the workspace, not only what this one needs.
@@ -462,8 +461,13 @@ def mac(part, tree):
             native.run(["sh", "core-xprojects/mtproto-engine/mtproto-engine/build.sh", f"{native.IOS}/third-party/mtproto-engine", "core-xprojects/mtproto-engine/build", f"{native.IOS}/submodules/MTProtoRustEngine"], tree.root)
         return native.build_flags(tree.root), None
 
+    return prepare
+
+
+def mac(part, tree):
+    prepare, scheme = mac_prepare(part, tree), xcode_scheme(tree)
     if scheme:
-        run_sides(part, tree, prepare_xcode, xcode_or_swiftpm(part, tree, scheme))
+        run_sides(part, tree, xcode_prepare(part, tree), xcode_or_swiftpm(part, tree, scheme))
     else:
         run_sides(part, tree, prepare)
 

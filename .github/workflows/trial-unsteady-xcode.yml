@@ -1,0 +1,89 @@
+name: trial-unsteady-xcode
+run-name: trial of an unsteady test under Xcode
+
+# The trial starts with the push of its branch. It reads one public commit and has no inputs.
+on:
+  push:
+    branches: [unsteady-xcode]
+    paths: [.github/workflows/trial-unsteady-xcode.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  inputs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      ios: ${{ steps.engine.outputs.ios }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest tests.test_trial_unsteady_xcode
+      - id: engine
+        env:
+          BASE_SHA: 96dbf8065fe8cdef15a84b1a11aa935fa17d3248
+          HEAD_SHA: 96dbf8065fe8cdef15a84b1a11aa935fa17d3248
+        run: python3 -u native.py ios
+
+  native:
+    needs: inputs
+    runs-on: xcode-27
+    timeout-minutes: 240
+    outputs:
+      name: ${{ steps.libraries.outputs.name }}
+      run: ${{ steps.libraries.outputs.run }}
+    env:
+      IOS: ${{ needs.inputs.outputs.ios }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - id: libraries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -u trial_unsteady_xcode.py native
+      - if: steps.libraries.outputs.build != ''
+        env:
+          NATIVE: chat
+        run: |
+          brew install --quiet meson ninja nasm yasm autoconf automake libtool pkg-config
+          python3 -u native.py build
+      - if: steps.libraries.outputs.build != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.libraries.outputs.name }}
+          path: native/native.tar
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: part-native
+          path: out/
+
+  mac:
+    needs: [inputs, native]
+    runs-on: xcode-27
+    timeout-minutes: 350
+    env:
+      IOS: ${{ needs.inputs.outputs.ios }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: ${{ needs.native.outputs.name }}
+          run-id: ${{ needs.native.outputs.run }}
+          github-token: ${{ github.token }}
+          path: artifact/libraries
+      - run: python3 -u trial_unsteady_xcode.py libraries
+      - run: python3 -u trial_unsteady_xcode.py mac
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: part-mac
+          path: out/
