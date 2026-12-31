@@ -2,7 +2,9 @@ import json
 import pathlib
 import sys
 import tempfile
+import types
 import unittest
+import unittest.mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import loom_suites as ls
@@ -34,6 +36,62 @@ class LoomSuitesTests(unittest.TestCase):
         self.assertEqual(ls.compared(run("ab"), run("a", "b"))["differ"], ["b"])
         self.assertEqual(ls.compared(run("ab"), run("a", not_run="b"))["differ"], ["b"])
         self.assertEqual(ls.compared(run("ab"), run("ab", code=1))["differ"], ["exit codes 0 and 1"])
+
+    def play(self, names, deadly=(), exits=None, stuck=()):
+        """Runs tests in their order. A deadly one ends its process, a stuck one ends it before it starts."""
+        asked = []
+        def run(left, number):
+            asked.append(sorted(left))
+            result = {"passed": [], "failed": [], "skipped": [], "not_run": [], "exit": 0}
+            for name in sorted(left):
+                if result["exit"]:
+                    result["not_run"].append(name)
+                elif name in stuck:
+                    result.update(exit=1, not_run=[name])
+                elif name in deadly:
+                    result.update(exit=1, failed=[*result["failed"], name])
+                else:
+                    result["passed"].append(name)
+            return {**result, **({"exit": exits[number - 1]} if exits else {})}
+        return ls.to_the_end(set(names), run), asked
+
+    def test_the_tests_behind_a_crash_run_in_a_new_process(self):
+        result, asked = self.play("abcdef", deadly="be")
+        self.assertEqual((result["passed"], result["failed"], result["not_run"], result["listed"]), (list("acdf"), ["b", "e"], [], 6))
+        self.assertEqual((asked, result["exits"], result["after_a_crash"], result["exit"]), ([list("abcdef"), list("cdef"), ["f"]], [1, 1, 0], list("cdef"), 1))
+        plain, asked = self.play("ab")
+        self.assertEqual((plain, asked), ({"exit": 0, "passed": ["a", "b"], "failed": [], "skipped": [], "not_run": [], "listed": 2}, [["a", "b"]]))
+        self.assertEqual(self.play("ab", deadly="b")[0]["not_run"], [])
+        # No progress, a timeout, or a good exit code with tests that never ran: they stay not run, and nothing starts again.
+        for given, waiting, processes in ((dict(stuck="a"), ["a", "b", "c"], 1), (dict(deadly="b", exits=[124]), ["c"], 1), (dict(deadly="b", exits=[0]), ["c"], 1), (dict(deadly="a", stuck="b"), ["b", "c"], 2)):
+            result, asked = self.play("abc", **given)
+            self.assertEqual((result["not_run"], len(asked)), (waiting, processes), given)
+        with unittest.mock.patch.object(ls, "PROCESSES", 2):
+            self.assertEqual(self.play("abcd", deadly="abcd")[0]["not_run"], ["c", "d"])
+        with self.assertRaisesRegex(SystemExit, "x ran without being asked for"):
+            ls.to_the_end({"a"}, lambda left, number: {"exit": 0, "passed": ["a", "x"], "failed": [], "skipped": [], "not_run": []})
+        one, two = self.play("abc", deadly="a")[0], self.play("abc", deadly="b")[0]
+        self.assertIn("b ran after a crash in one of the runs only", ls.compared(one, two)["differ"])
+
+    def test_a_group_is_run_to_its_end(self):
+        calls, folder = [], pathlib.Path(tempfile.mkdtemp())
+        part = types.SimpleNamespace(data={"steps": {}, "results": {}}, write=lambda: None, errors=[], error=lambda *row: part.errors.append(row))
+        line = lambda name, word: f"Test Case '{name}' started at 2026-12-31 04:12:45.081\n" + (f"Test Case '{name}' {word} (0.1 seconds)\n" if word else "")
+        def timed(command, log, seconds, **options):
+            if "--filter" not in command:
+                return 0
+            calls.append(command[-1])
+            first = "/" in command[-1] and command[-1].endswith("/")
+            log.write_text(line("ATests.testOne", "passed") + line("ATests.testTwo", "") if first else line("BTests.testThree", "passed"))
+            return int(first)
+        listed = {"T": {"xctest": {"ATests.testOne", "ATests.testTwo", "BTests.testThree"}, "swift_testing": 0}}
+        with unittest.mock.patch.object(ls.cp, "timed", timed), unittest.mock.patch.object(ls.cp, "build_suite", lambda *_, **__: ({"build_exit": 0, "declared": ["T"]}, [], listed)), \
+                unittest.mock.patch.object(ls.check, "run", lambda *_, **__: types.SimpleNamespace(stdout="Swift 6.4\n")):
+            ls.swift(part, types.SimpleNamespace(out=folder, root=folder))
+        self.assertEqual(calls, [r"^T\.(?:ATests|BTests)/", r"^T\.(?:BTests/testThree)$"] * 2)
+        result = part.data["results"]["T-1"]
+        self.assertEqual((result["differ"], part.errors), ([], []))
+        self.assertEqual([(run["passed"], run["failed"], run["not_run"], run["after_a_crash"]) for run in result["runs"]], [(["ATests.testOne", "BTests.testThree"], ["ATests.testTwo"], [], ["BTests.testThree"])] * 2)
 
     ROWS = [("motion", "lib", "loom_motion", "loom_motion-1a"), ("motion", "test", "recorded", "recorded-2b"), ("charts", "test", "recorded", "recorded-3c"), ("motion", "bin", "recorded", "recorded-5e")]
 
@@ -81,6 +139,19 @@ class LoomSuitesTests(unittest.TestCase):
         self.assertNotIn("rust-mac, only on", text)
         self.assertIn("swift-mac-base, runs differ: A.two", text)
         self.assertNotIn("rust-mac-base, runs differ", text)
+
+    def test_the_table_compares_the_failures_of_both_systems(self):
+        def part(**outcomes):
+            run = {"exit": 1, "passed": [], "failed": [], "skipped": [], "not_run": [], "after_a_crash": ["A.late"], **outcomes}
+            return {"finished": True, "errors": [], "steps": {}, "results": {"T-1": ls.compared(run, run)}}
+        with tempfile.TemporaryDirectory() as folder:
+            for name, data in (("swift-linux-base", part(failed=["A.both", "A.linux", "A.alone"], passed=["A.mac"])), ("swift-mac-base", part(failed=["A.both", "A.mac"], passed=["A.linux"]))):
+                (pathlib.Path(folder) / f"part-{name}").mkdir()
+                (pathlib.Path(folder) / f"part-{name}" / "x.json").write_text(json.dumps(data))
+            text = ls.table(pathlib.Path(folder), ls.JOBS)
+        for words in ("failed on Linux and on the Mac: 1, T A.both", "failed on Linux and passed on the Mac: 1, T A.linux", "failed on the Mac and passed on Linux: 1, T A.mac", "failed on Linux and not on the Mac at all: 1, T A.alone", "| 1 | 3 | 0 | 0 | 1 | 0 |"):
+            self.assertIn(words, text)
+        self.assertNotIn("swift, head, failed", text)
 
 
 if __name__ == "__main__":

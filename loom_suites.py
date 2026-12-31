@@ -22,6 +22,8 @@ SIDES = ("base", "head")
 TEST_SECONDS = 5400
 # Linux takes at most 128 KiB in one argument, and SwiftPM passes the names of all chosen tests as one.
 NAMES = 100_000
+# A crash ends the process, and the tests behind it run in a new one. So many processes for one group at most.
+PROCESSES = 40
 OUTCOMES = {"ok": "passed", "FAILED": "failed", "ignored": "skipped"}
 SECTION = re.compile(r"^\s*(?:Running (?:unittests )?(\S+) \((\S+)\)|Doc-tests (\S+))$")
 RUST_END = re.compile(r"^test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored; ")
@@ -84,7 +86,32 @@ def compared(first, second):
     """What two runs said, and the tests on which they do not agree."""
     said = [{name: outcome for outcome in ("passed", "failed", "skipped", "not_run") for name in run[outcome]} for run in (first, second)]
     differ = sorted(name for name in said[0].keys() | said[1].keys() if said[0].get(name) != said[1].get(name))
-    return {"runs": [first, second], "differ": differ + ([f"exit codes {first['exit']} and {second['exit']}"] if first["exit"] != second["exit"] else [])}
+    late = sorted(set(first.get("after_a_crash", [])) ^ set(second.get("after_a_crash", [])))
+    return {"runs": [first, second], "differ": differ + [f"{name} ran after a crash in one of the runs only" for name in late] + ([f"exit codes {first['exit']} and {second['exit']}"] if first["exit"] != second["exit"] else [])}
+
+
+def to_the_end(names, run):
+    """The outcome of every one of these tests. `run(names, number)` starts a process for them and gives its result.
+
+    When a test ends the process, it has failed and the others wait: they run in a new process without it, until none is left. Each process has to settle at least one test."""
+    whole, left = {"passed": [], "failed": [], "skipped": []}, set(names)
+    exits, late = [], []
+    while left:
+        result = run(left, len(exits) + 1)
+        exits.append(result["exit"])
+        if len(exits) > 1:
+            late += sorted(left - set(result["not_run"]))
+        strange = {name for outcome in whole for name in result[outcome]} - left - {check.PROCESS}
+        if strange:
+            raise SystemExit(f"check: {sorted(strange)[0]} ran without being asked for")
+        for outcome in whole:
+            whole[outcome] += result[outcome]
+        waiting = set(result["not_run"])
+        if result["exit"] not in (0, 1) or not result["exit"] and waiting or waiting >= left or len(exits) == PROCESSES:
+            left = waiting
+            break
+        left = waiting
+    return {"exit": exits[0], **{outcome: sorted(found) for outcome, found in whole.items()}, "not_run": sorted(left), "listed": len(names), **({"exits": exits, "after_a_crash": sorted(late)} if len(exits) > 1 else {})}
 
 
 def swift(part, tree):
@@ -104,15 +131,21 @@ def swift(part, tree):
         if listed["swift_testing"] or listed.get("objective_c"):
             raise SystemExit(f"check: {target} has tests that are not XCTest in Swift, and this script does not run them")
         for number, group in enumerate(chunks(target, listed["xctest"]), 1):
-            mine = {"xctest": {name for name in listed["xctest"] if name.split(".")[0] in group}, "swift_testing": 0}
+            mine = {name for name in listed["xctest"] if name.split(".")[0] in group}
             runs = []
             for turn in (1, 2):
-                name = f"{target}-{number}-{turn}"
-                log = tree.out / f"{name}.log"
-                code = step(part, name, ["swift", "test", "--skip-build", *place, "--filter", f"^{target}\\.(?:{'|'.join(group)})/"], log, TEST_SECONDS, cwd=tree.root, env=environment)
-                runs.append(cp.target_result(mine, log.read_text(errors="replace"), code))
-                if code not in (0, 1):
-                    part.error("unknown", f"{name}: swift test exited {code}")
+                def run(names, process):
+                    name = f"{target}-{number}-{turn}" + (f"-after-{process - 1}" if process > 1 else "")
+                    log = tree.out / f"{name}.log"
+                    chosen = f"(?:{'|'.join(group)})/" if process == 1 else f"(?:{'|'.join(sorted(names)).replace('.', '/')})$"
+                    code = step(part, name, ["swift", "test", "--skip-build", *place, "--filter", f"^{target}\\.{chosen}"], log, TEST_SECONDS, cwd=tree.root, env=environment)
+                    if code not in (0, 1):
+                        part.error("unknown", f"{name}: swift test exited {code}")
+                    return cp.target_result({"xctest": names, "swift_testing": 0}, log.read_text(errors="replace"), code)
+
+                runs.append(to_the_end(mine, run))
+                if runs[-1]["not_run"]:
+                    part.error("unknown", f"{target}-{number}-{turn}: {len(runs[-1]['not_run'])} tests never ran, first {runs[-1]['not_run'][0]}")
             part.data["results"][f"{target}-{number}"] = compared(*runs)
             part.write()
 
@@ -198,16 +231,17 @@ def table(folder, wanted):
     for path in sorted(folder.glob("part-*/*.json")):
         part = json.loads(path.read_text())
         parts[path.parent.name.removeprefix("part-")] = part
-    lines = ["| Job | Finished | Minutes to build | Minutes of tests, twice | Passed | Failed | Skipped | Not run | Runs differ in | Disk left, GB |", "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    lines = ["| Job | Finished | Minutes to build | Minutes of tests, twice | Passed | Failed | Skipped | Not run | Ran after a crash | Runs differ in | Disk left, GB |", "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for name in wanted:
         part = parts.get(name)
         if not part:
-            lines.append(f"| {name} | no result | | | | | | | | |")
+            lines.append(f"| {name} | no result | | | | | | | | | |")
             continue
         minutes = lambda built: round(sum(row["seconds"] for key, row in part["steps"].items() if (key in ("library", "build")) == built) / 60, 1)
         count = lambda outcome: sum(len(result["runs"][0][outcome]) for result in part["results"].values()) if whole(part) else "?"
         differ = sum(len(result["differ"]) for result in part["results"].values()) if whole(part) else "?"
-        lines.append(f"| {name} | {'no' if not part['finished'] else 'with errors' if part['errors'] else 'yes'} | {minutes(True)} | {minutes(False)} | {count('passed')} | {count('failed')} | {count('skipped')} | {count('not_run')} | {differ} | {part.get('free_gb', '')} |")
+        late = sum(len(result["runs"][0].get("after_a_crash", [])) for result in part["results"].values()) if whole(part) else "?"
+        lines.append(f"| {name} | {'no' if not part['finished'] else 'with errors' if part['errors'] else 'yes'} | {minutes(True)} | {minutes(False)} | {count('passed')} | {count('failed')} | {count('skipped')} | {count('not_run')} | {late} | {differ} | {part.get('free_gb', '')} |")
     for name in wanted:
         part = parts.get(name)
         if part:
@@ -223,6 +257,15 @@ def table(folder, wanted):
             changed = [name for name in before.keys() & after.keys() if before[name] != after[name]]
             for word, names in (("only on the base", before.keys() - after.keys()), ("only on the head", after.keys() - before.keys()), ("another outcome", changed)):
                 lines.append(f"- {kind}, {word}: {len(names)}" + (f", {', '.join(sorted(names)[:8])}" if names else ""))
+    # A test that fails on both systems is no fault of the machine.
+    for language, side in sorted({(name.split("-")[0], name.split("-")[2]) for name in wanted}):
+        linux, mac = (parts.get(f"{language}-{system}-{side}") for system in ("linux", "mac"))
+        if linux and mac and whole(linux) and whole(mac):
+            on_linux, on_mac = (named(part, 0) for part in (linux, mac))
+            bad = lambda outcomes: {name for name, outcome in outcomes.items() if outcome == "failed"}
+            for word, names in (("failed on Linux and on the Mac", bad(on_linux) & bad(on_mac)), ("failed on Linux and passed on the Mac", {name for name in bad(on_linux) if on_mac.get(name) == "passed"}),
+                                ("failed on the Mac and passed on Linux", {name for name in bad(on_mac) if on_linux.get(name) == "passed"}), ("failed on Linux and not on the Mac at all", bad(on_linux) - on_mac.keys())):
+                lines.append(f"- {language}, {side}, {word}: {len(names)}" + (f", {', '.join(sorted(names))}" if names else ""))
     return "\n".join(lines) + "\n"
 
 
