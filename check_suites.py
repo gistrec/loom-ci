@@ -263,21 +263,21 @@ def undeclared(tree, build):
     """The imports at which a build stopped because a manifest does not name their module, when that is its only fault and the change edits neither these files nor what decides the order of the build.
 
     Then it is luck whether the module is compiled in time. Xcode starts again at the same target and stops there again, so it first has to build the rest. packages/TelegramUtils has such an import since 1b08655c."""
-    found, errors = {}, cp.build_errors(build)
+    found, errors = set(), cp.build_errors(build)
     # build_errors keeps 40 lines, so a full list may hide another error.
     if len(errors) >= 40:
         return []
     for line in errors:
         match = re.search(r"(?:^|/source/)(packages/[^:]+):\d+:\d+: error: (?:Unable to resolve module dependency:|no such module) '(\w+)'", line)
         if match:
-            found[match[1]] = match[2]
+            found.add((match[1], match[2]))
         # SwiftPM says it again under the line of the code and for the command.
         elif not re.match(r"error: Clang dependency scanning failure:|error: emit-module command failed with exit code 1 |\|\s*`- error: no such module '\w+'$", line):
             return []
     changed = tree.git("diff", "--name-only", "--no-renames", "-z", tree.values["base"], tree.values["head"]).split("\0")
-    if order_changed(tree) or any(path in found for path in changed) or any(names_module(tree, path, module) for path, module in found.items()):
+    if order_changed(tree) or any(path in changed or names_module(tree, path, module) for path, module in found):
         return []
-    return sorted(f"{path}: {module}" for path, module in found.items())
+    return sorted(f"{path}: {module}" for path, module in found)
 
 
 def xcode_suite(tree, label, scheme):

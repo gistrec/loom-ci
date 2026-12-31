@@ -372,7 +372,8 @@ class RunTests(unittest.TestCase):
         many = "".join(self.STOP.replace("LoomAppKit", f"M{number}") for number in range(20))
         # The manifest names the module after all, or nobody knows whose file this is.
         named = {"targets": [{**self.UTILS["targets"][0], "dependencies": [{"product": ["LoomAppKit", "LoomAppKit", None, None]}]}]}
-        for text, manifest in ((many + ERROR + "\n", None), (self.STOP, named), (self.STOP, {"targets": self.UTILS["targets"][1:]})):
+        two = [self.STOP.replace("LoomAppKit", "LoomUI"), self.STOP]
+        for text, manifest in (("".join(two), None), ("".join(reversed(two)), None), (many + ERROR + "\n", None), (self.STOP, named), (self.STOP, {"targets": self.UTILS["targets"][1:]})):
             with self.subTest(manifest=manifest):
                 error, asked, _ = self.either(both, stops=[text], manifest=manifest)
                 self.assertIn("no line of the code is to blame", error)
@@ -381,6 +382,11 @@ class RunTests(unittest.TestCase):
             error, asked, _ = self.either(both, stops=[self.STOP], first=first)
             self.assertRegex(error, f"LoomAppKit could not be built first on the base: .*{word}")
             self.assertEqual([step[0] for step in asked], ["xcode", "swiftpm", "first"])
+
+    def test_every_module_that_a_file_misses(self):
+        tree = types.SimpleNamespace(root=self.out, values=cs.read_values(GOOD), git=lambda *_: "")
+        with mock.patch.object(cp, "dumped", lambda *_: self.UTILS):
+            self.assertEqual([line.rpartition(": ")[2] for line in cs.undeclared(tree, self.STOP + self.STOP.replace("LoomAppKit", "Other"))], ["LoomAppKit", "Other"])
 
     def test_who_names_a_module(self):
         tree, folder = types.SimpleNamespace(root=self.out), "packages/TelegramUtils"
